@@ -130,6 +130,17 @@ Wszystkie 7 zestawów ma ten sam schemat: SPIN20148931 (Rubble) + 1 pojazd po 1 
 - Karta 2: wzór = istniejący zestaw Fanga NERE6973Z1 (30852: profil Nerf, Karabiny / Alpha Strike, cecha 157 „10+100”), galeria 8 zdjęć — 2 na składnik + pudełko Fanga na końcu.
 - Nazwy w sklepie kończą się numerem katalogowym, gdy ma go któryś składnik (E6973). Torba i strzałki go nie mają.
 
+### Frozen, National Geographic, Dixit (2026-11-22)
+
+Założone w GT przez `/api/komplet` (skrypt `zestaw-zaloz.js`), lokalizacja skopiowana z pierwszego składnika, EAN-y z arkusza (wiersze 527–530). Ceny pozostałych poziomów = suma składników; sklep ok. 5 % taniej.
+
+| Symbol | tw_Id | Skład | EAN | Sklep | Wymiary / waga | Lokalizacja |
+|---|---|---|---|---|---|---|
+| MATJJY38-JJY40Z1 „Frozen lalki Anna JJY40 + Elsa JJY39” | 96784 | Anna + Elsa | 5900805605187 | 75,99 | 33x20x6, 0,328 kg | D1-P1 |
+| NAT06001Z1 „National Geographic T-Rex + Zęby Rekina + Fluoryt” | 96785 | NAT06001 + NAT07001 + NAT08001 | 5900805605194 | 142,99 | 43,5x25,5x6,5, 1,406 kg | H6-P1 |
+| NAT05001Z1 „National Geographic Kamienie + Wulkan + Ogród” | 96786 | NAT05001 + NAT02001 + NAT00001 | 5900805605200 | 142,99 | 44x26x6,5, 1,288 kg | H10-P4 |
+| DIXPUZ1008-6673Z1 „Dixit Puzzle 1000 el. x4: 1008, 1003, 1006, 1002” | 96787 | 4 puzzle 1000 el. | 5900805605217 | 113,99 | **38x28x24 (pudełka jedno na drugim — decyzja usera, mieści się w paczkomacie)**, 3,274 kg | E8-P4/E8-P6 |
+
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 
 - Subiekt → BaseLinker łączy **SubLinker** (instancja „Magazyn_synchronizacja”, konfiguracja `C:\ProgramData\Infologic\Sublinker\8f4a4fb0-….json`, log `C:\Users\Sublinker\AppData\Roaming\Infologic\SubLinker\Magazyn_synchronizacja_info.log*`). Co kilka minut aktualizuje stany i ceny **tylko produktów, które już są w BL** (dopasowanie `SymbolSKU`). `AddStorageItems = false`, więc **nowych produktów nie zakłada** — nowy zestaw sam do BL nie trafi.

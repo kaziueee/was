@@ -156,6 +156,8 @@ Karty w sklepie (22.11): wzór = karta pierwszego składnika (kategoria, profil,
 
 **Założony bez wag i wymiarów** (decyzja usera: „wystaw na razie bez wagi i wymiarów”). Samochód nie miał w GT ani wymiarów, ani żadnej wagi, więc skrypt dostał opcję `"bez_wagi": true`: gdy któryś składnik nie ma danej wagi, to pole zestawu zostaje puste (suma częściowa byłaby zaniżona), zamiast blokować zapis. Do uzupełnienia w Parametrach: wymiary i wagi PLAP50669, potem wymiary i waga zestawu (waga = 0,22 + waga auta). Zestaw mieści się w paczkomacie (wg usera).
 
+Karta w sklepie: **38431** (wzór = karta auta 38388, składniki 38388 + 38190), „Mieści się do paczkomatu” zaznaczone, „Wymiary opakowania” puste do czasu pomiaru, cena 0 do BaseLinkera. Galeria: mini `0c0lqpfz` (pudełka z tyłu, auto i lalka z przodu) + 2 zdjęcia auta + 2 lalki.
+
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 
 - Subiekt → BaseLinker łączy **SubLinker** (instancja „Magazyn_synchronizacja”, konfiguracja `C:\ProgramData\Infologic\Sublinker\8f4a4fb0-….json`, log `C:\Users\Sublinker\AppData\Roaming\Infologic\SubLinker\Magazyn_synchronizacja_info.log*`). Co kilka minut aktualizuje stany i ceny **tylko produktów, które już są w BL** (dopasowanie `SymbolSKU`). `AddStorageItems = false`, więc **nowych produktów nie zakłada** — nowy zestaw sam do BL nie trafi.

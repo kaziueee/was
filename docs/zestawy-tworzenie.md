@@ -141,6 +141,15 @@ Założone w GT przez `/api/komplet` (skrypt `zestaw-zaloz.js`), lokalizacja sko
 | NAT05001Z1 „National Geographic Kamienie + Wulkan + Ogród” | 96786 | NAT05001 + NAT02001 + NAT00001 | 5900805605200 | 142,99 | 44x26x6,5, 1,288 kg | H10-P4 |
 | DIXPUZ1008-6673Z1 „Dixit Puzzle 1000 el. x4: 1008, 1003, 1006, 1002” | 96787 | 4 puzzle 1000 el. | 5900805605217 | 113,99 | **38x28x24 (pudełka jedno na drugim — decyzja usera, mieści się w paczkomacie)**, 3,274 kg | E8-P4/E8-P6 |
 
+Karty w sklepie (22.11): wzór = karta pierwszego składnika (kategoria, profil, cechy), `IsSet` + `ProductsSet.Ids[]` = karty składników, **`WarehouseState.Location` = lokalizacja z GT** (stare zestawy dostały ją z BaseLinkera po uzupełnieniu GT), cena 0 do czasu BaseLinkera. Miniatury składane lokalnie (PIL) z wyciętych zdjęć składników: Frozen = 2 pudełka z tyłu + 2 lalki z przodu, National Geographic = 3 pudełka wachlarzem, Dixit = 4 fronty pudełek 2×2.
+
+| Zestaw | Karta | Galeria |
+|---|---|---|
+| MATJJY38-JJY40Z1 | 38427 | mini `tva43gag` + po 2 zdjęcia lalek (5) |
+| NAT06001Z1 | 38428 | mini `lqyi2jvh` + po 2 na zestaw (7) |
+| NAT05001Z1 | 38429 | mini `2qfb1nm2` + po 2 na zestaw (7) |
+| DIXPUZ1008-6673Z1 | 38430 | mini `wflu22mb` + ilustracja i ułożone puzzle każdego (9) |
+
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 
 - Subiekt → BaseLinker łączy **SubLinker** (instancja „Magazyn_synchronizacja”, konfiguracja `C:\ProgramData\Infologic\Sublinker\8f4a4fb0-….json`, log `C:\Users\Sublinker\AppData\Roaming\Infologic\SubLinker\Magazyn_synchronizacja_info.log*`). Co kilka minut aktualizuje stany i ceny **tylko produktów, które już są w BL** (dopasowanie `SymbolSKU`). `AddStorageItems = false`, więc **nowych produktów nie zakłada** — nowy zestaw sam do BL nie trafi.

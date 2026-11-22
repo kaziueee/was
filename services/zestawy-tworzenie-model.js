@@ -96,12 +96,20 @@ function baterieZestawu(skladniki) {
 // Pola wlasne zestawu liczone ze skladnikow + kontrola tego, co ktos wpisal recznie w pliku.
 //   skladniki: [{ symbol, ilosc, pola: { 'Waga produktu': '0,2', ... } }]
 //   reczne:    spec.pola_wlasne
+//   opcje.bezWagi: zestaw zakladany zanim ktos zwazy skladnik (decyzja usera 2026-11-22, Miraculous
+//                  e-Beetle) - gdy ktorykolwiek skladnik nie ma danej wagi (produktu albo opakowania),
+//                  to pole zestawu zostaje PUSTE (suma czesciowa bylaby zanizona); do uzupelnienia
+//                  w Parametrach.
 // Zwraca { pola, bledy }: pola gotowe do wyslania (puste pomijane).
-function polaZestawu(skladniki, reczne = {}) {
+function polaZestawu(skladniki, reczne = {}, opcje = {}) {
   const bledy = [];
   const pola = {};
-  const wyniki = [[POLE_WAGI, sumaWag(POLE_WAGI, skladniki, { wymagane: true })],
-    ...POLA_WAG_OPAKOWAN.map((p) => [p, sumaWag(p, skladniki, { wymagane: false })])];
+  const waga = (pole, wymagane) => {
+    const brak = skladniki.some((s) => !String(s.pola?.[pole] ?? '').trim());
+    return opcje.bezWagi && brak ? { wartosc: null, bledy: [] } : sumaWag(pole, skladniki, { wymagane });
+  };
+  const wyniki = [[POLE_WAGI, waga(POLE_WAGI, true)],
+    ...POLA_WAG_OPAKOWAN.map((p) => [p, waga(p, false)])];
   for (const [pole, w] of wyniki) {
     bledy.push(...w.bledy);
     if (w.wartosc != null) pola[pole] = w.wartosc;
@@ -166,7 +174,7 @@ function sprawdzSpecyfikacje(spec, gt) {
 
   // Pola wlasne liczone ze skladnikow (wagi, baterie) - tylko gdy wszystkie skladniki sa w GT.
   if (skl.length && skl.every((s) => gt.skladniki.has(s.symbol))) {
-    bledy.push(...polaZestawu(wejsciePol(spec, gt), spec.pola_wlasne || {}).bledy);
+    bledy.push(...polaZestawu(wejsciePol(spec, gt), spec.pola_wlasne || {}, { bezWagi: !!spec.bez_wagi }).bledy);
   }
 
   for (const c of spec.ceny || []) {
@@ -185,7 +193,7 @@ function wejsciePol(spec, gt) {
 
 // Zadanie dla POST /api/komplet mostu. Wolac po sprawdzSpecyfikacje bez bledow.
 function zbudujZadanie(spec, gt, { podglad }) {
-  const { pola } = polaZestawu(wejsciePol(spec, gt), spec.pola_wlasne || {});
+  const { pola } = polaZestawu(wejsciePol(spec, gt), spec.pola_wlasne || {}, { bezWagi: !!spec.bez_wagi });
   const skladniki = spec.skladniki.map((s) => {
     const t = gt.skladniki.get(s.symbol);
     return { tw_id: t.tw_Id, ilosc: Number(s.ilosc), koszt: t.koszt };

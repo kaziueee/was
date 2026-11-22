@@ -150,6 +150,12 @@ Karty w sklepie (22.11): wzór = karta pierwszego składnika (kategoria, profil,
 | NAT05001Z1 | 38429 | mini `2qfb1nm2` + po 2 na zestaw (7) |
 | DIXPUZ1008-6673Z1 | 38430 | mini `wflu22mb` + ilustracja i ułożone puzzle każdego (9) |
 
+### Miraculous e-Beetle + lalka Ladybug (2026-11-22)
+
+**PLAP50669Z1** „Miraculous e-Beetle P50669 + Lalka Ladybug” (tw_Id 96788) = PLAP50669 (samochód Ladybug's e-Beetle) + PLAMP50006 (lalka Ladybug). EAN 5900805605224 (arkusz, wiersz 531), sklep 194,99 (osobno 204,98), lokalizacja z samochodu: M2-E36 / M2-F35-P2(12); M2-F35-P4(68).
+
+**Założony bez wag i wymiarów** (decyzja usera: „wystaw na razie bez wagi i wymiarów”). Samochód nie miał w GT ani wymiarów, ani żadnej wagi, więc skrypt dostał opcję `"bez_wagi": true`: gdy któryś składnik nie ma danej wagi, to pole zestawu zostaje puste (suma częściowa byłaby zaniżona), zamiast blokować zapis. Do uzupełnienia w Parametrach: wymiary i wagi PLAP50669, potem wymiary i waga zestawu (waga = 0,22 + waga auta). Zestaw mieści się w paczkomacie (wg usera).
+
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 
 - Subiekt → BaseLinker łączy **SubLinker** (instancja „Magazyn_synchronizacja”, konfiguracja `C:\ProgramData\Infologic\Sublinker\8f4a4fb0-….json`, log `C:\Users\Sublinker\AppData\Roaming\Infologic\SubLinker\Magazyn_synchronizacja_info.log*`). Co kilka minut aktualizuje stany i ceny **tylko produktów, które już są w BL** (dopasowanie `SymbolSKU`). `AddStorageItems = false`, więc **nowych produktów nie zakłada** — nowy zestaw sam do BL nie trafi.

@@ -137,3 +137,17 @@ test('op. zbiorcze w pliku zestawu = blad (zostaje puste)', () => {
   s.pola_wlasne = { 'Ilość w opakowaniu zbiorczym': '6' };
   assert.ok(m.sprawdzSpecyfikacje(s, gtOk()).some((b) => b.includes('zostaje puste')));
 });
+
+test('bez_wagi: skladnik bez wagi nie blokuje, waga zestawu pusta (nie suma czesciowa)', () => {
+  const skl = [
+    { symbol: 'A', ilosc: 1, pola: { 'Waga produktu': '0,22', 'Waga opakowania Karton': '0,04' } },
+    { symbol: 'B', ilosc: 1, pola: {} },
+  ];
+  assert.ok(m.polaZestawu(skl, {}).bledy.some((b) => b.includes('B nie ma')));
+  const { pola, bledy } = m.polaZestawu(skl, {}, { bezWagi: true });
+  assert.deepStrictEqual(bledy, []);
+  assert.strictEqual(pola['Waga produktu'], undefined);
+  assert.strictEqual(pola['Waga opakowania Karton'], undefined);
+  skl[1].pola['Waga produktu'] = '0,5';
+  assert.strictEqual(m.polaZestawu(skl, {}, { bezWagi: true }).pola['Waga produktu'], '0,72');
+});

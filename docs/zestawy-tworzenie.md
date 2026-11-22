@@ -71,7 +71,8 @@ Reguły (decyzje usera 2026-11-18):
 - **Ze składników (suma × ilość) liczy skrypt**, ręcznie wpisana wartość musi się zgadzać z sumą: „Waga produktu” (wymagana) i „Waga opakowania Karton / Tworzywa / Zbiorcze” (wszystkie składniki puste = pole puste; część pusta = błąd, bo suma byłaby zaniżona). Wagi przyjmujemy tylko jako `0` albo kg z przecinkiem — liczba całkowita (historycznie gramy) blokuje, do poprawy w GT.
 - **Baterie** (`ilość;typ;T/N`, w GT też `3 x LR44 - T`): suma po typie (Furby 2 × 3 LR44 → `6;LR44;T`); różne typy albo T z N → wpisać ręcznie w `pola_wlasne`.
 - **„Ilość w opakowaniu zbiorczym”** zestawu zostaje **pusta** (zestaw nie ma kartonu zbiorczego; WMS czyta puste jako „potrzebny karton wysyłkowy”).
-- Pola czytane po **nazwie** z `pw_Pole` (numer `pwd_TekstNN` różni się między bazami). Grupa = grupa pierwszego składnika. `tw_Pole1/8` (adresy półek) puste — WMS traktuje komplet jako `ZEST`.
+- Pola czytane po **nazwie** z `pw_Pole` (numer `pwd_TekstNN` różni się między bazami). Grupa = grupa pierwszego składnika.
+- **Lokalizacja (`tw_Pole1` / `tw_Pole8`) = kopia z pierwszego składnika** (zasada usera 2026-11-22: „żeby dodał się do Base, musi mieć lokalizację”). Tak mają zestawy zakładane ręcznie (SPIN20148931Z1, MAGI04555Z1, HASF9703-G1779Z1, CHIHW2Z1…); zestawy z 18–19.11 miały puste pola i nie trafiły do BaseLinkera. Zapis SQL-em jak w `gt-fields.js` (UPDATE istniejącego wiersza, bez nowych id), dopisek stref zdejmujemy (`bezAdnotacjiStref`). WMS i tak traktuje komplet jako `ZEST` — tekst pola tylko pokazuje.
 
 ## 4. Sklep poszukiwaczefrajdy.pl
 

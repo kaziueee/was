@@ -233,7 +233,7 @@ Oferty 25.11 (21 szt. + 2 wyżej): 19159449231 (HWCC9B), 19159452589 (HWCC20), 1
 | HASF9703-G1612Z1 | 96848 | Hoo-Lah + Loo-Lay | 94,99 |
 | HASF9703-G1402Z1 | 96849 | Bub-Lee + Ree-Mix | 94,99 |
 | HASF9703-G1400Z1 | 96850 | Groo-Vee + Bam-Boo | 79,99 |
-| HASG1938Z1–Z4 | 96851–96854 | Złoty Blask + Flo-Flo / Rain-Bow-Kat / Kitt-Ee-Luv / Too-Koo | 246,99 |
+| HASG1938Z1–Z4 | 96851–96854 | Złoty Blask + Flo-Flo / Rain-Bow-Kat / Kitt-Ee-Luv / Too-Koo (Z1: EAN zmieniony na 5900805605613) | 246,99 |
 | HASG1938Z5 | 96855 | Złoty Blask + Ty-Bee | 232,99 |
 
 **Baterie**: część Furblets ma w GT zapis nieczytelny dla skryptu (`3xLR44;T`, `3xLR44-T`) — ręczne „Baterie” w pliku wygrywa teraz także w takim przypadku (zmiana w `zestawy-tworzenie-model.js`). Dwupak = `6;LR44;T`, Złoty Blask + Furblet = `4;AA;N + 3;LR44;T`.
@@ -251,7 +251,7 @@ Skrypt `C:\Users\Adm\al-fu-wystaw.js` (kopia `al-hw-wystaw.js`) + `fu-allegro.js
 
 Oferty: 19159594974 (Flo-Flo+Too-Koo 61,99), 19159595640 (DJ Dis-Co-Dazz+Rain-Bow-Kat 84,99), 19159596003 (DJ Kitt-Ee-Luv+Can-Dee-Swirl 84,99), 19159596415 (Pepp-Oh-Roni+Pep-Mint 70,99), 19159596781 (Avo-Kah+Ber-Ree 59,99), 19159597188 (Min-Tee+Swee-Dee 65,99), 19159597571 (Hoo-Lah+Loo-Lay 68,99), 19159597962 (Bub-Lee+Ree-Mix 93,99), 19159598328 (Groo-Vee+Bam-Boo 74,99), 19159598796 (Złoty+Rain-Bow-Kat 276,99), 19159599135 (Złoty+Kitt-Ee-Luv 274,99), 19159599484 (Złoty+Too-Koo 265,99), 19159599836 (Złoty+Ty-Bee 263,99).
 
-**HASG1938Z1 (Złoty Blask + Flo-Flo, 258,99) niewystawiony:** Allegro 422 „Podany EAN (GTIN) jest niepoprawny… nie istnieje w bazie GS1” dla 5900805605552 (cyfra kontrolna poprawna; sąsiednie 5545 i 5569 przeszły) — ten numer nie jest aktywny w GS1. Do decyzji usera: aktywować w MojeGS1 albo zmienić EAN zestawu.
+**HASG1938Z1 (Złoty Blask + Flo-Flo, 258,99) — pierwsza próba odrzucona:** Allegro 422 „Podany EAN (GTIN) jest niepoprawny… nie istnieje w bazie GS1” dla 5900805605552 (cyfra kontrolna poprawna; sąsiednie 5545 i 5569 przeszły) — ten numer nie jest aktywny w GS1. Decyzja usera: zmienić EAN → **5900805605613** (wiersz 570). Zmiana: GT `tw__Towar.tw_PodstKodKresk` (EAN tego zestawu był tylko tam, `tw_KodKreskowy` pusty) jednym UPDATE z warunkiem na stary EAN, karta sklepu 38493, arkusz (wiersz 564 opisany „NIEAKTYWNY W GS1 – nie używać”). Oferta 19159616648 (258,99) przyjęta od razu.
 
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 

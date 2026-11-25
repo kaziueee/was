@@ -199,6 +199,15 @@ Pomysł usera („4–5 paki z serii albo sety premium”), propozycja H (gablot
 
 Tego dnia uzupełnione też wymiary i waga dwóch zestawów bez nich (przez `gt-atrybuty.zapiszAtrybuty`, jak ekran Parametry): PLAP50669Z1 = 43x22x28, 1,434 kg (auto uzupełnione w GT przez usera), HWHHFG83Z1 (4 × zakręty HFG83) = 33x19x28, 0,208 kg.
 
+### Hot Wheels: karty w sklepie (2026-11-25)
+
+23 karty **38461–38483** (kolejno jak w tabelach wyżej: 16 × Intek + pak, potem 7 serii). Wzór = karta pierwszego składnika (produkt Intek, przy seriach pierwszy pak), `IsSet` + karty składników, EAN, lokalizacja z GT, „Wymiary opakowania” = wymiary zestawu, „Mieści się do paczkomatu” zaznaczone (największy zestaw 37x28x10 / 27x24x24), cena 0 do BaseLinkera.
+
+- **Miniatury** składane lokalnie (PIL, skrypt `mini.py` w scratchpadzie, kopie w notatkach sesji `miniatury/hot-wheels-2026-11-25/`): pojemnik Intek + blister paka + luźne auta z galerii paka z przodu (gdzie karta paka ma zdjęcie samych aut — HTV50, HTV51, HTV53, HTV55, JBJ58, JBJ79, JBY78); serie = blistry/karty w siatce. Zdjęcia aut HTV55 mają szare tło (230–245) — wycinanie z progiem 222 zamiast 238, inaczej zostaje prostokąt tła.
+- **Galeria**: miniatura + 2 zdjęcia pojemnika (zamknięty i w użyciu) + blister i zdjęcie aut paka; przy seriach miniatura + po zdjęciu każdego składnika (luźne auto, gdy jest).
+- **Opisy** z faktów kart składników: wstęp pojemnika + „w zestawie od razu 5-pak…”, zdanie o paku, lista „Wyjątkowe cechy zestawu:”, zawartość, wiek = wiek pojemnika (HWCC9/HWCC14 5+, HWCC8B/8C 4+, reszta 3+).
+- **Dane do panelu przez plik**: duży JSON (opisy 23 kart, 33 KB) nie mieści się w wyniku `javascript_tool` — wgrany przez ukryty `<input type=file>` (`file_upload`) i czytany `files[0].text()`. Tak samo dane z panelu na Maca: publiczne strony kart (`curl`), nie wynik JS (obcinany ~1000 znaków).
+
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 
 - Subiekt → BaseLinker łączy **SubLinker** (instancja „Magazyn_synchronizacja”, konfiguracja `C:\ProgramData\Infologic\Sublinker\8f4a4fb0-….json`, log `C:\Users\Sublinker\AppData\Roaming\Infologic\SubLinker\Magazyn_synchronizacja_info.log*`). Co kilka minut aktualizuje stany i ceny **tylko produktów, które już są w BL** (dopasowanie `SymbolSKU`). `AddStorageItems = false`, więc **nowych produktów nie zakłada** — nowy zestaw sam do BL nie trafi.

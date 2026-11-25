@@ -205,6 +205,7 @@ Tego dnia uzupełnione też wymiary i waga dwóch zestawów bez nich (przez `gt-
 
 - **Miniatury** składane lokalnie (PIL, skrypt `mini.py` w scratchpadzie, kopie w notatkach sesji `miniatury/hot-wheels-2026-11-25/`): pojemnik Intek + blister paka + luźne auta z galerii paka z przodu (gdzie karta paka ma zdjęcie samych aut — HTV50, HTV51, HTV53, HTV55, JBJ58, JBJ79, JBY78); serie = blistry/karty w siatce. Zdjęcia aut HTV55 mają szare tło (230–245) — wycinanie z progiem 222 zamiast 238, inaczej zostaje prostokąt tła.
 - **Galeria**: miniatura + 2 zdjęcia pojemnika (zamknięty i w użyciu) + blister i zdjęcie aut paka; przy seriach miniatura + po zdjęciu każdego składnika (luźne auto, gdy jest).
+- **Lista cech w formacie `<li><b>Cecha</b> – opis</li>`** (zasada usera 22.11, wielka litera, bez przecinków na końcu) — pierwsza wersja kart 38461–38483 i moje karty 38427–38431 miały zwykłe punkty; poprawione hurtem 25.11 (zapis całego formularza + `ListOfImages`, galerie bez zmian).
 - **Opisy** z faktów kart składników: wstęp pojemnika + „w zestawie od razu 5-pak…”, zdanie o paku, lista „Wyjątkowe cechy zestawu:”, zawartość, wiek = wiek pojemnika (HWCC9/HWCC14 5+, HWCC8B/8C 4+, reszta 3+).
 - **Dane do panelu przez plik**: duży JSON (opisy 23 kart, 33 KB) nie mieści się w wyniku `javascript_tool` — wgrany przez ukryty `<input type=file>` (`file_upload`) i czytany `files[0].text()`. Tak samo dane z panelu na Maca: publiczne strony kart (`curl`), nie wynik JS (obcinany ~1000 znaków).
 

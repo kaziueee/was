@@ -239,6 +239,12 @@ Oferty 25.11 (21 szt. + 2 wyżej): 19159449231 (HWCC9B), 19159452589 (HWCC20), 1
 **Baterie**: część Furblets ma w GT zapis nieczytelny dla skryptu (`3xLR44;T`, `3xLR44-T`) — ręczne „Baterie” w pliku wygrywa teraz także w takim przypadku (zmiana w `zestawy-tworzenie-model.js`). Dwupak = `6;LR44;T`, Złoty Blask + Furblet = `4;AA;N + 3;LR44;T`.
 **Min-Tee + Swee-Dee** (HASG3364-G3369Z1, tw_Id 96856, EAN 5900805605606, wiersz 569, 84,99) — założony po uzupełnieniu u Min-Tee (na prośbę usera „jak w innych Furbletsach”) wag opakowań jak u Ber-Ree (tworzywa 0, karton 0,005, zbiorcze 0,2) i baterii `3;LR44;T` — UPDATE istniejącego wiersza `pw_Dane` (pwd_Id 7134619), bez nowych id. Op. zbiorcze nie ruszane.
 
+### Furby: karty w sklepie (2026-11-25)
+
+14 kart **38484–38497** (kolejność: DJ Dis-Co-Dazz+Rain-Bow-Kat, DJ Kitt-Ee-Luv+Can-Dee-Swirl, DJ Pepp-Oh-Roni+Pep-Mint, Avo-Kah+Ber-Ree, Min-Tee+Swee-Dee, Flo-Flo+Too-Koo, Hoo-Lah+Loo-Lay, Bub-Lee+Ree-Mix, Groo-Vee+Bam-Boo, Złoty Blask Z1–Z5). Wzór = karta pierwszego składnika, galeria = miniatura + pełne galerie obu składników (do 16 zdjęć — limit Allegro), przy Złotym Blasku pełna galeria Furby + 5 zdjęć Furbleta. Miniatury jak Hot Wheels: lokalny układ (pudełka z tyłu, maskotki z przodu, bez nakładania; Furblet przy Złotym Blasku mniejszy) → OpenAI `images/edits`, 14 szt. ≈ 1,30 USD. Galerie Furbletów brać z panelu (`ImagesJson`), nie z publicznej strony — ta pokazuje przed opisem także miniatury innych wariantów.
+
+**Pułapka:** dopisując Min-Tee, wywołałem generator specyfikacji z `X` w miejscu pozostałych EAN-ów i nadpisał pliki — pierwsza karta (38484) dostała EAN „X”, poprawione od razu; GT nie ucierpiało (zestawy założone wcześniej). Generator ruszać tylko z pełną listą EAN-ów.
+
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 
 - Subiekt → BaseLinker łączy **SubLinker** (instancja „Magazyn_synchronizacja”, konfiguracja `C:\ProgramData\Infologic\Sublinker\8f4a4fb0-….json`, log `C:\Users\Sublinker\AppData\Roaming\Infologic\SubLinker\Magazyn_synchronizacja_info.log*`). Co kilka minut aktualizuje stany i ceny **tylko produktów, które już są w BL** (dopasowanie `SymbolSKU`). `AddStorageItems = false`, więc **nowych produktów nie zakłada** — nowy zestaw sam do BL nie trafi.

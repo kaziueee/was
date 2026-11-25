@@ -257,6 +257,8 @@ Oferty: 19159594974 (Flo-Flo+Too-Koo 61,99), 19159595640 (DJ Dis-Co-Dazz+Rain-Bo
 
 **MAGI16794Z1** „T-Racers 10 aut-niespodzianek prezent dla grupy” (tw_Id 96857) = 10 × MAGI16794 (T-Racers Mix&Race Turbo Tuning Teams, auto-niespodzianka). EAN 5900805605620 (wiersz 571), sklep 274,99 (10 × 28,99 = 289,90, ok. 5 % taniej), lokalizacja z MAGI16794. Wymiary 26x13x30 (dwa słupki po 5 pudełek 13x13x6), waga 1,2 kg; składnik nie ma w GT wag opakowań → `bez_wagi`.
 
+Karta w sklepie **38498** (wzór 35687, składnik podpięty raz — sklep nie zapisuje ilości w zestawie; stan i tak przychodzi z BaseLinkera z GT). Miniatura lokalna bez AI: 10 opon-pudełek 2×5 + przykładowe auto z kierowcą pod spodem (nic nie nachodzi). Galeria: miniatura + 5 zdjęć składnika. Nazwa na karcie pełna: „…Zestaw 10 Aut Niespodzianek – Prezent dla Grupy Przedszkolnej”.
+
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 
 - Subiekt → BaseLinker łączy **SubLinker** (instancja „Magazyn_synchronizacja”, konfiguracja `C:\ProgramData\Infologic\Sublinker\8f4a4fb0-….json`, log `C:\Users\Sublinker\AppData\Roaming\Infologic\SubLinker\Magazyn_synchronizacja_info.log*`). Co kilka minut aktualizuje stany i ceny **tylko produktów, które już są w BL** (dopasowanie `SymbolSKU`). `AddStorageItems = false`, więc **nowych produktów nie zakłada** — nowy zestaw sam do BL nie trafi.

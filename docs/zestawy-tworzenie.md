@@ -158,6 +158,31 @@ Karty w sklepie (22.11): wzór = karta pierwszego składnika (kategoria, profil,
 
 Karta w sklepie: **38431** (wzór = karta auta 38388, składniki 38388 + 38190), „Mieści się do paczkomatu” zaznaczone, „Wymiary opakowania” puste do czasu pomiaru, cena 0 do BaseLinkera. Galeria: mini `0c0lqpfz` (pudełka z tyłu, auto i lalka z przodu) + 2 zdjęcia auta + 2 lalki.
 
+### Hot Wheels: Intek + 5-pak (2026-11-25)
+
+16 zestawów: każdy produkt Intek (walizka, pudełko, torba, skrzynka, puszka) ze stanem na K4/K4G + jeden 5-pak (albo 6-pak Silver Series). Pary dobrał user z mojej propozycji (zmiany usera: walizka z torem HWCC9B + JBY78, Multi Launcher HWCC14 + JBJ58 F1). Sklep ok. 5 % taniej niż osobno, pozostałe poziomy = suma. EAN-y z arkusza, wiersze 533–548 (5900805605248 … 5900805605392). Lokalizacja = kopia z produktu Intek.
+
+**Wymiary = paczki jedna na drugiej** (jak Dixit): dł. i szer. = większa ze składników, wys. = suma (puszka 21x15x10 + 5-pak 27x11x4 → 27x15x14). HWCC9B i HWCC14 nie mają w GT wag opakowań, więc te dwa zestawy założone z `bez_wagi` (waga produktu jest, wagi opakowań puste).
+
+| Symbol | tw_Id | + pak | Sklep | Wymiary |
+|---|---|---|---|---|
+| HWHHWCC9BZ1 Walizka 3w1 z torem | 96820 | JBY78 6-pak | 118,99 | 32x28x11 |
+| HWHHWCC20Z1 Pudełko Tor Garaż 3w1 | 96821 | HTV52 | 184,99 | 37x28x10 |
+| HWHHWCC14Z1 Walizka Multi Launcher | 96822 | JBJ58 F1 | 151,99 | 27x24x24 |
+| HWHHWCC18Z1 Metalowa Walizka Koło | 96823 | JBJ79 | 156,99 | 27x23x14 |
+| HWHHWCC28Z1 Torba Koło z matą | 96824 | JBJ75 | 99,99 | 31x31x9 |
+| HWHHWCC8CZ1 Skrzynka 28 el. | 96825 | JBJ77 | 118,99 | 36x31x8,5 |
+| HWHHWCC8BZ1 Skrzynka 18 el. | 96826 | HTV51 | 99,99 | 30x27x9 |
+| HWHHWCC21Z1 Puszka Monster Truck | 96827 | HTV53 | 113,99 | 28x18x15 |
+| HWHHWCC2-23SZ1 Puszka Srebrna | 96828 | JBY78 6-pak | 108,99 | 21x16x15 |
+| HWHHWCC2-23KZ1 Puszka Czarna | 96829 | HTV55 | 99,99 | 27x15x14 |
+| HWHHWCC2-24RZ1 Puszka Pomarańczowa | 96830 | HTV50 | 99,99 | 27x15x14 |
+| HWHHWCC2-24CZ1 Puszka Niebieska | 96831 | JBJ74 | 99,99 | 27x15x14 |
+| HWHHWCC22GZ1 Puszka Vintage Złota | 96832 | HTV50 | 99,99 | 27x15x14 |
+| HWHHWCC22OZ1 Puszka Vintage Pomarańczowa | 96833 | HTV50 | 99,99 | 27x15x14 |
+| HWHHWCC22SZ1 Puszka Vintage Srebrna | 96834 | HTV50 | 99,99 | 27x15x14 |
+| HWHHWCC22BZ1 Puszka Vintage Czarna | 96835 | HTV50 | 99,99 | 27x15x14 |
+
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 
 - Subiekt → BaseLinker łączy **SubLinker** (instancja „Magazyn_synchronizacja”, konfiguracja `C:\ProgramData\Infologic\Sublinker\8f4a4fb0-….json`, log `C:\Users\Sublinker\AppData\Roaming\Infologic\SubLinker\Magazyn_synchronizacja_info.log*`). Co kilka minut aktualizuje stany i ceny **tylko produktów, które już są w BL** (dopasowanie `SymbolSKU`). `AddStorageItems = false`, więc **nowych produktów nie zakłada** — nowy zestaw sam do BL nie trafi.

@@ -151,3 +151,14 @@ test('bez_wagi: skladnik bez wagi nie blokuje, waga zestawu pusta (nie suma czes
   skl[1].pola['Waga produktu'] = '0,5';
   assert.strictEqual(m.polaZestawu(skl, {}, { bezWagi: true }).pola['Waga produktu'], '0,72');
 });
+
+test('baterie w nieczytelnym zapisie: ręczny wpis wygrywa, bez niego błąd', () => {
+  const skl = [
+    { symbol: 'A', ilosc: 1, pola: { 'Waga produktu': '0,1', Baterie: '3xLR44;T' } },
+    { symbol: 'B', ilosc: 1, pola: { 'Waga produktu': '0,1', Baterie: '3 x LR44 - T' } },
+  ];
+  assert.ok(m.polaZestawu(skl, {}).bledy.some((b) => b.includes('nieznanym formacie')));
+  const { pola, bledy } = m.polaZestawu(skl, { Baterie: '6;LR44;T' });
+  assert.deepStrictEqual(bledy, []);
+  assert.strictEqual(pola.Baterie, '6;LR44;T');
+});

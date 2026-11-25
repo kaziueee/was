@@ -118,9 +118,14 @@ function polaZestawu(skladniki, reczne = {}, opcje = {}) {
     }
   }
 
+  // Ręcznie wpisane "Baterie" wygrywają zawsze, gdy składnik ma zapis, którego nie umiemy
+  // policzyć (w GT bywa "3xLR44;T", "3xLR44-T") - człowiek podaje sumę sam (Furby 2026-11-25).
   const bat = baterieZestawu(skladniki);
-  bledy.push(...bat.bledy);
-  if (bat.niejednoznaczne) {
+  if (bat.bledy.length && reczne[POLE_BATERII] != null) {
+    pola[POLE_BATERII] = String(reczne[POLE_BATERII]);
+  } else if (bat.bledy.length) {
+    bledy.push(...bat.bledy);
+  } else if (bat.niejednoznaczne) {
     if (reczne[POLE_BATERII] == null) bledy.push(`baterie skladnikow roznego rodzaju (${bat.opis}) - wpisz "${POLE_BATERII}" recznie w pliku`);
     else pola[POLE_BATERII] = String(reczne[POLE_BATERII]);
   } else if (bat.wartosc != null) {

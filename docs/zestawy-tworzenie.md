@@ -219,6 +219,26 @@ Ceny (decyzja usera 25.11, punkt wyjścia ~5% poniżej sumy składników na Alle
 
 Oferty 25.11 (21 szt. + 2 wyżej): 19159449231 (HWCC9B), 19159452589 (HWCC20), 19159452889 (HWCC14), 19159453160 (HWCC18), 19159453439 (HWCC28), 19159453727 (HWCC8C), 19159454269 (HWCC8B), 19159454661 (HWCC21), 19159455105 (2-23S), 19159455613 (2-23K), 19159456055 (2-24R), 19159456403 (2-24C), 19159456748 (22G), 19159456993 (22O), 19159457253 (22S), 19159457486 (22B), 19159457863 (6 pięciopaków), 19159458136 (4 pięciopaki), 19159458383 (Euro Speed), 19159458604 (Fast & Furious), 19159458854 (Batman). Po utworzeniu INACTIVE — karta czeka na zatwierdzenie (PROPOSED).
 
+### Furby (2026-11-25)
+
+13 zestawów (pomysł usera: dwupaki Furblets + Furby Złoty Blask z małym Furbisiem w kilku wersjach), sklep ok. 5 % taniej niż osobno, EAN-y z arkusza wiersze 556–568 (5900805605477 … 5900805605590), lokalizacja z pierwszego składnika, wymiary = pudełka jedno na drugim.
+
+| Symbol | tw_Id | Skład | Sklep |
+|---|---|---|---|
+| HASG1777-G1780Z1 | 96843 | DJ Dis-Co-Dazz + DJ Rain-Bow-Kat | 94,99 |
+| HASG1777-G1785Z1 | 96844 | DJ Kitt-Ee-Luv + DJ Can-Dee-Swirl | 89,99 |
+| HASG1777-G1784Z1 | 96845 | DJ Pepp-Oh-Roni + Pep-Mint | 89,99 |
+| HASG3364-G3367Z1 | 96846 | Avo-Kah + Ber-Ree | 84,99 |
+| HASF9703-G1699Z1 | 96847 | Flo-Flo + Too-Koo | 94,99 |
+| HASF9703-G1612Z1 | 96848 | Hoo-Lah + Loo-Lay | 94,99 |
+| HASF9703-G1402Z1 | 96849 | Bub-Lee + Ree-Mix | 94,99 |
+| HASF9703-G1400Z1 | 96850 | Groo-Vee + Bam-Boo | 79,99 |
+| HASG1938Z1–Z4 | 96851–96854 | Złoty Blask + Flo-Flo / Rain-Bow-Kat / Kitt-Ee-Luv / Too-Koo | 246,99 |
+| HASG1938Z5 | 96855 | Złoty Blask + Ty-Bee | 232,99 |
+
+**Baterie**: część Furblets ma w GT zapis nieczytelny dla skryptu (`3xLR44;T`, `3xLR44-T`) — ręczne „Baterie” w pliku wygrywa teraz także w takim przypadku (zmiana w `zestawy-tworzenie-model.js`). Dwupak = `6;LR44;T`, Złoty Blask + Furblet = `4;AA;N + 3;LR44;T`.
+**Pominięte:** Min-Tee + Swee-Dee — Min-Tee (HASG3364-G3369) nie ma w GT wag opakowań ani baterii.
+
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 
 - Subiekt → BaseLinker łączy **SubLinker** (instancja „Magazyn_synchronizacja”, konfiguracja `C:\ProgramData\Infologic\Sublinker\8f4a4fb0-….json`, log `C:\Users\Sublinker\AppData\Roaming\Infologic\SubLinker\Magazyn_synchronizacja_info.log*`). Co kilka minut aktualizuje stany i ceny **tylko produktów, które już są w BL** (dopasowanie `SymbolSKU`). `AddStorageItems = false`, więc **nowych produktów nie zakłada** — nowy zestaw sam do BL nie trafi.

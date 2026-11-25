@@ -183,6 +183,22 @@ Karta w sklepie: **38431** (wzór = karta auta 38388, składniki 38388 + 38190),
 | HWHHWCC22SZ1 Puszka Vintage Srebrna | 96834 | HTV50 | 99,99 | 27x15x14 |
 | HWHHWCC22BZ1 Puszka Vintage Czarna | 96835 | HTV50 | 99,99 | 27x15x14 |
 
+### Hot Wheels: serie 5-paków i premium (2026-11-25)
+
+Pomysł usera („4–5 paki z serii albo sety premium”), propozycja H (gablota + 4 Premium) pominięta na prośbę usera. EAN-y z arkusza, wiersze 549–555 (5900805605408 … 5900805605460), lokalizacja = kopia z pierwszego składnika, wymiary = paczki jedna na drugiej, sklep ok. 5 % taniej niż osobno.
+
+| Symbol | tw_Id | Skład | Sklep | Wymiary |
+|---|---|---|---|---|
+| HWH01806-HTV50Z1 „6 pięciopaków HTV50-HTV55 30 aut” | 96836 | HTV50, 51, 52, 53, 54, 55 | 254,99 | 27x11x24 |
+| HWH01806-JBJ74Z1 „4 pięciopaki JBJ74 JBJ75 JBJ77 JBJ79” | 96837 | JBJ74, 75, 77, 79 | 169,99 | 27x11x16 |
+| HWHGJT68-JBL09Z1 „Boulevard Premium 5 aut” | 96838 | JHW26 Ford GT, JBL29 RS200, JBL12 Bronco, JBL10 Laurel, JBL09 Temerario | 284,99 | 17x14x20 |
+| HWHFPY86-JBK76Z1 „Premium 4 supersamochody JBK76-JBK79” | 96839 | JBK76–79 | 132,99 | 17x14x16 |
+| HWHGDG44-JKX61Z1 „Silver Series 5 rajdówek” | 96840 | JKX61–64, JNF48 | 118,99 | 17x14x20 |
+| HWHHNR88-JBY45Z1 „Silver Series JDM 4 auta JBY45-JBY48” | 96841 | JBY45–48 | 74,99 | 17x14x16 |
+| HWHHXD63-HVJ39Z1 „POP Culture Batman 3 auta” | 96842 | HVJ39, HXD97, HVJ50 | 71,99 | 17x14x12 |
+
+Tego dnia uzupełnione też wymiary i waga dwóch zestawów bez nich (przez `gt-atrybuty.zapiszAtrybuty`, jak ekran Parametry): PLAP50669Z1 = 43x22x28, 1,434 kg (auto uzupełnione w GT przez usera), HWHHFG83Z1 (4 × zakręty HFG83) = 33x19x28, 0,208 kg.
+
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 
 - Subiekt → BaseLinker łączy **SubLinker** (instancja „Magazyn_synchronizacja”, konfiguracja `C:\ProgramData\Infologic\Sublinker\8f4a4fb0-….json`, log `C:\Users\Sublinker\AppData\Roaming\Infologic\SubLinker\Magazyn_synchronizacja_info.log*`). Co kilka minut aktualizuje stany i ceny **tylko produktów, które już są w BL** (dopasowanie `SymbolSKU`). `AddStorageItems = false`, więc **nowych produktów nie zakłada** — nowy zestaw sam do BL nie trafi.

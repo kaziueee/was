@@ -259,6 +259,12 @@ Oferty: 19159594974 (Flo-Flo+Too-Koo 61,99), 19159595640 (DJ Dis-Co-Dazz+Rain-Bo
 
 Karta w sklepie **38498** (wzór 35687, składnik podpięty raz — sklep nie zapisuje ilości w zestawie; stan i tak przychodzi z BaseLinkera z GT). Miniatura lokalna bez AI: 10 opon-pudełek 2×5 + przykładowe auto z kierowcą pod spodem (nic nie nachodzi). Galeria: miniatura + 5 zdjęć składnika. Nazwa na karcie pełna: „…Zestaw 10 Aut Niespodzianek – Prezent dla Grupy Przedszkolnej”.
 
+### Fang + tarcza 4 cele + 100 strzałek (2026-11-26)
+
+Wzór: hit Allegro 15231830108 (Webski FuryShoot, tarcza 4 cele + pistolet, 57,36 zł, 516 ocen, tytuł „NAJLEPSZY PREZENT DLA 5 6 7 8 9 LATKA…”). Ta tarcza to u nas **NERCHITAREL4** „Elektroniczna tarcza 4 cele” (545 szt., koszt 9,21; na Allegro 29,99). Nasze dwie oferty z tarczą (18151823811 NERE8308Z4 Fang żółty + tarcza, 69 zł ekajtek; 16717762277 NERA0707Z4 Jolt + tarcza, 59,99 NaTropie) mają tarczę **3 cele** (NERCHITAREL) — składu kompletów nie zmieniamy (edycja kompletu = zapis do GT poza Sferą; most umie tylko zakładać), tarcza 4 cele idzie do nowego zestawu.
+
+**NERE6973Z4** „Nerf Fang E6973 + tarcza 4 cele + 100 strzałek” (tw_Id 96858) = NERE6973 (Fang niebieski) + NERCHITAREL4 + NERCHIKOL100 (100 kolorowych strzałek). EAN 5900805605637 (wiersz 572), sklep 123,99 (osobno 129,99), 34x18x17, 0,756 kg, lokalizacja F7-P4. Karta sklepu **38500** (wzór Fang 35794, 16 zdjęć: miniatura + tarcza 9 + Fang 4 + strzałki 2). Miniatura z API: tarcza u góry, Fang ze strzałkami i 100 strzałek ułożonych w „100” na dole, bez nakładania (0,08 USD).
+
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 
 - Subiekt → BaseLinker łączy **SubLinker** (instancja „Magazyn_synchronizacja”, konfiguracja `C:\ProgramData\Infologic\Sublinker\8f4a4fb0-….json`, log `C:\Users\Sublinker\AppData\Roaming\Infologic\SubLinker\Magazyn_synchronizacja_info.log*`). Co kilka minut aktualizuje stany i ceny **tylko produktów, które już są w BL** (dopasowanie `SymbolSKU`). `AddStorageItems = false`, więc **nowych produktów nie zakłada** — nowy zestaw sam do BL nie trafi.

@@ -221,7 +221,7 @@ Oferty 25.11 (21 szt. + 2 wyżej): 19159449231 (HWCC9B), 19159452589 (HWCC20), 1
 
 ### Furby (2026-11-25)
 
-13 zestawów (pomysł usera: dwupaki Furblets + Furby Złoty Blask z małym Furbisiem w kilku wersjach), sklep ok. 5 % taniej niż osobno, EAN-y z arkusza wiersze 556–568 (5900805605477 … 5900805605590), lokalizacja z pierwszego składnika, wymiary = pudełka jedno na drugim.
+14 zestawów (pomysł usera: dwupaki Furblets + Furby Złoty Blask z małym Furbisiem w kilku wersjach), sklep ok. 5 % taniej niż osobno, EAN-y z arkusza wiersze 556–568 (5900805605477 … 5900805605590), lokalizacja z pierwszego składnika, wymiary = pudełka jedno na drugim.
 
 | Symbol | tw_Id | Skład | Sklep |
 |---|---|---|---|
@@ -237,7 +237,7 @@ Oferty 25.11 (21 szt. + 2 wyżej): 19159449231 (HWCC9B), 19159452589 (HWCC20), 1
 | HASG1938Z5 | 96855 | Złoty Blask + Ty-Bee | 232,99 |
 
 **Baterie**: część Furblets ma w GT zapis nieczytelny dla skryptu (`3xLR44;T`, `3xLR44-T`) — ręczne „Baterie” w pliku wygrywa teraz także w takim przypadku (zmiana w `zestawy-tworzenie-model.js`). Dwupak = `6;LR44;T`, Złoty Blask + Furblet = `4;AA;N + 3;LR44;T`.
-**Pominięte:** Min-Tee + Swee-Dee — Min-Tee (HASG3364-G3369) nie ma w GT wag opakowań ani baterii.
+**Min-Tee + Swee-Dee** (HASG3364-G3369Z1, tw_Id 96856, EAN 5900805605606, wiersz 569, 84,99) — założony po uzupełnieniu u Min-Tee (na prośbę usera „jak w innych Furbletsach”) wag opakowań jak u Ber-Ree (tworzywa 0, karton 0,005, zbiorcze 0,2) i baterii `3;LR44;T` — UPDATE istniejącego wiersza `pw_Dane` (pwd_Id 7134619), bez nowych id. Op. zbiorcze nie ruszane.
 
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 

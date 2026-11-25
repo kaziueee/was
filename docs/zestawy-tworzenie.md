@@ -245,6 +245,14 @@ Oferty 25.11 (21 szt. + 2 wyżej): 19159449231 (HWCC9B), 19159452589 (HWCC20), 1
 
 **Pułapka:** dopisując Min-Tee, wywołałem generator specyfikacji z `X` w miejscu pozostałych EAN-ów i nadpisał pliki — pierwsza karta (38484) dostała EAN „X”, poprawione od razu; GT nie ucierpiało (zestawy założone wcześniej). Generator ruszać tylko z pełną listą EAN-ów.
 
+### Furby na Allegro (ekajtek, 2026-11-25)
+
+Skrypt `C:\Users\Adm\al-fu-wystaw.js` (kopia `al-hw-wystaw.js`) + `fu-allegro.json`, stan `al-fu-stan.json`. Kategoria 19474 „Interaktywne” (wymagane: rodzaj „inny”, wiek „6 lat +”, marka **Furby** — jest w słowniku, wysokość, minimalny wiek 6), GPSR z oferty pierwszego składnika. Galerie z kart sklepu po usunięciu duplikatów (DJ Furblets mają 2 wspólne zdjęcia — Allegro odrzuca powtórzone; z karty 38484 też usunięte). Ceny (user 25.11): dwupaki ok. 5 % poniżej sumy składników na Allegro, Złoty Blask + Furblet = suma osobno − 10 zł.
+
+Oferty: 19159594974 (Flo-Flo+Too-Koo 61,99), 19159595640 (DJ Dis-Co-Dazz+Rain-Bow-Kat 84,99), 19159596003 (DJ Kitt-Ee-Luv+Can-Dee-Swirl 84,99), 19159596415 (Pepp-Oh-Roni+Pep-Mint 70,99), 19159596781 (Avo-Kah+Ber-Ree 59,99), 19159597188 (Min-Tee+Swee-Dee 65,99), 19159597571 (Hoo-Lah+Loo-Lay 68,99), 19159597962 (Bub-Lee+Ree-Mix 93,99), 19159598328 (Groo-Vee+Bam-Boo 74,99), 19159598796 (Złoty+Rain-Bow-Kat 276,99), 19159599135 (Złoty+Kitt-Ee-Luv 274,99), 19159599484 (Złoty+Too-Koo 265,99), 19159599836 (Złoty+Ty-Bee 263,99).
+
+**HASG1938Z1 (Złoty Blask + Flo-Flo, 258,99) niewystawiony:** Allegro 422 „Podany EAN (GTIN) jest niepoprawny… nie istnieje w bazie GS1” dla 5900805605552 (cyfra kontrolna poprawna; sąsiednie 5545 i 5569 przeszły) — ten numer nie jest aktywny w GS1. Do decyzji usera: aktywować w MojeGS1 albo zmienić EAN zestawu.
+
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 
 - Subiekt → BaseLinker łączy **SubLinker** (instancja „Magazyn_synchronizacja”, konfiguracja `C:\ProgramData\Infologic\Sublinker\8f4a4fb0-….json`, log `C:\Users\Sublinker\AppData\Roaming\Infologic\SubLinker\Magazyn_synchronizacja_info.log*`). Co kilka minut aktualizuje stany i ceny **tylko produktów, które już są w BL** (dopasowanie `SymbolSKU`). `AddStorageItems = false`, więc **nowych produktów nie zakłada** — nowy zestaw sam do BL nie trafi.

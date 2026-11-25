@@ -253,6 +253,10 @@ Oferty: 19159594974 (Flo-Flo+Too-Koo 61,99), 19159595640 (DJ Dis-Co-Dazz+Rain-Bo
 
 **HASG1938Z1 (Złoty Blask + Flo-Flo, 258,99) — pierwsza próba odrzucona:** Allegro 422 „Podany EAN (GTIN) jest niepoprawny… nie istnieje w bazie GS1” dla 5900805605552 (cyfra kontrolna poprawna; sąsiednie 5545 i 5569 przeszły) — ten numer nie jest aktywny w GS1. Decyzja usera: zmienić EAN → **5900805605613** (wiersz 570). Zmiana: GT `tw__Towar.tw_PodstKodKresk` (EAN tego zestawu był tylko tam, `tw_KodKreskowy` pusty) jednym UPDATE z warunkiem na stary EAN, karta sklepu 38493, arkusz (wiersz 564 opisany „NIEAKTYWNY W GS1 – nie używać”). Oferta 19159616648 (258,99) przyjęta od razu.
 
+### T-Racers × 10 dla grupy przedszkolnej (2026-11-25)
+
+**MAGI16794Z1** „T-Racers 10 aut-niespodzianek prezent dla grupy” (tw_Id 96857) = 10 × MAGI16794 (T-Racers Mix&Race Turbo Tuning Teams, auto-niespodzianka). EAN 5900805605620 (wiersz 571), sklep 274,99 (10 × 28,99 = 289,90, ok. 5 % taniej), lokalizacja z MAGI16794. Wymiary 26x13x30 (dwa słupki po 5 pudełek 13x13x6), waga 1,2 kg; składnik nie ma w GT wag opakowań → `bez_wagi`.
+
 ## 4a. BaseLinker (zbadane 2026-11-18, niedokończone)
 
 - Subiekt → BaseLinker łączy **SubLinker** (instancja „Magazyn_synchronizacja”, konfiguracja `C:\ProgramData\Infologic\Sublinker\8f4a4fb0-….json`, log `C:\Users\Sublinker\AppData\Roaming\Infologic\SubLinker\Magazyn_synchronizacja_info.log*`). Co kilka minut aktualizuje stany i ceny **tylko produktów, które już są w BL** (dopasowanie `SymbolSKU`). `AddStorageItems = false`, więc **nowych produktów nie zakłada** — nowy zestaw sam do BL nie trafi.

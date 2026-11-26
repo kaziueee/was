@@ -304,3 +304,10 @@ Założony przez kopię mostu z nowym kodem (`C:\Users\Adm\most-komplet`) przeł
 
 - Powiązanie karty 38239 w BaseLinkerze (wtedy dostanie cenę i stan); oferty na platformach (sekcja 5).
 - Komplety testowe `TESTKOMPLETWMS1..3` (tw_Id 93696–93698) zostają w Z_KAJTEK — baza testowa.
+
+## Chaos Meteor 2-pak + tarcza, 2× Fang + tarcza (2026-11-26)
+
+Pomysł usera po nieudanym NERE6973Z4: dwa pistolety + tarcza 3 cele (NERCHITAREL), bez dokładanej amunicji (decyzja usera).
+- **XSH36365Z1** „X-Shot Chaos Meteor 2-pak + tarcza 3 cele” (tw_Id 96867) = XSH36365 + NERCHITAREL. EAN 5900805605644 (wiersz 573), sklep 160,99 (osobno 169,98), detal 179,98 / RON 219,98 / EUR 5,74 / Hurt 16,50 netto, koszt 20,14. 35x24x18, 1,304 kg. Wagi opakowań puste (`bez_wagi` — tarcza ich nie ma w GT). Lokalizacja M2-C2. W pudełku 24 kulki X-Shot Chaos; zamienniki NERCHIKUL wg karty sklepu nie pasują, oryginalne Rival NERB1589 tak.
+- **NERE6973Z5** „2x Nerf Fang E6973 + tarcza 3 cele” (tw_Id 96868) = 2× NERE6973 + NERCHITAREL. EAN 5900805605651 (wiersz 574), sklep 122,99 (osobno 129,99), detal 139,97 / RON 169,97 / EUR 10,19 / Hurt 15,50 netto, koszt 35,40. 32x19x15, 0,834 kg. Lokalizacja F7-P4. 20 strzałek (2 × 10 z Fangów).
+- **Miniatury (układ usera):** pistolety bokiem pod kątem 45° lufami do tarczy, tarcza na środku u góry, pod spodem liczba pocisków ułożona z pocisków („24” z 20 kulek + 4 obok, „20” z 11 strzałek siedmiosegmentowo + rząd 9) — liczba sztuk na zdjęciu = zawartość zestawu. Składane lokalnie z wycinków zdjęć sklepu (PIL), API tylko ujednolica światło/cienie — **API dopisało na Chaosie nieistniejący napis „CHAOS”**, więc produkty wklejone z powrotem z wycinków (piksele produktu prawdziwe, cienie z API). Lustrzane odbicie pistoletu = logo nadpisane fragmentem oryginału (XSHOT, METEOR, NERF), żeby napisy nie były odwrócone. Pliki w folderze notatek `miniatury/`.

@@ -1681,6 +1681,10 @@ img.tr-min { width: 64px; height: 64px; object-fit: contain; border-radius: 4px;
 .tr-cena .tr-pole-m { width: 52px; text-align: right; }
 .tr-podglad { flex-basis: 100%; font-size: 12px; line-height: 1.35; min-height: 16px; }
 .tr-ceny td { vertical-align: top; }
+/* Dopisek po wysłaniu ceny („wysłano 13:20 — czeka na potwierdzenie”) stoi w kolumnie liczb (nowrap) — bez łamania
+   rozpychał tabelę poza okno karty. Tabela ofert przewija się w poziomie, zamiast wychodzić poza kartę. */
+.tr-ceny td.n .tr-zawin { white-space: normal; min-width: 8em; }
+#tr-ok-ceny { overflow-x: auto; }
 .tr-ceny td.tr-kan { background: var(--tr-surface); border-right: 1px solid var(--tr-grid); white-space: nowrap; }
 .tr-ceny tr.tr-of-bez td:not(.tr-kan) { opacity: .55; }
 .tr-ceny tr.tr-of-uwaga td:not(.tr-kan) { background: #fff6e8; }

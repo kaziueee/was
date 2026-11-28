@@ -620,7 +620,7 @@
         const wal = cenyWaluta(o), zeStanem = o.ilosc > 0 && o.aktywna !== 0;
         const oferta = o.linki?.produkt ? `<a href="${esc(o.linki.produkt)}" target="_blank" rel="noopener" title="Oferta na platformie">${esc(o.sku)} ↗</a>` : esc(o.sku);
         const cena = o.cena == null ? '<span class="tr-sz">—</span>'
-          : `<b>${cenyLiczba(o.cena)} ${wal}</b>${o.czeka ? `<div class="tr-sz">wysłano ${esc(cenyGodzina(o.dec_czas))} — czeka na potwierdzenie</div>` : ''}${o.wysylka ? `<div class="tr-sz">+ wysyłka ${cenyLiczba(o.wysylka)}</div>` : ''}`;
+          : `<b>${cenyLiczba(o.cena)} ${wal}</b>${o.czeka ? `<div class="tr-sz tr-zawin">wysłano ${esc(cenyGodzina(o.dec_czas))} — czeka na potwierdzenie</div>` : ''}${o.wysylka ? `<div class="tr-sz">+ wysyłka ${cenyLiczba(o.wysylka)}</div>` : ''}`;
         const auto = o.tylko_odczyt ? '<span class="tr-sz">tylko odczyt</span>'
           : `<span data-auto="${o.id}"></span>${o.wysylka_wstrzymana ? ' <span title="Automat liczy, ale wysyłka cen na ten kanał jest wstrzymana">⏸</span>' : ''}${zeStanem ? '' : '<div class="tr-sz">bez stanu — zadziała po dostawie</div>'}${przebicieHtml(o, wal)}`;
         // zaznaczone domyślnie: oferty ze stanem, na których coś da się zrobić — reszta jednym kliknięciem „wszystkie”

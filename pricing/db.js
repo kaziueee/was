@@ -202,6 +202,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS allegro_konkurencja (
 const kolKonk = db.prepare('PRAGMA table_info(allegro_konkurencja)').all().map((k) => k.name);
 if (!kolKonk.includes('odcisk')) db.exec('ALTER TABLE allegro_konkurencja ADD COLUMN odcisk TEXT');
 if (!kolKonk.includes('stabilne_od')) db.exec('ALTER TABLE allegro_konkurencja ADD COLUMN stabilne_od TEXT');
+// Rytm, z jakim EAN był zlecony (godziny) i jego klasa (pricing/konkurencja-allegro.js RYTMY, od 2026-11-28) —
+// wynik jest ważny do następnego zaplanowanego sprawdzenia. NULL = zlecenie sprzed klas.
+if (!kolKonk.includes('co_h')) db.exec('ALTER TABLE allegro_konkurencja ADD COLUMN co_h REAL');
+if (!kolKonk.includes('klasa')) db.exec('ALTER TABLE allegro_konkurencja ADD COLUMN klasa TEXT');
 
 // Strategie cenowe per towar (pricing/strategie.js, zakładka Ceny → Strategie). Domyślna „All marża 20” nie ma
 // wiersza: towar bez przypisania = dzisiejszy kalkulator. aktywna = 0 to PODGLĄD (pas liczony i pokazywany,

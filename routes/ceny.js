@@ -104,6 +104,11 @@ const zKanalem = (o) => {
   if (o.wyslano && o.cena > 0 && Math.abs(o.cena - o.cena_nowa) < 0.005 && o.zysk_nowa != null) {
     o = { ...o, zysk: o.zysk_nowa, marza: o.marza_nowa };
   }
+  function rytmOferty(of) {
+    const r = konkurencja.wpisyOferty(of, az.zRynkuOferty(of.rynek)?.def?.allegro).filter((w) => w.klasa !== 'pusty')
+      .map((w) => konkurencja.rytmWpisu(konkurencja.coH(of.konk_co_h), w));
+    return r.length ? r.reduce((a, x) => (x.h < a.h ? x : a)) : { h: konkurencja.coH(of.konk_co_h), powod: null };
+  }
   return { ...o, kolumna: kluczKolumny(o.platforma, o.rynek), kanal_nazwa: k.nazwa || `${o.platforma} ${o.rynek}`,
     waluta: k.waluta || '', tylko_odczyt: !!k.tylkoOdczyt, bez_konkurencji: !!k.bezKonkurencji, linki: linki(o),
     reczna_cena: reczna.obslugiwana(o.platforma, o.aktywna !== 0), wysylka_wstrzymana: wysylkaWstrzymana(k),
@@ -115,9 +120,9 @@ const zKanalem = (o) => {
       ean: o.ean || null, ean_zrodlo: o.ean_zrodlo || null, okno: konkurencja.okno(),
       // Wyniki dla wszystkich zapisów EAN-u (pricing/konkurencja-allegro.js eanyOferty) — połączone.
       wynik: o.ean ? konkurencja.podsumowanie(konkurencja.wpisyOferty(o, az.zRynkuOferty(o.rynek)?.def?.allegro), naszeKonta()) : null,
-      // Faktyczny rytm (rzadziej przy stabilnym wyniku — konkurencja-allegro.js rytm): najrzadszy z zapisów EAN-u.
-      rytm: o.ean ? konkurencja.wpisyOferty(o, az.zRynkuOferty(o.rynek)?.def?.allegro).map((w) => konkurencja.rytm(konkurencja.coH(o.konk_co_h), w))
-        .reduce((a, r) => (r.h > a.h ? r : a), { h: konkurencja.coH(o.konk_co_h), powod: null }) : null } } : {}),
+      // Faktyczny rytm (klasa i tryb przy zleceniu — konkurencja-allegro.js RYTMY; wpisy sprzed klas: stabilność):
+      // najczęstszy z zapisów EAN-u, bez zapisów pustych (te sprawdzamy raz w tygodniu, nie mówią o ofercie).
+      rytm: o.ean ? rytmOferty(o) : null } } : {}),
     // Allegro: raport „Czynniki Top oferty” (pricing/allegro-top.js) — cena Top oferty i co jeszcze blokuje.
     top: o.top_czas ? { ocena: o.top_ocena, cena: o.top_cena, roznica: o.top_roznica, cena_nasza: o.top_cena_nasza,
       czas: o.top_czas, aktualny: allegroTop.aktualny({ raport_czas: o.top_czas }), waznosc_h: allegroTop.WAZNOSC_H,

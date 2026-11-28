@@ -342,3 +342,97 @@ test('oszczędność pakietu: stabilny EAN sprawdzany rzadziej, a jego wynik wa�
   assert.ok(k.zNiezbednika([wpis], 30, nasze, t), 'stabilny wynik bez konkurencji ma być ważny');
   assert.strictEqual(k.zNiezbednika([{ ...wpis, odcisk: null, stabilne_od: null }], 30, nasze, t), null);
 });
+
+// --- klasy EAN-ów i tryby (2026-11-28: limit 500/dzień nie nadążał, sezon = każda godzina się liczy) ---
+
+test('tryb: sezonowy do 26.12, od 27.12 ekonomiczny; PRICING_NSP_TRYB wygrywa', () => {
+  assert.strictEqual(k.tryb(Date.parse('2026-12-26T22:59:00Z')), 'walka');          // 23:59 w Polsce
+  assert.strictEqual(k.tryb(Date.parse('2026-12-26T23:00:00Z')), 'ekonomiczny');    // północ 27.12
+  process.env.PRICING_NSP_TRYB = 'ekonomiczny';
+  try { assert.strictEqual(k.tryb(Date.parse('2026-12-01T10:00:00Z')), 'ekonomiczny'); } finally { delete process.env.PRICING_NSP_TRYB; }
+  process.env.PRICING_NSP_TRYB = 'cokolwiek';
+  try { assert.strictEqual(k.tryb(Date.parse('2026-12-01T10:00:00Z')), 'walka'); } finally { delete process.env.PRICING_NSP_TRYB; }
+});
+
+test('harmonogram z klas: walka / sprzedaż / cisza / pusty zapis, PL i zagranica, ręczne co_h tylko przyspiesza', () => {
+  const t = Date.parse('2026-12-01T10:00:00Z');
+  const klasy = { walka: new Set([1]), sprzedaz: new Set([1, 2]) };
+  const pusty = { czas: '2026-11-30 07:00:00', oferty: '[]', odcisk: k.BEZ_KONKURENCJI, stabilne_od: '2026-11-25 07:00:00' };
+  const ost = new Map([['0035051540298', pusty]]);
+  const of = [
+    { tw_id: 1, ean: '035051540298' },                   // walka; wariant „00…” pusty od 6 dni
+    { tw_id: 2, ean: '5902222222222' },                  // sprzedaż
+    { tw_id: 3, ean: '5903333333333' },                  // cisza
+    { tw_id: 4, ean: '5904444444444', konk_co_h: 1 },    // cisza, ale ręcznie co 1 h
+  ];
+  const mapa = (p) => Object.fromEntries(p.map((x) => [x.ean, [x.klasa, x.co_h]]));
+  const pl = mapa(k.pozycjeHarmonogramu(of, ost, klasy, { teraz: t, trybNazwa: 'walka' }));
+  assert.deepStrictEqual(pl['035051540298'], ['walka', 2]);
+  assert.deepStrictEqual(pl['0035051540298'], ['pusty', 168]);
+  assert.deepStrictEqual(pl['5902222222222'], ['sprzedaz', 4]);
+  assert.deepStrictEqual(pl['5903333333333'], ['cisza', 24]);
+  assert.deepStrictEqual(pl['5904444444444'], ['cisza', 1]);
+  const zagr = mapa(k.pozycjeHarmonogramu(of, ost, klasy, { zagr: true, teraz: t, trybNazwa: 'walka' }));
+  assert.deepStrictEqual([zagr['035051540298'], zagr['5902222222222'], zagr['5903333333333']], [['walka', 12], ['sprzedaz', 24], ['cisza', 72]]);
+  const eko = mapa(k.pozycjeHarmonogramu(of, ost, klasy, { teraz: t, trybNazwa: 'ekonomiczny' }));
+  assert.deepStrictEqual([eko['035051540298'], eko['5902222222222']], [['walka', 8], ['sprzedaz', 8]]);
+  // bez danych o sprzedaży — wszystko „sprzedaz” (częściej, nie rzadziej)
+  assert.strictEqual(mapa(k.pozycjeHarmonogramu(of, ost, { walka: new Set() }, { teraz: t, trybNazwa: 'walka' }))['5903333333333'][0], 'sprzedaz');
+  // wspólny EAN dwóch ofert — najczęstszy rytm
+  const wsp = k.pozycjeHarmonogramu([{ tw_id: 3, ean: '5905555555555' }, { tw_id: 1, ean: '5905555555555' }], new Map(), klasy, { teraz: t, trybNazwa: 'walka' });
+  assert.deepStrictEqual(wsp.map((x) => [x.klasa, x.co_h]), [['walka', 2]]);
+});
+
+test('pusty zapis: tylko bez ŻADNEJ oferty (także naszej) od 3 dni', () => {
+  const t = Date.parse('2026-12-01T10:00:00Z');
+  const w = { czas: '2026-12-01 07:00:00', oferty: '[]', odcisk: k.BEZ_KONKURENCJI, stabilne_od: '2026-11-27 07:00:00' };
+  assert.strictEqual(k.pustyZapis(w, t), true);
+  assert.strictEqual(k.pustyZapis({ ...w, stabilne_od: '2026-11-30 07:00:00' }, t), false);                 // dopiero od 1 dnia
+  assert.strictEqual(k.pustyZapis({ ...w, oferty: JSON.stringify([{ login: 'ekajtek_pl', cena: 9 }]) }, t), false);   // jest nasza
+  assert.strictEqual(k.pustyZapis(null, t), false);
+});
+
+test('rytm 24 h z klasy: EAN nie wraca po 20 h, a jego wynik jest dla repricera wciąż ważny', () => {
+  const t = Date.parse('2026-12-02T06:00:00Z');   // 7:00 w Polsce
+  const wpis = { czas: '2026-12-01 10:00:00', co_h: 24, klasa: 'sprzedaz', odcisk: '[1,40]', stabilne_od: '2026-12-01 10:00:00',
+    oferty: JSON.stringify([{ oferta: 1, sprzedawca: '111', login: 'ekajtek_pl', cena: 30, stan: 5, firma: true }, { oferta: 2, sprzedawca: '2', login: 'b', cena: 40, stan: 5, firma: true }]) };
+  // doSprawdzenia nie przycina rytmu do 1–4 h
+  assert.deepStrictEqual(k.doSprawdzenia([{ ean: '5901111111111', co_h: 24 }], new Map([['5901111111111', wpis]]), t, { oknoH: [7, 23] }), []);
+  const nasze = new Set(['111', 'ekajtek_pl']);
+  assert.ok(k.zNiezbednika([wpis], 30, nasze, t), 'wynik sprzed 20 h przy rytmie 24 h ma być ważny');
+  assert.strictEqual(k.zNiezbednika([{ ...wpis, co_h: null }], 30, nasze, t), null);   // bez rytmu — 12 h jak dawniej
+  assert.strictEqual(k.podsumowanie([wpis], nasze, t).aktualny, true);
+  assert.deepStrictEqual(k.rytmWpisu(4, wpis, t), { h: 24, powod: 'sprzedaż w 30 dni · tryb sezonowy' });
+});
+
+test('klasy towarów: walka z wysłanych decyzji 7 dni na tym rynku, sprzedaż z db/sprzedaz.db', () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const { DatabaseSync } = require('node:sqlite');
+  const t = Date.parse('2026-12-01T10:00:00Z');
+  const ins = db.prepare('INSERT INTO oferty (platforma, rynek, sku, tw_id) VALUES (?, ?, ?, ?)');
+  const pl = ins.run('allegro', 'EKAJTEK', 'K-PL', 501).lastInsertRowid;
+  const cz = ins.run('allegro_zagr', 'EKAJTEK_CZ', 'K-CZ', 502).lastInsertRowid;
+  const st = ins.run('allegro', 'NATROPIE', 'K-ST', 503).lastInsertRowid;
+  const dec = db.prepare('INSERT INTO decyzje (oferta_id, czas, kod, wyslano) VALUES (?, ?, ?, ?)');
+  dec.run(pl, '2026-11-30 10:00:00', 'obnizka', 1);
+  dec.run(cz, '2026-11-30 10:00:00', 'na_min', 1);
+  dec.run(st, '2026-11-20 10:00:00', 'obnizka', 1);       // za stara
+  dec.run(st, '2026-11-30 10:00:00', 'podwyzka', 1);      // podwyżka to nie walka
+  const kat = fs.mkdtempSync(path.join(os.tmpdir(), 'nsp-klasy-'));
+  const plik = path.join(kat, 'sprzedaz.db');
+  const s = new DatabaseSync(plik);
+  s.exec("CREATE TABLE zamowienia (id TEXT, kanal TEXT, rynek TEXT, data_zam TEXT); CREATE TABLE pozycje (zam_id TEXT, tw_id INTEGER)");
+  s.exec("INSERT INTO zamowienia VALUES ('a', 'ALLEGRO_EKAJTEK', 'PL', '2026-11-20'), ('b', 'ALLEGRO_NATROPIE', 'CZ', '2026-11-25'), ('c', 'ALLEGRO_EKAJTEK', 'PL', '2026-10-01'), ('d', 'Amazon DE', 'DE', '2026-11-25')");
+  s.exec("INSERT INTO pozycje VALUES ('a', 503), ('b', 502), ('c', 504), ('d', 505)");
+  s.close();
+  process.env.SPRZEDAZ_DB = plik;
+  try {
+    const kPl = k.klasyTowarow('allegro-pl', t), kCz = k.klasyTowarow('allegro-cz', t);
+    assert.deepStrictEqual([...kPl.walka], [501]);
+    assert.deepStrictEqual([...kCz.walka], [502]);
+    assert.deepStrictEqual([...kPl.sprzedaz], [503]);
+    assert.deepStrictEqual([...kCz.sprzedaz], [502]);
+    process.env.SPRZEDAZ_DB = path.join(kat, 'brak.db');
+    assert.strictEqual(k.klasyTowarow('allegro-pl', t).sprzedaz, null);
+  } finally { delete process.env.SPRZEDAZ_DB; fs.rmSync(kat, { recursive: true, force: true }); }
+});

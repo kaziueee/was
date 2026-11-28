@@ -113,7 +113,7 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
           AND aktywna = 1 AND ilosc > 0 AND tw_id IS NOT NULL`).all();
       if (zAuto.length) {
         await konkurencja.odswiezEan(zAuto);
-        const z = await konkurencja.zlec(zAuto);
+        const z = await konkurencja.zlec(zAuto, Date.now(), { klasy: konkurencja.klasyTowarow('allegro-pl') });
         if (z.eanow) wynik.niezbednik = z;
       }
     } catch (e) {
@@ -131,7 +131,7 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
           .map((o) => ({ ...o, rynek: az.zRynkuOferty(o.rynek).konto }));
         if (!zAuto.length) continue;
         await konkurencja.odswiezEan(zAuto);
-        const z = await konkurencja.zlec(zAuto, Date.now(), { rynek: d.allegro });
+        const z = await konkurencja.zlec(zAuto, Date.now(), { rynek: d.allegro, klasy: konkurencja.klasyTowarow(d.allegro) });
         if (z.eanow) (wynik.niezbednik_zagr ||= {})[d.kod] = z;
       } catch (e) {
         stan.set('blad_niezbednik', `${d.allegro}: ${e.message}`);

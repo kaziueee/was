@@ -35,7 +35,9 @@ const okno = () => {
   const m = String(process.env.PRICING_NSP_OKNO || '7-23').match(/^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$/);
   return m && Number(m[1]) < Number(m[2]) && Number(m[2]) <= 24 ? [Number(m[1]), Number(m[2])] : [7, 23];
 };
-const limitDzienny = () => (Number(process.env.PRICING_NSP_DZIENNIE) > 0 ? Number(process.env.PRICING_NSP_DZIENNIE) : 500);
+// Bezpiecznik na rynek i dzień, nie budżet: rytm wyznaczają klasy (RYTMY niżej). Do 2026-11-28 było to 500 i limit
+// schodził w pierwszym porannym przebiegu — reszta dnia bez sprawdzeń, nowe oferty czekały do jutra.
+const limitDzienny = () => (Number(process.env.PRICING_NSP_DZIENNIE) > 0 ? Number(process.env.PRICING_NSP_DZIENNIE) : 4000);
 // Jak długo wynik sprawdzenia jest dla repricera prawdziwy — dłużej niż noc bez sprawdzeń, krócej niż doba.
 const waznoscH = () => (Number(process.env.PRICING_NSP_WAZNOSC_H) > 0 ? Number(process.env.PRICING_NSP_WAZNOSC_H) : 12);
 
@@ -46,6 +48,30 @@ const waznoscH = () => (Number(process.env.PRICING_NSP_WAZNOSC_H) > 0 ? Number(p
 // następnego sprawdzenia (+2 h zapasu) — inaczej przy co 24 h repricer uznałby go za nieaktualny i przestał decydować.
 const liczbaEnv = (k, d) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : d);
 const STABILNOSC = () => ({ dni: liczbaEnv('PRICING_NSP_STABILNE_DNI', 3), h: liczbaEnv('PRICING_NSP_STABILNE_H', 12), bezKonkH: liczbaEnv('PRICING_NSP_BEZ_KONK_H', 24) });
+
+// Klasy EAN-ów i rytm sprawdzeń (decyzja usera 2026-11-28). Limit 500/dzień na rynek nie nadążał za ofertami
+// z automatem (PL 1253 EAN-y), więc sprawdzenia dzielimy wg tego, co się z towarem dzieje NA TYM rynku:
+//   walka    — automat w 7 dni obniżył cenę albo zszedł na minimum przez konkurencję (decyzje WALKA_KODY, wysłane)
+//   sprzedaz — towar sprzedał się na Allegro tego rynku w 30 dni (db/sprzedaz.db); brak bazy = wszystko „sprzedaz”
+//   cisza    — ani jedno, ani drugie
+//   pusty    — zapis EAN (zwykle wariant z „0”/„00”), który od 3 dni nie zwraca ŻADNEJ oferty, nawet naszej
+//              (~30% zapisów — sprawdzane jak każde inne były największym marnotrawstwem pakietu)
+// Dwa tryby: „walka” na sezon (każda godzina się liczy) i „ekonomiczny” po świętach — przełącza data (KONIEC_WALKI)
+// albo PRICING_NSP_TRYB. Godziny w oknie dnia (PRICING_NSP_OKNO); 24 h = raz dziennie o 7:00, 12 h = 7:00 i 19:00.
+const RYTMY = {
+  walka: { pl: { walka: 2, sprzedaz: 4, cisza: 24, pusty: 168 }, zagr: { walka: 12, sprzedaz: 24, cisza: 72, pusty: 168 } },
+  ekonomiczny: { pl: { walka: 8, sprzedaz: 8, cisza: 24, pusty: 168 }, zagr: { walka: 24, sprzedaz: 24, cisza: 72, pusty: 168 } },
+};
+const KONIEC_WALKI = '2026-12-27';   // pierwszy dzień trybu ekonomicznego (czas polski)
+const OPIS_KLASY = { walka: 'walka cenowa w 7 dni', sprzedaz: 'sprzedaż w 30 dni', cisza: 'bez sprzedaży i walki', pusty: 'zapis EAN bez ofert' };
+const OPIS_TRYBU = { walka: 'tryb sezonowy', ekonomiczny: 'tryb ekonomiczny' };
+const WALKA_KODY = ['obnizka', 'obnizka_limit', 'na_min', 'na_min_limit', 'pod_min', 'wojna_cenowa'];
+const DNI_WALKI = 7, DNI_SPRZEDAZY = 30, DNI_PUSTY = 3;
+function tryb(teraz = Date.now()) {
+  const t = String(process.env.PRICING_NSP_TRYB || '').trim();
+  if (RYTMY[t]) return t;
+  return dzienPL(teraz) < KONIEC_WALKI ? 'walka' : 'ekonomiczny';
+}
 
 const dobryEan = (e) => /^(\d{8}|\d{12,14})$/.test(String(e || '').trim());
 // Ten sam kod, różne zapisy w ofertach: bez zer wiodących, z „0” i z „00” (zasada usera 2026-11-17). Pixel Petz Corgi:
@@ -90,10 +116,18 @@ function rytm(coHOferty, wpis, teraz = Date.now(), st = STABILNOSC()) {
   if (wpis.odcisk === BEZ_KONKURENCJI) return { h: Math.max(coHOferty, st.bezKonkH), powod: `brak konkurencji od ${dni} dni` };
   return { h: Math.max(coHOferty, st.h), powod: `konkurencja bez zmian od ${dni} dni` };
 }
-// Ważność wyniku dla repricera przy wydłużonym rytmie: do następnego sprawdzenia + 2 h (najrzadszy rytm EAN-u).
+// Ważność wyniku dla repricera przy wydłużonym rytmie: do następnego sprawdzenia + 2 h. `co_h` wpisu = rytm, z jakim
+// EAN był zlecony (klasa i tryb, zob. pozycjeHarmonogramu) — bez tego wynik zagranicy sprawdzanej raz dziennie byłby
+// po 12 h „nieaktualny” i automat stałby pół doby.
 function waznoscWpisuH(wpis, teraz = Date.now()) {
   const r = rytm(DOMYSLNE.co_h, wpis, teraz);
-  return r.powod ? r.h + 2 : 0;
+  const plan = Number(wpis?.co_h) > 0 ? Number(wpis.co_h) + 2 : 0;
+  return Math.max(r.powod ? r.h + 2 : 0, plan);
+}
+// Rytm do pokazania przy ofercie: zapisany przy zleceniu (klasa) albo — dla wpisów sprzed klas — wyliczony jak dawniej.
+function rytmWpisu(coHOferty, wpis, teraz = Date.now()) {
+  if (!(Number(wpis?.co_h) > 0)) return rytm(coHOferty, wpis, teraz);
+  return { h: Number(wpis.co_h), powod: [OPIS_KLASY[wpis.klasa], OPIS_TRYBU[tryb(teraz)]].filter(Boolean).join(' · ') || null };
 }
 
 // Konkurenci po filtrach, rosnąco po cenie towaru. `nasze` — konta z pricing/allegro.js KONTA (numer i login).
@@ -154,14 +188,46 @@ function doModelu(ob, min, krok) {
   return { ...ob, bbNasz: nasz, bbCena: nasz ? ob.cena : cel, najtanszaInna: cel, podMin: i };
 }
 
-// Które EAN-y sprawdzić teraz: oferty z automatem [{ ean, co_h }], ostatnie: Map(ean → { czas, zlecono }).
-// Najdawniej sprawdzane pierwsze; poza oknem dnia — nic.
+// Zapis EAN bez żadnej oferty (nawet naszej) od DNI_PUSTY dni — sprawdzany raz w tygodniu (klasa „pusty”).
+function pustyZapis(wpis, teraz = Date.now()) {
+  if (!wpis?.czas || wpis.odcisk !== BEZ_KONKURENCJI) return false;
+  let oferty;
+  try { oferty = JSON.parse(wpis.oferty || '[]'); } catch { return false; }
+  const od = zBazy(wpis.stabilne_od);
+  return Array.isArray(oferty) && !oferty.length && Number.isFinite(od) && teraz - od >= DNI_PUSTY * 86_400_000;
+}
+// Klasa oferty: klasy = { walka: Set(tw_id) | null, sprzedaz: Set(tw_id) | null }; null = nie wiemy → „sprzedaz”.
+function klasaOferty(o, klasy = {}) {
+  if (klasy.walka?.has(o.tw_id)) return 'walka';
+  return !klasy.sprzedaz || klasy.sprzedaz.has(o.tw_id) ? 'sprzedaz' : 'cisza';
+}
+// Pozycje harmonogramu [{ ean, co_h, klasa }] — jedna na EAN; wspólny EAN kilku ofert bierze najczęstszy rytm.
+// Ręczne „co X h” przy ofercie (konk_co_h) może tylko przyspieszyć — poza zapisem pustym.
+function pozycjeHarmonogramu(oferty, ostatnie, klasy = {}, { zagr = false, teraz = Date.now(), trybNazwa = tryb(teraz) } = {}) {
+  const r = RYTMY[trybNazwa][zagr ? 'zagr' : 'pl'];
+  const naEan = new Map();
+  for (const o of oferty) {
+    const kl = klasaOferty(o, klasy);
+    for (const ean of eanyOferty(o)) {
+      const klE = pustyZapis(ostatnie.get(ean), teraz) ? 'pusty' : kl;
+      let h = r[klE];
+      if (klE !== 'pusty' && CO_H.includes(Number(o.konk_co_h))) h = Math.min(h, Number(o.konk_co_h));
+      const p = naEan.get(ean);
+      if (!p || h < p.co_h) naEan.set(ean, { ean, co_h: h, klasa: klE });
+    }
+  }
+  return [...naEan.values()];
+}
+
+// Które EAN-y sprawdzić teraz: [{ ean, co_h }] (co_h w godzinach, dowolne — z klas; puste = domyślne 4 h),
+// ostatnie: Map(ean → { czas, zlecono }). Najdawniej sprawdzane pierwsze; poza oknem dnia — nic.
 function doSprawdzenia(oferty, ostatnie, teraz = Date.now(), { limit = Infinity, oknoH = okno() } = {}) {
   if (!wOknie(teraz, oknoH) || !(limit > 0)) return [];
   const poEan = new Map();
   for (const o of oferty) {
     const ean = String(o.ean || '').trim();
-    if (dobryEan(ean)) poEan.set(ean, Math.min(poEan.get(ean) ?? Infinity, coH(o.co_h)));
+    const h = Number(o.co_h) > 0 ? Number(o.co_h) : DOMYSLNE.co_h;
+    if (dobryEan(ean)) poEan.set(ean, Math.min(poEan.get(ean) ?? Infinity, h));
   }
   const due = [];
   for (const [ean, h] of poEan) {
@@ -184,7 +250,8 @@ function podsumowanie(wpisy, nasze, teraz = Date.now()) {
   const oferty = p?.oferty || [];
   const czas = p?.czas || null;
   const k = konkurenci(oferty, nasze);
-  return { czas, zlecono, blad, aktualny: !!czas && teraz - zBazy(czas) <= waznoscH() * 3_600_000,
+  const aktualny = lista.some((w) => w.czas && !w.blad && teraz - zBazy(w.czas) <= Math.max(waznoscH(), waznoscWpisuH(w, teraz)) * 3_600_000);
+  return { czas, zlecono, blad, aktualny,
     wszystkich: p?.wszystkich ?? oferty.length, lista: k.lista.slice(0, 8), konkurentow: k.lista.length, pomin: k.pomin,
     uzyteczny: k.nasze.length > 0,
     nasze: k.nasze.map((c) => ({ oferta: c.oferta, login: c.login, cena: c.cena })) };
@@ -221,6 +288,32 @@ function wyniki(rynek = 'allegro-pl') {
   if (!suf) return new Map(db.prepare("SELECT * FROM allegro_konkurencja WHERE ean NOT LIKE '%:%'").all().map((r) => [r.ean, r]));
   return new Map(db.prepare('SELECT * FROM allegro_konkurencja WHERE ean LIKE ?').all(`${suf}:%`).map((r) => [r.ean.slice(suf.length + 1), { ...r, ean: r.ean.slice(suf.length + 1) }]));
 }
+// Klasy towarów na rynku (zob. RYTMY): walka — z decyzji repricera w pricing.db, sprzedaż — z db/sprzedaz.db (moduł
+// analiz, tylko odczyt). Baza sprzedaży nieczytelna = null = wszystko „sprzedaz” (częściej, nie rzadziej).
+function klasyTowarow(rynek = 'allegro-pl', teraz = Date.now()) {
+  const { db } = require('./db');
+  const suf = sufiksRynku(rynek);
+  const war = suf ? "o.platforma = 'allegro_zagr' AND substr(o.rynek, -3) = ?" : "o.platforma = 'allegro'";
+  const walka = new Set(db.prepare(`SELECT DISTINCT o.tw_id FROM decyzje d JOIN oferty o ON o.id = d.oferta_id
+      WHERE ${war} AND d.wyslano = 1 AND d.kod IN (${WALKA_KODY.map(() => '?').join(',')}) AND d.czas >= ? AND o.tw_id IS NOT NULL`)
+    .all(...(suf ? [`_${suf.toUpperCase()}`] : []), ...WALKA_KODY, doBazy(teraz - DNI_WALKI * 86_400_000)).map((r) => r.tw_id));
+  let sprzedaz = null;
+  try {
+    const plik = process.env.SPRZEDAZ_DB || require('path').join(__dirname, '..', 'db', 'sprzedaz.db');
+    if (require('fs').existsSync(plik)) {
+      const { DatabaseSync } = require('node:sqlite');
+      const s = new DatabaseSync(plik, { readOnly: true });
+      try {
+        s.exec('PRAGMA busy_timeout = 5000');
+        sprzedaz = new Set(s.prepare(`SELECT DISTINCT p.tw_id FROM pozycje p JOIN zamowienia z ON z.id = p.zam_id
+            WHERE z.kanal LIKE 'ALLEGRO%' AND z.rynek = ? AND z.data_zam >= ?`)
+          .all((suf || 'pl').toUpperCase(), dzienPL(teraz - DNI_SPRZEDAZY * 86_400_000)).map((r) => r.tw_id));
+      } finally { s.close(); }
+    }
+  } catch (e) { console.error(new Date().toISOString(), `[pricing] klasy Niezbędnika (${rynek}): sprzedaż nieczytelna —`, e.message); }
+  return { walka, sprzedaz };
+}
+
 // Wyniki dla wszystkich zapisów EAN-u oferty (ekran Ceny — bez wczytywania całej tabeli).
 function wpisyOferty(o, rynek = 'allegro-pl') {
   const eany = eanyOferty(o);
@@ -327,8 +420,9 @@ async function odbierz({ czekajMs = 0, rynek = 'allegro-pl' } = {}) {
   return { id: zlec.id, status: r.status, gotowy: true, ok, bledy, koszt: r.cost?.charged ?? null };
 }
 
-// Zlecenie raportu dla EAN-ów, którym minął czas (oferty z automatem, okno dnia, limit dzienny).
-async function zlec(oferty, teraz = Date.now(), { rynek = 'allegro-pl' } = {}) {
+// Zlecenie raportu dla EAN-ów, którym minął czas (oferty z automatem, okno dnia, rytm klasy, bezpiecznik dzienny).
+// klasy — z klasyTowarow(rynek); bez nich wszystko „sprzedaz”.
+async function zlec(oferty, teraz = Date.now(), { rynek = 'allegro-pl', klasy = {} } = {}) {
   const { db, stan } = require('./db');
   const nsp = require('./niezbednik');
   const SLOT = kluczStanu('nsp_raport', rynek), DZIS = kluczStanu('nsp_dzis', rynek);
@@ -337,19 +431,30 @@ async function zlec(oferty, teraz = Date.now(), { rynek = 'allegro-pl' } = {}) {
   const zuzycie = JSON.parse(stan.get(DZIS)?.wartosc || '{}');
   const dzis = zuzycie.dzien === dzien ? zuzycie.n : 0;
   const ostatnie = wyniki(rynek);
-  const eans = doSprawdzenia(oferty.flatMap((o) => eanyOferty(o).map((ean) => ({ ean, co_h: o.konk_co_h }))), ostatnie, teraz, { limit: limitDzienny() - dzis });
+  const pozycje = pozycjeHarmonogramu(oferty, ostatnie, klasy, { zagr: !!sufiksRynku(rynek), teraz });
+  const eans = doSprawdzenia(pozycje, ostatnie, teraz, { limit: limitDzienny() - dzis });
   if (!eans.length) return { eanow: 0, dzis };
   const z = await nsp.zlecRaport(eans, FILTRY, rynek);
   stan.set(SLOT, JSON.stringify({ id: z.id, eans }));
   stan.set(DZIS, JSON.stringify({ dzien, n: dzis + eans.length }));
   // `zlecono` od razu — także dla EAN-ów bez wcześniejszego wyniku; raport, który padnie, nie zleci się w kółko.
-  const ozn = db.prepare(`INSERT INTO allegro_konkurencja (ean, zlecono) VALUES (?, ?) ON CONFLICT (ean) DO UPDATE SET zlecono = excluded.zlecono`);
+  // co_h i klasa — rytm, z jakim zlecamy: od niego zależy, jak długo wynik jest ważny (waznoscWpisuH).
+  const ozn = db.prepare(`INSERT INTO allegro_konkurencja (ean, zlecono, co_h, klasa) VALUES (?, ?, ?, ?)
+    ON CONFLICT (ean) DO UPDATE SET zlecono = excluded.zlecono, co_h = excluded.co_h, klasa = excluded.klasa`);
+  const poEan = new Map(pozycje.map((p) => [p.ean, p]));
   db.exec('BEGIN IMMEDIATE');
-  try { for (const e of eans) ozn.run(kluczBazy(rynek, e), doBazy(teraz)); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+  try {
+    for (const e of eans) {
+      const p = poEan.get(e);
+      ozn.run(kluczBazy(rynek, e), doBazy(teraz), rytm(p.co_h, ostatnie.get(e), teraz).h, p.klasa);
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
   try { stan.set('nsp_pakiet', JSON.stringify(await nsp.pakiet())); } catch { /* stan pakietu to tylko informacja na ekran */ }
   return { id: z.id, eanow: eans.length, dzis: dzis + eans.length };
 }
 
 module.exports = { FILTRY, CO_H, DOMYSLNE, PRZEBICIE_MAX, okno, waznoscH, dobryEan, wariantyEan, eanyOferty, wpisyOferty, coH, przebicie, godzinaPL, wOknie, zWyniku, eanZProduktu, eanyZProduktu, eanZAllegro,
   konkurenci, zNiezbednika, doModelu, doSprawdzenia, podsumowanie, naszeKonta, wyniki, odswiezEan, odbierz, zlec, sufiksRynku, kluczBazy, kluczStanu,
-  odcisk, rytm, waznoscWpisuH, STABILNOSC, BEZ_KONKURENCJI };
+  odcisk, rytm, waznoscWpisuH, STABILNOSC, BEZ_KONKURENCJI,
+  RYTMY, KONIEC_WALKI, OPIS_KLASY, WALKA_KODY, tryb, pustyZapis, klasaOferty, pozycjeHarmonogramu, rytmWpisu, klasyTowarow };

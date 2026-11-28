@@ -315,3 +315,21 @@ Pomysł usera po nieudanym NERE6973Z4: dwa pistolety + tarcza 3 cele (NERCHITARE
 - **Karta 38500 (NERE6973Z4) ukryta** 2026-11-26 (`HideInLists`, galeria 16 zdjęć bez zmian).
 - **Allegro XSH36365Z1 — 4 oferty na 2 kartach (user 26.11: „za 129 w militarnych i grach zręcznościowych”, „dodatkowe EAN-y i miniatury na krzyż”).** Limit 2 naszych ofert na karcie → druga karta z **dodatkowym EAN-em 5900805605668** (arkusz wiersz 575, tylko na Allegro — w GT go nie ma, stan i tak idzie po SKU). Karta A `8a42a2d3-de4f-4b17-a8ea-1bcce583f4eb` (EAN …644, Militarne 93564): ekajtek **19161616105** (miniatura w akcji), NaTropie **19161616406** (miniatura układ). Karta B `b09baaa8-824e-412e-b3ed-9ca2fa3e5ec5` (EAN …668, Gry zręcznościowe 123948, min. 1 / maks. 2 graczy): ekajtek **19161617190** (układ), NaTropie **19161617448** (w akcji). Ceny 129,00 / NaTropie 135,45 (×1,05), stan 50, marka karty XSHOT, GPSR z ofert XSH36365, reguły CZ/SK przelicznik + HU Cena Węgry. Opis [IMAGE, TEXT]: wstęp → dwie wyrzutnie pro → kulki → tarcza → pojedynki we dwóch → obsługa → podsumowanie (bez „Nerf”, obca marka). Skrypt `C:\Users\Adm\al-xsh-wystaw.js` + `xsh-allegro.json`, stan `al-xsh-stan.json`.
   - Pułapki: opis Allegro odrzuca `<br>` („brak taga zamykającego”) — tylko `<p>`; druga karta z tym samym zdjęciem karty = 422 „Produkt już istnieje w Katalogu… zmień kategorię na Militarne” — przeszło po innym zdjęciu karty (B = zdjęcie w akcji).
+
+## 4D Build Harry Potter: ekspres + figurka, pary, trio (2026-11-28)
+
+Prośba usera: trzy zestawy figurka + Hogwarts Express, pary figurek, zestaw trzech figurek. Sklep ok. 5 % taniej niż osobno (ceny sklepu składników: Harry 39,99, Hermiona 49,99, Ron 44,99, Express 69,99). **Grupa ustawiona ręcznie na SpinMaster (307)** — Hogwarts Express siedzi w GT w „Podstawowej”, a figurki w SpinMaster. Lokalizacja z pierwszego składnika. Wymiary = pudełka jedno na drugim (figurka 24x16x5, Express 27x22x4,5).
+
+| Symbol | tw_Id | Skład | Sklep | EAN (wiersz) | Karta sklepu |
+|---|---|---|---|---|---|
+| SPIN6069814Z1 | 96872 | Hogwarts Express + Harry | 104,99 | 5900805605675 (576) | 38526 |
+| SPIN6069814Z2 | 96873 | Hogwarts Express + Hermiona | 113,99 | 5900805605682 (577) | 38527 |
+| SPIN6069814Z3 | 96874 | Hogwarts Express + Ron | 108,99 | 5900805605699 (578) | 38528 |
+| SPIN20144986Z1 | 96875 | Harry + Hermiona | 84,99 | 5900805605705 (579) | 38529 |
+| SPIN20144986Z2 | 96876 | Harry + Ron | 79,99 | 5900805605712 (580) | 38530 |
+| SPIN20146630Z1 | 96877 | Hermiona + Ron | 89,99 | 5900805605729 (581) | 38531 |
+| SPIN20144986Z3 | 96878 | Harry + Hermiona + Ron | 127,99 | 5900805605736 (582) | 38532 |
+
+- **Karty sklepu**: kopia karty pierwszego składnika (Express 37462 albo Harry 37293 — profil 62, kat. 108, kanały jak wzór), IsSet + składniki, cecha 151 = numery katalogowe, 145 = wymiary paczki, 163 = suma elementów (268 / 174 / 261). Galeria: miniatura + Express 9 zdjęć (bez sylwetki z wymiarami) + po 5 zdjęć figurki (front, 3/4, lifestyle albo pudełko). Cena/stan 0 — czeka na BaseLinker.
+- **Miniatury** lokalne (PIL, wycinki z kart sklepu, bez AI): Express — figurka u góry z lewej, pudełko Expressu u góry z prawej, pociąg z peronem na dole; pary — figurki obok siebie; trio — Hermiona i Ron z tyłu, Harry z przodu. Hermiona w ujęciu 3/4 (na zdjęciu frontowym zlewa się z pudełkiem). Pliki w folderze notatek `miniatury/SPIN…jpg`.
+- **Poprawione karty podstawowe** 37293, 37294, 37460, 37461 (Gwiazda Śmierci), 37462: „4D Bulid” → „4D Build” w nazwie i opisie, „3d” → „3D”, numer Hermiony „2014630” → „20146630”, „19,5 wysokości” → „19,5 cm wysokości”, „Harry Potter film series” → „Harry Potter”, „Hermione Granger” → „Hermionę Granger”, „przedstawiaznanego”, „Weasley–”. Adresy URL kart (slug z „bulid”) zostały stare.

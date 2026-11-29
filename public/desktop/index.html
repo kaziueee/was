@@ -798,12 +798,23 @@
          Podgląd: odpowiedzi pisze się dalej w panelu Allegro albo mailem — ekran zobaczy je przy następnej synchronizacji. -->
     <section id="panel-obsluga" class="panel hidden">
       <div class="panel-naglowek">
-        <h2>Obsługa klienta — Allegro</h2>
+        <h2>Obsługa klienta</h2>
         <div class="filtry">
           <select id="ob-konto" aria-label="Konto">
-            <option value="">Oba konta</option>
-            <option value="EKAJTEK">ekajtek</option>
-            <option value="NATROPIE">NaTropie</option>
+            <option value="">Wszystkie konta</option>
+            <option value="EKAJTEK">Allegro ekajtek</option>
+            <option value="NATROPIE">Allegro NaTropie</option>
+            <option value="INFO">info@</option>
+            <option value="ZAKUPY">zakupy@</option>
+          </select>
+          <select id="ob-kanal" aria-label="Kanał">
+            <option value="">Wszystkie kanały</option>
+            <option value="allegro">Allegro</option>
+            <option value="amazon">Amazon</option>
+            <option value="kaufland">Kaufland</option>
+            <option value="empik">Empik</option>
+            <option value="sklep">Sklep</option>
+            <option value="mail">E-mail</option>
           </select>
           <input type="text" id="ob-szukaj" placeholder="Login, numer zamówienia, treść…" aria-label="Szukaj">
           <button type="button" class="btn btn-small" id="ob-odswiez">↻ Odśwież</button>
@@ -817,7 +828,7 @@
         <a href="#obsluga" class="podzakladka" data-widok="zalatwione">Załatwione</a>
         <a href="#obsluga" class="podzakladka" data-widok="wszystkie">Wszystkie wątki</a>
       </nav>
-      <p class="hint ob-uwaga">Podgląd. Odpowiadasz jak dotąd — w panelu Allegro albo mailem; wątek zniknie z „Czeka na nas” przy następnej synchronizacji (co ~2 min). Gdy odpowiedź nie jest potrzebna (np. samo „dziękuję”), kliknij „Załatwione” — klient nic nie dostaje, a wątek wróci, jeśli znowu napisze.</p>
+      <p class="hint ob-uwaga">Podgląd. Odpowiadasz jak dotąd — w panelu Allegro / Amazon / Empik albo mailem; wątek zniknie z „Czeka na nas” przy następnej synchronizacji (co ~2 min). Gdy odpowiedź nie jest potrzebna (np. samo „dziękuję”), kliknij „Załatwione” — klient nic nie dostaje, a wątek wróci, jeśli znowu napisze.</p>
       <div class="ob-uklad">
         <div id="ob-lista" class="ob-lista"></div>
         <div id="ob-watek" class="ob-watek"><p class="hint">Wybierz wątek z listy.</p></div>

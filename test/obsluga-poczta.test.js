@@ -1,0 +1,87 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+
+const p = require('../obsluga/poczta-model');
+
+const INFO = 'info@poszukiwaczefrajdy.pl';
+
+// Kształty z przeglądu poczty 2026-11-28 (adresy i numery zmyślone).
+test('Amazon: kupujący z anonimowego adresu marketplace — ludzki, rynek i numer zamówienia z tematu', () => {
+  const k = p.klasyfikuj({ od: 'abc123xyz@marketplace.amazon.de', do: [INFO], temat: 'Paket nicht angekommen: Gutschrift anfordern(Bestellung: 303-1234567-7654321)' });
+  assert.deepStrictEqual([k.kanal, k.automat, k.rynek, k.zamowienie_nr, k.kierunek], ['amazon', false, 'DE', '303-1234567-7654321', 'we']);
+  assert.strictEqual(p.klasyfikuj({ od: 'q@marketplace.amazon.fr', do: [INFO], temat: 'Demande de renseignements' }).rynek, 'FR');
+});
+
+test('Amazon: powiadomienia sprzedawcy i zwroty to automaty', () => {
+  assert.strictEqual(p.klasyfikuj({ od: 'seller-notification@amazon.de', do: [INFO], temat: 'Sold, dispatch now: X' }).automat, true);
+  assert.strictEqual(p.klasyfikuj({ od: 'donotreply@amazon.com', do: [INFO], temat: '46 EUR refund initiated' }).automat, true);
+});
+
+test('Allegro przez pocztę pomijamy — obsługuje API', () => {
+  const k = p.klasyfikuj({ od: 'acn2q2sdzc@allegromail.pl', do: [INFO], temat: 'Moja przesyłka' });
+  assert.deepStrictEqual([k.kanal, k.automat], ['allegro', true]);
+  assert.strictEqual(p.klasyfikuj({ od: 'powiadomienia@allegro.pl', do: [INFO], temat: 'Wypłata środków' }).automat, true);
+  assert.strictEqual(p.klasyfikuj({ od: INFO, do: ['x@allegromail.pl'], cc: [INFO], temat: 'Re: Pytanie' }).kanal, 'allegro');
+});
+
+test('Formularz sklepu: „Pytanie klienta” ludzkie, błędy synchronizacji Fenomu to automat', () => {
+  const k = p.klasyfikuj({ od: INFO, do: [INFO], temat: 'Pytanie klienta: Czy macie na stanie?' });
+  assert.deepStrictEqual([k.kanal, k.automat, k.kierunek], ['sklep', false, 'we']);
+  assert.strictEqual(p.klasyfikuj({ od: INFO, do: [INFO], temat: 'Pytanie klienta: Błąd synchronizacji allegro' }).automat, true);
+  assert.strictEqual(p.klasyfikuj({ od: INFO, do: [INFO], temat: 'Nowe zamówienie 9156 303-0108560-1140300 Amazon DE' }).automat, true);
+});
+
+test('Kaufland: klient przez adres-przekaźnik ludzki, seller@ automat', () => {
+  const k = p.klasyfikuj({ od: 'cavwxgxm-08d1d497de32@kaufland-marketplace.com', do: [INFO], temat: 'Order MZ64C4B: Re: Order MZ64C4B: Your shipment is on its way' });
+  assert.deepStrictEqual([k.kanal, k.automat, k.zamowienie_nr], ['kaufland', false, 'MZ64C4B']);
+  assert.strictEqual(p.klasyfikuj({ od: 'seller@kaufland-marketplace.com', do: [INFO], temat: 'Ticket-Ref: 21-X | You have a new message' }).automat, true);
+  assert.strictEqual(p.klasyfikuj({ od: 'noreply@kaufland-marketplace.com', do: [INFO], temat: 'There is a new order' }).automat, true);
+});
+
+test('Empik: wiadomość o zamówieniu ludzka (z numerem), reszta automat; eMAG automat', () => {
+  const k = p.klasyfikuj({ od: 'reply@empikplace.empik.com', do: [INFO], temat: 'Otrzymałeś wiadomość na temat zamówienia 40102452674575' });
+  assert.deepStrictEqual([k.kanal, k.automat, k.zamowienie_nr], ['empik', false, '40102452674575']);
+  assert.strictEqual(p.klasyfikuj({ od: 'marketplace@emag.ro', do: ['emag@poszukiwaczefrajdy.pl'], temat: 'Nowa wiadomość' }).automat, true);
+});
+
+test('Zwykłe maile: człowiek ludzki; newslettery, auto-odpowiedzi i adresy techniczne to automaty', () => {
+  assert.deepStrictEqual([p.klasyfikuj({ od: 'jan@firma.pl', do: [INFO], temat: 'Zapytanie o hurt' }).automat], [false]);
+  assert.strictEqual(p.klasyfikuj({ od: 'ikonka@ikonka.eu', do: [INFO], temat: 'Black Deal', naglowki: { 'List-Unsubscribe': '<mailto:x>' } }).automat, true);
+  assert.strictEqual(p.klasyfikuj({ od: 'ktos@firma.pl', do: [INFO], temat: 'Urlop', naglowki: { 'Auto-Submitted': 'auto-replied' } }).automat, true);
+  assert.strictEqual(p.klasyfikuj({ od: 'ktos@firma.pl', do: [INFO], temat: 'x', naglowki: { 'Auto-Submitted': 'no' } }).automat, false);
+  assert.strictEqual(p.klasyfikuj({ od: 'noreply@panel.paxy.pl', do: [INFO], temat: 'przypomnienie' }).automat, true);
+  assert.strictEqual(p.klasyfikuj({ od: 'plnoreply@dhl.com', do: [INFO], temat: 'Zwrot pobrania' }).automat, true);
+  assert.strictEqual(p.klasyfikuj({ od: 'izabela.k@dhl.com', do: [INFO], temat: 'prośba o terminowe płatności' }).automat, false, 'człowiek z DHL');
+});
+
+test('Nasza odpowiedź do kupującego Amazon trafia do tego samego wątku co jego pytanie', () => {
+  const pyt = { od: 'abc@marketplace.amazon.de', do: [INFO], temat: 'Frage zum Versand (Bestellung: 303-1234567-7654321)' };
+  const odp = { od: INFO, do: ['abc@marketplace.amazon.de'], temat: 'RE: Frage zum Versand (Bestellung: 303-1234567-7654321)' };
+  const k1 = p.klasyfikuj(pyt); const k2 = p.klasyfikuj(odp);
+  assert.strictEqual(k2.kierunek, 'wy');
+  assert.strictEqual(p.kluczKanalu(k1, pyt), p.kluczKanalu(k2, odp));
+  assert.strictEqual(p.adresKlienta(k2, odp), 'abc@marketplace.amazon.de');
+});
+
+test('Formularz sklepu: wątek i klient po adresie z treści', () => {
+  const m = { od: INFO, do: [INFO], temat: 'Pytanie klienta: dostawa', tekst: 'Treść zapytania: Kiedy wysyłka?\nEmail: Klient@Example.com\nTelefon kontaktowy: ' };
+  const k = p.klasyfikuj(m);
+  assert.strictEqual(p.kluczKanalu(k, m), 'sklep:klient@example.com');
+  assert.strictEqual(p.adresKlienta(k, m), 'klient@example.com');
+});
+
+test('Oczyszczanie treści: bez cytatu poprzedniej wiadomości', () => {
+  const t = 'Dziękuję, a kiedy faktura?\n\nW dniu 28.11.2026 o 08:25, Sklep pisze:\n> Paczka wysłana.\n> Pozdrawiamy';
+  assert.strictEqual(p.oczyscTresc(t), 'Dziękuję, a kiedy faktura?');
+  assert.strictEqual(p.oczyscTresc('Danke!\n\nAm 27.11.2026 schrieb Shop:\n> x'), 'Danke!');
+  assert.strictEqual(p.oczyscTresc('Merci\n> cytat\nfin'), 'Merci\nfin');
+});
+
+test('Formularz sklepu: zostaje samo pytanie, bez e-maila i telefonu klienta', () => {
+  const t = 'Witaj!\nKlient Fenom wysyła pytanie\n\nTreść zapytania:\nCzy lalka jest na stanie?\n\nPozostałe informacje:\nEmail: anna@example.com\nTelefon kontaktowy: 600100200\n\nNiech frajda będzie z Tobą!';
+  const w = p.trescFormularza(t);
+  assert.strictEqual(w, 'Czy lalka jest na stanie?');
+  assert.ok(!w.includes('anna@example.com') && !w.includes('600100200'));
+});

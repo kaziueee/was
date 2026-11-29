@@ -80,3 +80,39 @@ test('schemat: wszystkie pola wymagane i bez dodatkowych', () => {
   assert.deepStrictEqual([...m.SCHEMAT.required].sort(), Object.keys(m.SCHEMAT.properties).sort());
   assert.strictEqual(m.SCHEMAT.additionalProperties, false);
 });
+
+test('tłumaczenie: tylko ludzkie, niepuste i jeszcze nieprzetłumaczone wiadomości', () => {
+  const w = [
+    { id: 'a', autor_rola: 'BUYER', tekst: 'Kde je balík?' },
+    { id: 'b', autor_rola: 'SYSTEM', tekst: 'Kupující nahlásil problém' },
+    { id: 'c', autor_rola: 'SELLER', tekst: '' },
+    { id: 'd', autor_rola: 'SELLER', tekst: 'Dobrý den' },
+  ];
+  assert.deepStrictEqual(m.doTlumaczenia(w).map((x) => x.id), ['a', 'd']);
+  assert.deepStrictEqual(m.doTlumaczenia(w, new Set(['a'])).map((x) => x.id), ['d']);
+});
+
+test('wejście do tłumaczenia: id przy wiadomościach, lista DO PRZETŁUMACZENIA, bez loginu i numeru zamówienia', () => {
+  const k = { rodzaj: 'watek', watek: { konto: 'EKAJTEK', rozmowca_login: 'tajny_login', zamowienie_id: 'zam-1' },
+    wiadomosci: [{ id: 'm1', czas: '2026-11-28T10:00:00Z', autor_rola: 'BUYER', autor_login: 'tajny_login', tekst: 'Köszönöm' }], zamowienia: [], towary: {} };
+  const t = m.budujWejscieZrozum(k, ['m1']);
+  assert.match(t, /\[id=m1\].*klient \(DO PRZETŁUMACZENIA\):\nKöszönöm/);
+  assert.match(t, /DO PRZETŁUMACZENIA: m1/);
+  assert.ok(!t.includes('tajny_login') && !t.includes('zam-1'));
+  assert.ok(!t.includes('Napisz szkic'), 'bez polecenia szkicu');
+});
+
+test('odczyt tłumaczenia: tylko zamówione id, puste odrzucone', () => {
+  const r = { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({
+    podsumowanie: 'Klient pyta o zwrot.', otwarte: ['odpowiedzieć o zwrot'], uwagi: ['odpowiedź po czesku do klienta z Węgier'],
+    tlumaczenia: [{ id: 'm1', pl: 'Dziękuję' }, { id: 'obce', pl: 'x' }, { id: 'm2', pl: ' ' }] }) }] };
+  const w = m.odczytajZrozum(r, ['m1', 'm2']);
+  assert.deepStrictEqual(w.tlumaczenia, [{ id: 'm1', pl: 'Dziękuję' }]);
+  assert.strictEqual(w.uwagi.length, 1);
+  assert.throws(() => m.odczytajZrozum({ stop_reason: 'refusal', content: [] }, []), /odmówił/);
+});
+
+test('schemat tłumaczenia: wszystkie pola wymagane i bez dodatkowych', () => {
+  assert.deepStrictEqual([...m.SCHEMAT_ZROZUM.required].sort(), Object.keys(m.SCHEMAT_ZROZUM.properties).sort());
+  assert.strictEqual(m.SCHEMAT_ZROZUM.additionalProperties, false);
+});

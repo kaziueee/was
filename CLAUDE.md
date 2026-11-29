@@ -335,7 +335,11 @@ statusem przewoźnika). Nie wysyła, **nie oznacza wątków jako przeczytane**; 
 - **Szkice AI** (`obsluga/szkic.js` + `szkic-model.js`, SDK `@anthropic-ai/sdk`, `claude-opus-5-5`): przycisk przy wątku
   i reklamacji, szkic w języku klienta + PL do skopiowania; wysyła człowiek. Do modelu bez loginu, numeru zamówienia
   i adresu; model bez narzędzi; każda próba w `szkice` z kosztem. Klucz `ANTHROPIC_API_KEY` w `.env.dpapi`.
-- Dalej: pozostałe kanały (Amazon, Kaufland, eMAG, sklep, maile) i ręczna wysyłka z ekranu.
+- **Tłumaczenie + podsumowanie** wątku (AI, cache w `tlumaczenia` / `podsumowania`).
+- **Poczta info@ / zakupy@** (`obsluga/sync-poczta.js`, IMAP read-only, co `OBSLUGA_POCZTA_MIN` w workerze; wymaga
+  `OBSLUGA_IMAP_HOST` i `OBSLUGA_MAIL_*`): automaty i Allegro odsiewane po nagłówkach, ludzkie maile (Amazon,
+  Kaufland, Empik, sklep, e-mail) do tych samych `watki` z kolumną `kanal`. Logika i testy: `obsluga/poczta-model.js`.
+- Dalej: zamówienia Amazon / Kaufland w kontekście, zgłoszenia Kaufland przez API, ręczna wysyłka z ekranu.
 
 ## Erli: kopie ofert Allegro (2026-11-26)
 

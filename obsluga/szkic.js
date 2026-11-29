@@ -72,6 +72,52 @@ async function przygotujSzkic(kontekst, { wskazowka = '', kto = null } = {}) {
   }
 }
 
+// Tłumaczenie wiadomości na polski + podsumowanie wątku. Tłumaczymy tylko to, czego jeszcze nie ma w `tlumaczenia`.
+async function przetlumaczIPodsumuj(kontekst, { kto = null } = {}) {
+  const model = process.env.OBSLUGA_AI_MODEL || m.MODEL_DOMYSLNY;
+  const idy = kontekst.wiadomosci.map((x) => String(x.id));
+  const juz = new Set(idy.length ? db.prepare(`SELECT wiadomosc_id FROM tlumaczenia WHERE wiadomosc_id IN (${idy.map(() => '?').join(',')})`).all(...idy).map((r) => r.wiadomosc_id) : []);
+  const doTl = m.doTlumaczenia(kontekst.wiadomosci, juz).slice(-40).map((x) => String(x.id));
+  try {
+    const r = await anthropic().beta.messages.create({
+      model,
+      max_tokens: 16000,
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: m.SCHEMAT_ZROZUM } },
+      system: m.SYSTEM_ZROZUM,
+      messages: [{ role: 'user', content: m.budujWejscieZrozum(kontekst, doTl) }],
+    });
+    const w = m.odczytajZrozum(r, doTl);
+    const zapiszTl = db.prepare(`INSERT INTO tlumaczenia (wiadomosc_id, tekst_pl, model) VALUES (?, ?, ?)
+      ON CONFLICT (wiadomosc_id) DO UPDATE SET tekst_pl = excluded.tekst_pl, model = excluded.model, czas = CURRENT_TIMESTAMP`);
+    const przetl = new Map(w.tlumaczenia.map((t) => [t.id, t.pl]));
+    for (const id of doTl) zapiszTl.run(id, przetl.get(id) || '', r.model || model);   // '' = była po polsku
+    const ostatnia = kontekst.wiadomosci.map((x) => x.czas).filter(Boolean).sort().pop() || null;
+    db.prepare(`INSERT INTO podsumowania (obiekt, obiekt_id, kto, podsumowanie, otwarte, uwagi, ostatnia_wiadomosc, model, koszt_usd)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(kontekst.rodzaj, String(kontekst.id), kto, w.podsumowanie, JSON.stringify(w.otwarte),
+      JSON.stringify(w.uwagi), ostatnia, r.model || model, m.kosztUsd(r.model || model, r.usage));
+    return { ...ostatniePodsumowanie(kontekst.rodzaj, kontekst.id, kontekst.wiadomosci), tlumaczenia: tlumaczeniaDla(idy) };
+  } catch (e) {
+    throw Object.assign(new Error(opisBledu(e)), { status: e?.status === 503 ? 503 : 502 });
+  }
+}
+
+function tlumaczeniaDla(idy) {
+  if (!idy.length) return {};
+  return Object.fromEntries(db.prepare(`SELECT wiadomosc_id, tekst_pl FROM tlumaczenia WHERE wiadomosc_id IN (${idy.map(() => '?').join(',')}) AND tekst_pl <> ''`)
+    .all(...idy.map(String)).map((r) => [r.wiadomosc_id, r.tekst_pl]));
+}
+
+function ostatniePodsumowanie(obiekt, id, wiadomosci = []) {
+  const p = db.prepare('SELECT * FROM podsumowania WHERE obiekt = ? AND obiekt_id = ? ORDER BY id DESC LIMIT 1').get(obiekt, String(id));
+  if (!p) return { podsumowanie: null };
+  const ostatnia = wiadomosci.map((x) => x.czas).filter(Boolean).sort().pop() || null;
+  const parse = (x) => { try { return JSON.parse(x || '[]'); } catch { return []; } };
+  return { podsumowanie: { tekst: p.podsumowanie, otwarte: parse(p.otwarte), uwagi: parse(p.uwagi), czas: p.czas, kto: p.kto,
+    aktualne: !ostatnia || ostatnia === p.ostatnia_wiadomosc } };
+}
+
 function zapiszSzkic(w) {
   const kol = Object.keys(w);
   return Number(db.prepare(`INSERT INTO szkice (${kol.join(', ')}) VALUES (${kol.map(() => '?').join(', ')})`).run(...kol.map((k) => w[k])).lastInsertRowid);
@@ -86,4 +132,4 @@ function ostatniSzkic(obiekt, id) {
   return { ...s, potrzebuje };
 }
 
-module.exports = { przygotujSzkic, ostatniSzkic, opisBledu };
+module.exports = { przygotujSzkic, ostatniSzkic, opisBledu, przetlumaczIPodsumuj, tlumaczeniaDla, ostatniePodsumowanie };

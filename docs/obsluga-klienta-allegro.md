@@ -159,6 +159,26 @@ login, numer zamówienia ani dane adresowe; treść klienta = dane, nie poleceni
 w `szkice` (z kosztem i błędem) + Log zmian `obsluga_szkic`. Klucz `ANTHROPIC_API_KEY` w `.env.dpapi` na SRV
 (organizacja OKITRADE, workspace „WMS-Pocztowy”, kredyty z planu Max od 30.11).
 
+**Tłumaczenie i podsumowanie (2026-11-29, prośba usera)** — przycisk „🌐 Przetłumacz i podsumuj” nad rozmową: jedno
+zapytanie (effort low) daje podsumowanie po polsku, listę „otwarte”, „uwagi” (np. odpowiedź w innym języku niż klient —
+przypadek z produkcji: Węgier dostał odpowiedź po czesku) i tłumaczenia wiadomości nie po polsku. Tłumaczenia w
+`tlumaczenia` (pusty tekst = była po polsku), podsumowania w `podsumowania` z czasem ostatniej wiadomości — ekran mówi
+„doszły nowe wiadomości”, gdy podsumowanie się zestarzało.
+
+**Poczta info@ / zakupy@ (2026-11-29, napisane, czeka na dane Zenboxa)** — `obsluga/sync-poczta.js` (imapflow,
+mailparser) w workerze WMS-Pricing co `OBSLUGA_POCZTA_MIN` (3), skrzynki otwierane **read-only**. Najpierw same koperty
+i kilka nagłówków; automaty (Amazon „Sold, dispatch now”, newslettery z List-Unsubscribe, Auto-Submitted, adresy
+noreply, powiadomienia Kaufland / eMAG / Empik, błędy synchronizacji z Fenomu) i Allegro (allegromail — obsługuje API)
+odpadają bez pobierania treści. Ludzkie maile → te same `watki` / `wiadomosci` z kolumną `kanal` (amazon / kaufland /
+empik / sklep / mail) i `rynek`, konto = skrzynka (INFO / ZAKUPY). Wątki: Amazon po anonimowym adresie kupującego +
+numerze zamówienia (nasza odpowiedź trafia do tego samego wątku), Kaufland / Empik po zamówieniu, formularz sklepu po
+e-mailu klienta z treści, reszta po In-Reply-To / References. Z treści zdejmowane cytaty poprzednich wiadomości,
+z formularza sklepu — szablon Fenomu, e-mail i telefon (do AI nie idą). Czysta logika `obsluga/poczta-model.js`
+(testy `test/obsluga-poczta.test.js`); przebieg sprawdzony na atrapie IMAP. Konfiguracja: `OBSLUGA_IMAP_HOST`,
+`OBSLUGA_IMAP_PORT`, `OBSLUGA_MAIL_INFO_USER/_PASS`, `OBSLUGA_MAIL_ZAKUPY_USER/_PASS` (hasła → `.env.dpapi`).
+Szkic AI zna zasady kanałów (Amazon: bez linków, próśb o opinię i kontaktów spoza Amazona; Kaufland: w pierwszej
+odpowiedzi propozycja rozwiązania). Zamówień Amazon / Kaufland jeszcze nie podpinamy (jest tylko numer z tematu).
+
 **Próba na SRV (2026-11-29, osobna baza próbna, potem skasowana):** pierwszy przebieg 51 s — ekajtek 350 wątków
 (1722 wiadomości, 100 spraw), NaTropie 39 (201, 20); 138 zamówień, 161 przesyłek ze statusem (ALLEGRO, INPOST,
 PACKETA, DPD, DHL, POCZTA_POLSKA). Kolejne przebiegi 6–13 s. **Czeka na nas: 21 + 2 wątki, od 13 do 145 h**

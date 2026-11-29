@@ -14,6 +14,7 @@
 //   zamowienia  — zamówienia rozmówców: tylko pola potrzebne do odpowiedzi (bez adresu, imienia, telefonu)
 //   przesylki   — numer przesyłki + ostatni status przewoźnika
 //   szkice      — szkice odpowiedzi AI (każda próba, z kosztem i błędem)
+//   tlumaczenia, podsumowania — tłumaczenia wiadomości na PL i podsumowania wątków (AI)
 //   stan        — znaczniki synchronizacji
 
 const path = require('path');
@@ -159,6 +160,29 @@ CREATE TABLE IF NOT EXISTS szkice (
 );
 CREATE INDEX IF NOT EXISTS idx_szkice_obiekt ON szkice(obiekt, obiekt_id, id);
 
+-- Tłumaczenia wiadomości na polski (obsluga/szkic.js przetlumaczIPodsumuj). '' = wiadomość była po polsku.
+CREATE TABLE IF NOT EXISTS tlumaczenia (
+  wiadomosc_id TEXT PRIMARY KEY,         -- id z wiadomosci albo sprawy_wiadomosci
+  tekst_pl     TEXT NOT NULL DEFAULT '',
+  model        TEXT,
+  czas         TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+-- Podsumowania wątków / spraw (najnowsze wygrywa; ostatnia_wiadomosc mówi, czy jest aktualne).
+CREATE TABLE IF NOT EXISTS podsumowania (
+  id                 INTEGER PRIMARY KEY,
+  obiekt             TEXT NOT NULL,      -- watek | sprawa
+  obiekt_id          TEXT NOT NULL,
+  czas               TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  kto                TEXT,
+  podsumowanie       TEXT,
+  otwarte            TEXT NOT NULL DEFAULT '[]',
+  uwagi              TEXT NOT NULL DEFAULT '[]',
+  ostatnia_wiadomosc TEXT,               -- czas ostatniej wiadomości w chwili podsumowania
+  model              TEXT,
+  koszt_usd          REAL
+);
+CREATE INDEX IF NOT EXISTS idx_podsum_obiekt ON podsumowania(obiekt, obiekt_id, id);
+
 CREATE TABLE IF NOT EXISTS stan (
   klucz   TEXT PRIMARY KEY,
   wartosc TEXT,
@@ -177,6 +201,11 @@ if (!kolSpraw.includes('rozmowa_pobrano')) db.exec('ALTER TABLE sprawy ADD COLUM
 const kolWatkow = db.prepare('PRAGMA table_info(watki)').all().map((k) => k.name);
 if (!kolWatkow.includes('zalatwione')) db.exec('ALTER TABLE watki ADD COLUMN zalatwione TEXT');
 if (!kolWatkow.includes('zalatwione_przez')) db.exec('ALTER TABLE watki ADD COLUMN zalatwione_przez TEXT');
+// Kanały poza Allegro (poczta: obsluga/sync-poczta.js): kanal = allegro | amazon | kaufland | empik | emag | sklep | mail,
+// rynek = np. DE (Amazon), temat = temat maila. Wątki pocztowe mają id „mail:…” i konto = skrzynka (INFO / ZAKUPY).
+if (!kolWatkow.includes('kanal')) db.exec("ALTER TABLE watki ADD COLUMN kanal TEXT NOT NULL DEFAULT 'allegro'");
+if (!kolWatkow.includes('rynek')) db.exec('ALTER TABLE watki ADD COLUMN rynek TEXT');
+if (!kolWatkow.includes('temat')) db.exec('ALTER TABLE watki ADD COLUMN temat TEXT');
 
 const stan = {
   get: (k) => db.prepare('SELECT wartosc FROM stan WHERE klucz = ?').get(k)?.wartosc ?? null,

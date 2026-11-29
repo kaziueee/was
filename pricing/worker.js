@@ -826,6 +826,25 @@ if (require.main === module) {
       setTimeout(obsluga, 60_000);
       setInterval(obsluga, OBSLUGA_MS);
     }
+    // Poczta info@ / zakupy@ (obsluga/sync-poczta.js): IMAP tylko do odczytu, ludzkie maile (Amazon, Kaufland, Empik,
+    // sklep, zwykłe) do tych samych wątków co Allegro. Bez OBSLUGA_IMAP_HOST albo z OBSLUGA_POCZTA=0 — wyłączone.
+    if (process.env.OBSLUGA_IMAP_HOST && process.env.OBSLUGA_POCZTA !== '0') {
+      const { synchronizujPoczte } = require('../obsluga/sync-poczta');
+      const POCZTA_MS = interwalMsZMinut(process.env.OBSLUGA_POCZTA_MIN, 3, 'OBSLUGA_POCZTA_MIN');
+      let pocztaTrwa = false;
+      const poczta = async () => {
+        if (pocztaTrwa) return;
+        pocztaTrwa = true;
+        try {
+          const w = await synchronizujPoczte({ log: (s) => console.error(new Date().toISOString(), s) });
+          const nowe = w.reduce((n, x) => n + (x.foldery || []).reduce((m, f) => m + (f.wiadomosci || 0), 0), 0);
+          if (nowe || w.some((x) => x.blad || (x.foldery || []).some((f) => f.bledy))) console.log(new Date().toISOString(), '[pricing] obsługa poczta:', JSON.stringify(w));
+        } catch (e) { console.error(new Date().toISOString(), '[pricing] obsługa poczta:', e.message); }
+        finally { pocztaTrwa = false; }
+      };
+      setTimeout(poczta, 120_000);
+      setInterval(poczta, POCZTA_MS);
+    }
     // Erli: cena = Allegro ekajtek + 5% w obie strony (pricing/erli-ceny.js, zasada usera 2026-11-26) — POZA kolejką,
     // jak billing: czyta listę produktów Erli (~50 zapytań) i ceny Allegro z bazy, zmienia tylko rozjechane.
     // Hamulec PRICING_ZAPIS ≠ 1 = tylko log, bez zmian. Bez ERLI_API_KEY albo z PRICING_ERLI_CENY=0 — wyłączone.

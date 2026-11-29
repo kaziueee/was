@@ -5,7 +5,7 @@
 // Projekt: docs/obsluga-klienta-allegro.md. Plik ładuje się PRZED app.js i używa jego `el`/`api` dopiero przy wywołaniu;
 // app.js woła odswiezObsluge() przy pierwszym wejściu na #obsluga.
 
-let obWidok = 'czeka', obKonto = '', obSzukaj = '', obWybrany = null, obWybranaSprawa = null, obNr = 0, obNrWatku = 0, obTimer = null;
+let obWidok = 'czeka', obKonto = '', obKanal = '', obSzukaj = '', obWybrany = null, obWybranaSprawa = null, obNr = 0, obNrWatku = 0, obTimer = null;
 
 const OB_PODTYP = {
   PACKAGE_DELAYED: 'paczka się spóźnia', PACKAGE_LOST: 'paczka zaginęła', PACKAGE_DAMAGED: 'paczka uszkodzona',
@@ -31,6 +31,18 @@ const OB_SPRAWA = {
 };
 const OB_OCZEKIWANIE = { REFUND: 'zwrot pieniędzy', EXCHANGE: 'wymiana', REPAIR: 'naprawa', DIFFERENCE_REFUND: 'zwrot różnicy' };
 const OB_RYNEK = { 'allegro-pl': 'PL', 'allegro-cz': 'CZ', 'allegro-sk': 'SK', 'allegro-hu': 'HU' };
+const OB_KANAL = { amazon: 'Amazon', kaufland: 'Kaufland', empik: 'Empik', emag: 'eMAG', sklep: 'sklep', mail: 'e-mail' };
+// Gdzie się odpowiada (ekran tylko podpowiada — wysyła człowiek).
+const OB_GDZIE = {
+  allegro: 'Odpowiadasz w panelu Allegro albo mailem na powiadomienie.',
+  amazon: 'Odpowiadasz mailem na ten wątek (Odpowiedz w Thunderbirdzie — trafi do kupującego przez Amazon) albo w Seller Central.',
+  kaufland: 'Odpowiadasz w panelu Kaufland (zgłoszenia) albo mailem na tę wiadomość.',
+  empik: 'Odpowiadasz w panelu Empik (wiadomości do zamówienia).',
+  sklep: 'Odpowiadasz mailem na adres klienta z formularza.',
+  mail: 'Odpowiadasz w Thunderbirdzie (Odpowiedz).',
+};
+const obKanalBadge = (w) => (w.kanal && w.kanal !== 'allegro'
+  ? `<span class="badge badge-info">${obEsc(OB_KANAL[w.kanal] || w.kanal)}${w.rynek_watku || (w.kanal === 'amazon' && w.rynek) ? ' ' + obEsc(w.rynek_watku || w.rynek) : ''}</span>` : '');
 
 const obEsc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -69,6 +81,7 @@ function obPodlacz() {
   if (obPodlacz.zrobione) return;
   obPodlacz.zrobione = true;
   el('ob-konto').addEventListener('change', (e) => { obKonto = e.target.value; obLista(); });
+  el('ob-kanal').addEventListener('change', (e) => { obKanal = e.target.value; obLista(); });
   let t = null;
   el('ob-szukaj').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { obSzukaj = e.target.value.trim(); obLista(); }, 300); });
   el('ob-odswiez').addEventListener('click', () => odswiezObsluge());
@@ -87,6 +100,8 @@ function obPodlacz() {
     if (s) obPokazSprawe(s.dataset.sprawa);
   });
   el('ob-watek').addEventListener('click', (e) => {
+    const zr = e.target.closest('[data-zrozum]');
+    if (zr) { obZrozum(zr.dataset.zrozum, zr.dataset.id); return; }
     const sz = e.target.closest('[data-szkic]');
     if (sz) { obPrzygotujSzkic(sz.dataset.szkic, sz.dataset.id); return; }
     const kop = e.target.closest('[data-kopiuj]');
@@ -131,6 +146,7 @@ async function obLista({ cicho = false } = {}) {
   if (!cicho) el('ob-lista').innerHTML = '<p class="hint">Wczytuję…</p>';
   const q = new URLSearchParams({ widok: obWidok, limit: 300 });
   if (obKonto) q.set('konto', obKonto);
+  if (obKanal) q.set('kanal', obKanal);
   if (obSzukaj) q.set('szukaj', obSzukaj);
   try {
     const d = await api('/api/obsluga/watki?' + q);
@@ -148,12 +164,13 @@ async function obLista({ cicho = false } = {}) {
 function obWierszListy(w) {
   const problem = w.typ === 'POST_PURCHASE_ISSUE'
     ? `<span class="badge badge-err">${obEsc(OB_PODTYP[w.podtyp] || 'problem z zakupem')}</span>` : '';
-  const rynek = w.rynek ? `<span class="badge badge-neutral">${obEsc(OB_RYNEK[w.rynek] || w.rynek)}</span>` : '';
+  const rynek = w.rynek && (!w.kanal || w.kanal === 'allegro') ? `<span class="badge badge-neutral">${obEsc(OB_RYNEK[w.rynek] || w.rynek)}</span>` : '';
   const kiedy = w.czeka ? `<span class="ob-czeka">czeka ${obIleTemu(w.ostatnia_od_klienta)}</span>`
     : w.zalatwione ? `<span class="ob-szary">✓ ${obEsc(w.zalatwione_przez || '')} ${obCzas(w.zalatwione)}</span>` : `<span class="ob-szary">${obCzas(w.ostatnia)}</span>`;
   const zamkniety = w.status === 'CLOSED' ? '<span class="badge badge-neutral">zamknięty</span>' : '';
   return `<div class="ob-wiersz${w.id === obWybrany ? ' ob-wybrany' : ''}" data-watek="${obEsc(w.id)}">
-    <div class="ob-wiersz-gora"><b>${obEsc(w.rozmowca_login || '(bez loginu)')}</b> <span class="ob-szary">${obEsc(w.konto_nazwa)}</span> ${rynek} ${problem} ${zamkniety}<span class="ob-prawo">${kiedy}</span></div>
+    <div class="ob-wiersz-gora"><b>${obEsc(w.rozmowca_login || '(bez loginu)')}</b> <span class="ob-szary">${obEsc(w.konto_nazwa)}</span> ${obKanalBadge(w)} ${rynek} ${problem} ${zamkniety}<span class="ob-prawo">${kiedy}</span></div>
+    ${w.temat && w.kanal && w.kanal !== 'allegro' ? `<div class="ob-wiersz-tekst"><b>${obEsc(w.temat)}</b></div>` : ''}
     <div class="ob-wiersz-tekst">${w.ostatni_autor === 'SELLER' ? '<span class="ob-szary">my: </span>' : ''}${obEsc(w.ostatni_tekst || '')}</div>
   </div>`;
 }
@@ -177,16 +194,19 @@ async function obPokazWatek(id, { cicho = false } = {}) {
 function obWidokWatku(d) {
   const w = d.watek;
   const naglowek = `<div class="ob-watek-naglowek">
-    <b>${obEsc(w.rozmowca_login || '(bez loginu)')}</b> · ${obEsc(w.konto_nazwa)}
+    <b>${obEsc(w.rozmowca_login || '(bez loginu)')}</b> · ${obEsc(w.konto_nazwa)} ${obKanalBadge(w)}
+    ${w.zamowienie_id && w.kanal && w.kanal !== 'allegro' ? `<span class="ob-szary">zamówienie ${obEsc(w.zamowienie_id)}</span>` : ''}
     ${w.typ === 'POST_PURCHASE_ISSUE' ? `<span class="badge badge-err">Problem z zakupem: ${obEsc(OB_PODTYP[w.podtyp] || w.podtyp || '')}</span>` : ''}
     ${w.status === 'CLOSED' ? '<span class="badge badge-neutral">zamknięty</span>' : ''}
     ${w.czeka ? `<span class="badge badge-warn">czeka na nas ${obIleTemu(w.ostatnia_od_klienta)}</span>` : '<span class="badge badge-ok">nie czeka</span>'}
     ${obPrzyciskZalatwione(w)}
   </div>`;
-  const ucieta = d.wiadomosci.length >= 20
+  const temat = w.temat && w.kanal !== 'allegro' ? `<div class="ob-wiad-temat">${obEsc(w.temat)}</div>` : '';
+  const gdzie = `<p class="hint ob-uwaga">${obEsc(OB_GDZIE[w.kanal || 'allegro'] || '')}</p>`;
+  const ucieta = (w.kanal || 'allegro') === 'allegro' && d.wiadomosci.length >= 20
     ? '<p class="hint">Allegro oddaje 20 ostatnich wiadomości wątku — starsze mogą tu nie być widoczne. Całość: panel Allegro.</p>' : '';
-  const rozmowa = `<div class="ob-rozmowa">${ucieta}${d.wiadomosci.map(obWiadomosc).join('') || '<p class="hint">Brak wiadomości.</p>'}</div>`;
-  return `${naglowek}<div class="ob-watek-uklad"><div>${rozmowa}${obSzkicBox(d, 'watek', w.id)}</div><div class="ob-kontekst">${obKontekst(d)}</div></div>`;
+  const rozmowa = `${obPodsumowanieBox(d, 'watek', w.id)}<div class="ob-rozmowa">${ucieta}${d.wiadomosci.map((m) => obWiadomosc(m, d.tlumaczenia)).join('') || '<p class="hint">Brak wiadomości.</p>'}</div>`;
+  return `${naglowek}${temat}${gdzie}<div class="ob-watek-uklad"><div>${rozmowa}${obSzkicBox(d, 'watek', w.id)}</div><div class="ob-kontekst">${obKontekst(d)}</div></div>`;
 }
 
 // „Załatwione” = zdejmij z „Czeka na nas” bez wysyłki (np. samo „dziękuję”). Wraca przy nowej wiadomości klienta.
@@ -213,18 +233,48 @@ async function obOznaczZalatwione(id, cofnij) {
   }
 }
 
-function obWiadomosc(m) {
+function obWiadomosc(m, tlumaczenia = {}) {
   const nasza = m.autor_rola === 'SELLER';
   const info = m.autor_rola === 'CHATBOT' || m.autor_rola === 'SYSTEM';
   const klasa = nasza ? 'ob-wiad-my' : info ? 'ob-wiad-info' : (m.autor_rola === 'CONSULTANT' || m.autor_rola === 'ADMIN') ? 'ob-wiad-allegro' : 'ob-wiad-klient';
   const zal = (m.zalaczniki || []).length
-    ? `<div class="ob-zal">📎 ${m.zalaczniki.map((z) => obEsc(z.nazwa || 'załącznik')).join(', ')} <span class="ob-szary">(podgląd w panelu Allegro)</span></div>` : '';
-  const typ = m.typ === 'MAIL' ? ' · mailem' : m.typ === 'ASK_QUESTION' ? ' · pytanie o ofertę' : '';
+    ? `<div class="ob-zal">📎 ${m.zalaczniki.map((z) => obEsc(z.nazwa || 'załącznik')).join(', ')} <span class="ob-szary">(podgląd ${m.typ === 'EMAIL' ? 'w poczcie' : 'w panelu Allegro'})</span></div>` : '';
+  const typ = m.typ === 'MAIL' ? ' · mailem' : m.typ === 'ASK_QUESTION' ? ' · pytanie o ofertę' : m.typ === 'EMAIL' && m.autor_login ? ` · ${obEsc(m.autor_login)}` : '';
   return `<div class="ob-wiad ${klasa}">
     <div class="ob-wiad-gora">${obEsc(OB_ROLA[m.autor_rola] || m.autor_rola || '?')}${typ} · ${obCzas(m.czas)}</div>
     ${m.temat ? `<div class="ob-wiad-temat">${obEsc(m.temat)}</div>` : ''}
-    <div class="ob-wiad-tekst">${obEsc(m.tekst)}</div>${zal}
+    <div class="ob-wiad-tekst">${obEsc(m.tekst)}</div>
+    ${tlumaczenia[m.id] ? `<div class="ob-tlum"><span class="ob-szary">PL:</span> ${obEsc(tlumaczenia[m.id])}</div>` : ''}${zal}
   </div>`;
+}
+
+// Podsumowanie wątku (AI) nad rozmową + przycisk tłumaczenia. Nieaktualne = od podsumowania doszły wiadomości.
+function obPodsumowanieBox(d, rodzaj, id) {
+  if (!d.ai) return '';
+  const p = d.podsumowanie;
+  const lista = (tytul, x, klasa) => (x && x.length ? `<div class="${klasa}"><b>${tytul}</b><ul>${x.map((y) => `<li>${obEsc(y)}</li>`).join('')}</ul></div>` : '');
+  return `<div class="ob-podsum" id="ob-podsum">
+    <div class="ob-szkic-gora"><b>Podsumowanie</b>
+      ${p ? `<span class="ob-szary ob-maly">${obEsc(formatDatetime(p.czas))}${p.aktualne ? '' : ' · <span class="ob-blad">doszły nowe wiadomości</span>'}</span>` : ''}
+      <button type="button" class="btn btn-small ob-prawo" data-zrozum="${rodzaj}" data-id="${obEsc(id)}">🌐 ${p ? 'Odśwież' : 'Przetłumacz i podsumuj'}</button>
+    </div>
+    <div id="ob-podsum-wynik">${p ? `<div class="ob-wiad-tekst">${obEsc(p.tekst)}</div>${lista('Otwarte:', p.otwarte, 'ob-otwarte')}${lista('Uwaga:', p.uwagi, 'ob-potrzebuje')}` : ''}</div>
+  </div>`;
+}
+
+async function obZrozum(rodzaj, id) {
+  const przycisk = el('ob-podsum')?.querySelector('[data-zrozum]');
+  if (przycisk) { przycisk.disabled = true; przycisk.textContent = '🌐 Tłumaczę…'; }
+  try {
+    await api(`/api/obsluga/${rodzaj === 'sprawa' ? 'sprawy' : 'watki'}/${encodeURIComponent(id)}/zrozum`, { method: 'POST' });
+    // Przerysowujemy cały widok — tłumaczenia lądują pod każdą wiadomością (o ile wciąż oglądamy ten sam wątek).
+    if (rodzaj === 'sprawa' && obWybranaSprawa === id) await obPokazSprawe(id, { cicho: true });
+    if (rodzaj === 'watek' && obWybrany === id) await obPokazWatek(id, { cicho: true });
+  } catch (e) {
+    if (el('ob-podsum-wynik')) el('ob-podsum-wynik').innerHTML = `<p class="hint ob-blad">${obEsc(e.message)}</p>`;
+    const p = el('ob-podsum')?.querySelector('[data-zrozum]');
+    if (p) { p.disabled = false; p.textContent = '🌐 Spróbuj ponownie'; }
+  }
 }
 
 function obKontekst(d) {
@@ -238,7 +288,9 @@ function obKontekst(d) {
       ${ocz ? `<div>klient chce: <b>${obEsc(ocz)}</b></div>` : ''}
       ${s.powod_opis ? `<div class="ob-wiad-tekst">${obEsc(s.powod_opis)}</div>` : ''}</div>`);
   }
-  if (!d.zamowienia.length) {
+  if (!d.zamowienia.length && d.watek.kanal && d.watek.kanal !== 'allegro') {
+    czesci.push(`<p class="hint">${d.watek.zamowienie_id ? `Zamówienie ${obEsc(OB_KANAL[d.watek.kanal] || '')}: <b>${obEsc(d.watek.zamowienie_id)}</b>. ` : ''}Szczegóły zamówień z tego kanału jeszcze nie są podpięte.</p>`);
+  } else if (!d.zamowienia.length) {
     czesci.push(`<p class="hint">${d.watek.rozmowca_rola === 'USER' ? 'Klient nic u nas nie kupił (pytanie przed zakupem).'
       : d.kontekst_pobrano ? 'Brak zamówień tego klienta na tym koncie.' : 'Zamówienia klienta jeszcze się nie zsynchronizowały.'}</p>`);
   }
@@ -328,7 +380,7 @@ function obWidokSprawy(d) {
   <p class="hint ob-uwaga">Decyzję (uznanie / odrzucenie) i odpowiedź w tej sprawie składa się w panelu Allegro.</p>`;
   const opis = `<div class="ob-karta"><div>otwarta ${obCzas(s.otwarto)}${ocz ? ` · klient chce: <b>${obEsc(ocz)}</b>` : ''}${s.zwrot_wymagany === 1 ? ' · wymagany zwrot towaru' : ''}</div>
     ${s.powod_opis ? `<div class="ob-wiad-tekst">${obEsc(s.powod_opis)}</div>` : ''}</div>`;
-  const rozmowa = `<div class="ob-rozmowa">${d.wiadomosci.map((m) => obWiadomosc({ ...m, typ: null })).join('')
+  const rozmowa = `${obPodsumowanieBox(d, 'sprawa', s.id)}<div class="ob-rozmowa">${d.wiadomosci.map((m) => obWiadomosc({ ...m, typ: null }, d.tlumaczenia)).join('')
     || '<p class="hint">Rozmowa jeszcze się nie zsynchronizowała.</p>'}</div>`;
   const watki = d.watki.length ? `<div class="ob-karta"><b>Wątki tego klienta</b>${d.watki.map((w) =>
     `<div><a href="#obsluga" data-idz-watek="${obEsc(w.id)}">${w.typ === 'POST_PURCHASE_ISSUE' ? 'Problem z zakupem' : 'wiadomość'} · ${obCzas(w.ostatnia)}</a>${w.czeka ? ' <span class="ob-czeka">czeka</span>' : ''}</div>`).join('')}</div>` : '';

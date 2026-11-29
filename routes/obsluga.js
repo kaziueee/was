@@ -20,7 +20,8 @@ const szkice = require('../obsluga/szkic');
 
 const router = express.Router();
 
-const KONTA = { EKAJTEK: 'ekajtek', NATROPIE: 'NaTropie' };
+const KONTA = { EKAJTEK: 'ekajtek', NATROPIE: 'NaTropie', INFO: 'info@', ZAKUPY: 'zakupy@' };
+const KANALY = new Set(['allegro', 'amazon', 'kaufland', 'empik', 'emag', 'sklep', 'mail']);
 
 // Kiedy sprawa (reklamacja / dyskusja) naprawdę czeka. `sprawy.czeka` liczy synchronizacja z rozmowy (obsluga/model.js
 // stanSprawy), ale bez wieku: po uznaniu reklamacji klient często pisze ostatni („dziękuję”) i czat zostaje otwarty, więc
@@ -58,21 +59,22 @@ router.get('/watki', (req, res) => {
   const warunki = [];
   const param = [];
   if (KONTA[req.query.konto]) { warunki.push('w.konto = ?'); param.push(req.query.konto); }
+  if (KANALY.has(req.query.kanal)) { warunki.push('w.kanal = ?'); param.push(req.query.kanal); }
   const widok = req.query.widok || 'czeka';
   if (widok === 'czeka') warunki.push(CZEKA_WATEK);
   else if (widok === 'problem') warunki.push("w.typ = 'POST_PURCHASE_ISSUE'");
   else if (widok === 'zalatwione') warunki.push(`w.zalatwione IS NOT NULL AND NOT ${CZEKA_WATEK}`);
   const szukaj = String(req.query.szukaj || '').trim();
   if (szukaj) {
-    warunki.push(`(w.rozmowca_login LIKE ? OR w.zamowienie_id = ? OR EXISTS (SELECT 1 FROM wiadomosci x WHERE x.watek_id = w.id AND x.tekst LIKE ?))`);
-    param.push(`%${szukaj}%`, szukaj, `%${szukaj}%`);
+    warunki.push(`(w.rozmowca_login LIKE ? OR w.zamowienie_id = ? OR w.temat LIKE ? OR EXISTS (SELECT 1 FROM wiadomosci x WHERE x.watek_id = w.id AND x.tekst LIKE ?))`);
+    param.push(`%${szukaj}%`, szukaj, `%${szukaj}%`, `%${szukaj}%`);
   }
   const limit = Math.min(LIMIT_MAX, Math.max(1, Number(req.query.limit) || 200));
   // Czekające: najdłużej czekające na górze (ostatnia wiadomość klienta rosnąco). Reszta: najnowsze na górze.
   const kolejnosc = widok === 'czeka' ? 'w.ostatnia_od_klienta ASC' : widok === 'zalatwione' ? 'w.zalatwione DESC' : 'w.ostatnia DESC';
   const wiersze = db.prepare(`
     SELECT w.id, w.konto, w.typ, w.podtyp, w.status, ${CZEKA_WATEK} AS czeka, w.zalatwione, w.zalatwione_przez, w.ostatni_autor, w.ostatnia, w.ostatnia_od_klienta,
-           w.rozmowca_login, w.rozmowca_rola, w.zamowienie_id,
+           w.rozmowca_login, w.rozmowca_rola, w.zamowienie_id, w.kanal, w.rynek AS rynek_watku, w.temat,
            (SELECT COUNT(*) FROM wiadomosci x WHERE x.watek_id = w.id) AS wiadomosci,
            (SELECT substr(x.tekst, 1, 160) FROM wiadomosci x WHERE x.watek_id = w.id AND x.autor_rola NOT IN ('CHATBOT', 'SYSTEM')
              ORDER BY x.czas DESC LIMIT 1) AS ostatni_tekst,
@@ -144,8 +146,24 @@ async function zbierzWatek(id) {
 router.get('/watki/:id', async (req, res) => {
   const d = await zbierzWatek(req.params.id);
   if (!d) return res.status(404).json({ blad: 'Nie ma takiego wątku (może jeszcze się nie zsynchronizował)' });
-  res.json({ ...d, szkic: szkice.ostatniSzkic('watek', d.watek.id), ai: !!process.env.ANTHROPIC_API_KEY });
+  res.json({ ...d, szkic: szkice.ostatniSzkic('watek', d.watek.id), ai: !!process.env.ANTHROPIC_API_KEY,
+    tlumaczenia: szkice.tlumaczeniaDla(d.wiadomosci.map((x) => x.id)), ...szkice.ostatniePodsumowanie('watek', d.watek.id, d.wiadomosci) });
 });
+
+// Tłumaczenie wiadomości na polski + podsumowanie (AI). Nic nie wysyła.
+router.post('/watki/:id/zrozum', async (req, res) => {
+  const d = await zbierzWatek(req.params.id);
+  if (!d) return res.status(404).json({ blad: 'Nie ma takiego wątku' });
+  await odpowiedzZrozum(req, res, { rodzaj: 'watek', id: d.watek.id, konto: d.watek.konto, watek: d.watek, wiadomosci: d.wiadomosci, zamowienia: d.zamowienia, towary: d.towary });
+});
+
+async function odpowiedzZrozum(req, res, kontekst) {
+  try {
+    res.json({ ok: true, ...(await szkice.przetlumaczIPodsumuj(kontekst, { kto: req.uzytkownik?.imie || null })) });
+  } catch (e) {
+    res.status(e.status || 502).json({ blad: e.message });
+  }
+}
 
 // Szkic odpowiedzi AI dla wątku (obsluga/szkic.js). Nic nie wysyła — zwraca tekst do skopiowania.
 // Body: { wskazowka?: string } — wskazówka pracownika dla AI.
@@ -232,7 +250,14 @@ async function zbierzSprawe(id) {
 router.get('/sprawy/:id', async (req, res) => {
   const d = await zbierzSprawe(req.params.id);
   if (!d) return res.status(404).json({ blad: 'Nie ma takiej sprawy (może jeszcze się nie zsynchronizowała)' });
-  res.json({ ...d, szkic: szkice.ostatniSzkic('sprawa', d.sprawa.id), ai: !!process.env.ANTHROPIC_API_KEY });
+  res.json({ ...d, szkic: szkice.ostatniSzkic('sprawa', d.sprawa.id), ai: !!process.env.ANTHROPIC_API_KEY,
+    tlumaczenia: szkice.tlumaczeniaDla(d.wiadomosci.map((x) => x.id)), ...szkice.ostatniePodsumowanie('sprawa', d.sprawa.id, d.wiadomosci) });
+});
+
+router.post('/sprawy/:id/zrozum', async (req, res) => {
+  const d = await zbierzSprawe(req.params.id);
+  if (!d) return res.status(404).json({ blad: 'Nie ma takiej sprawy' });
+  await odpowiedzZrozum(req, res, { rodzaj: 'sprawa', id: d.sprawa.id, konto: d.sprawa.konto, sprawa: d.sprawa, wiadomosci: d.wiadomosci, zamowienia: d.zamowienia, towary: d.towary });
 });
 
 router.post('/sprawy/:id/szkic', express.json(), async (req, res) => {

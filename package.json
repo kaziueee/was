@@ -16,6 +16,8 @@
     "@anthropic-ai/sdk": "^1.14.0",
     "dotenv": "^17.4.2",
     "express": "^4.19.2",
+    "imapflow": "^2.12.2",
+    "mailparser": "^3.15.0",
     "mssql": "^12.5.5"
   }
 }

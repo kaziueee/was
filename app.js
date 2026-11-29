@@ -23,6 +23,7 @@ const cennikRouter = require('./routes/cennik');
 const sprzedazRouter = require('./routes/sprzedaz');
 const analizaRouter = require('./routes/analiza');
 const cenyRouter = require('./routes/ceny');
+const obslugaRouter = require('./routes/obsluga');
 const blokadyRouter = require('./routes/blokady');
 const blokady = require('./services/blokady');
 const auth = require('./services/auth');
@@ -94,6 +95,7 @@ app.use('/api/sprzedaz', auth.wymagajRoli('admin', 'biuro'), sprzedazRouter);  /
 // analiza sprzedazy (zysk, marza, koszt): TYLKO admin - decyzja usera 2026-10-21; biuro ma zadanie sprzedazowe wyzej
 app.use('/api/analiza', auth.wymagajRoli('admin'), analizaRouter);  // czyta tylko db/sprzedaz.db (docs/analiza-sprzedazy.md)
 app.use('/api/ceny', auth.wymagajRoli('admin', 'biuro'), cenyRouter);  // repricer: odczyt db/pricing.db (liczy osobny proces pricing/worker.js); admin + biuro od 2026-10-16 (decyzja usera), także przełączanie automatu
+app.use('/api/obsluga', auth.wymagajRoli('admin', 'biuro'), obslugaRouter);  // obsługa klienta Allegro: odczyt db/obsluga.db (pisze worker WMS-Pricing); dane klientów — także odczyt za rolą
 app.use('/api/magazyny', magazynyRouter);
 app.use('/api/status', statusRouter); // publiczny - pasek stanu na ekranie logowania
 // GET-y to czysty odczyt z GT (skany, wyszukiwanie) - otwarte. PUT /:id/atrybuty zapisuje

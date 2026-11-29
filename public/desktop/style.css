@@ -1735,3 +1735,43 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
 #sc-szukaj { min-width: 16rem; }
 .sc-odhacz { display: flex; gap: 0.3rem; align-items: center; margin-top: 0.2rem; }
 .sc-odhacz input { width: 6rem; }
+
+/* === Obsługa klienta (obsluga.js) === */
+.ob-podsumowanie { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem; align-items: center; }
+.ob-kafel { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 0.4rem 0.75rem; font-size: 0.9rem; }
+.ob-kafel-czeka { border-color: #e0a800; background: #fffaf0; }
+.ob-sync { font-size: 0.85rem; color: #666; margin-left: auto; }
+.ob-blad { color: #9b2226; }
+.ob-uwaga { padding: 0.25rem 0 0.5rem; }
+.ob-uklad { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 0.75rem; align-items: start; }
+.ob-lista { background: #fff; border: 1px solid #ddd; border-radius: 6px; max-height: calc(100vh - 260px); overflow-y: auto; }
+.ob-wiersz { padding: 0.5rem 0.75rem; border-bottom: 1px solid #eee; cursor: pointer; }
+.ob-wiersz:hover { background: #f5f8fc; }
+.ob-wybrany { background: #e7f1ff; }
+.ob-wiersz-gora { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; font-size: 0.9rem; }
+.ob-wiersz-tekst { font-size: 0.85rem; color: #444; margin-top: 0.2rem; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ob-prawo { margin-left: auto; font-size: 0.8rem; }
+.ob-czeka { color: #9b2226; font-weight: bold; }
+.ob-szary { color: #777; }
+.ob-maly { font-size: 0.8rem; }
+.ob-watek { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 0.75rem; min-height: 200px; }
+.ob-watek-naglowek { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-bottom: 0.5rem; }
+.ob-watek-uklad { display: grid; grid-template-columns: 1fr minmax(260px, 340px); gap: 0.75rem; align-items: start; }
+.ob-rozmowa { display: flex; flex-direction: column; gap: 0.5rem; max-height: calc(100vh - 300px); overflow-y: auto; padding-right: 0.25rem; }
+.ob-wiad { border-radius: 8px; padding: 0.5rem 0.7rem; max-width: 88%; border: 1px solid #e3e3e3; }
+.ob-wiad-klient { background: #f7f7f7; align-self: flex-start; }
+.ob-wiad-my { background: #e7f1ff; border-color: #c5dbf5; align-self: flex-end; }
+.ob-wiad-allegro { background: #fff3cd; border-color: #e0c060; align-self: flex-start; }
+.ob-wiad-info { background: #fafafa; color: #666; align-self: center; font-size: 0.85rem; max-width: 95%; }
+.ob-wiad-gora { font-size: 0.75rem; color: #666; margin-bottom: 0.2rem; }
+.ob-wiad-temat { font-weight: bold; font-size: 0.9rem; }
+.ob-wiad-tekst { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.92rem; }
+.ob-zal { font-size: 0.8rem; margin-top: 0.3rem; }
+.ob-kontekst { display: flex; flex-direction: column; gap: 0.5rem; }
+.ob-karta { border: 1px solid #e3e3e3; border-radius: 6px; padding: 0.5rem 0.6rem; font-size: 0.88rem; display: flex; flex-direction: column; gap: 0.25rem; }
+.ob-pozycje { margin: 0.2rem 0; padding-left: 1.1rem; }
+.ob-karta code { font-size: 0.8rem; }
+@media (max-width: 1100px) {
+  .ob-uklad, .ob-watek-uklad { grid-template-columns: 1fr; }
+  .ob-lista, .ob-rozmowa { max-height: none; }
+}

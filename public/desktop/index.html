@@ -22,6 +22,7 @@
       <a href="#cennik" class="tab-link" data-panel="cennik" id="tab-cennik" style="display:none">Cennik</a>
       <a href="#sprzedaz" class="tab-link" data-panel="sprzedaz" id="tab-sprzedaz" style="display:none">Sprzedaż</a>
       <a href="#ceny" class="tab-link" data-panel="ceny" id="tab-ceny" style="display:none">Ceny</a>
+      <a href="#obsluga" class="tab-link" data-panel="obsluga" id="tab-obsluga" style="display:none">Obsługa</a>
       <a href="#ruchy/uzupelnienia" class="tab-link" data-panel="ruchy">Ruchy</a>
       <a href="#zwroty" class="tab-link" data-panel="zwroty">Zwroty</a>
       <a href="#sciezki" class="tab-link" data-panel="sciezki">Ścieżki</a>
@@ -793,6 +794,34 @@
 
     <!-- Panel Ceny (na czas testów tylko admin): repricer Amazona. Dane liczy osobny proces (pricing/worker.js,
          zadanie WMS-Pricing) do db/pricing.db; ten ekran tylko czyta i włącza/wyłącza automat. -->
+    <!-- Obsługa klienta Allegro (public/desktop/obsluga.js, API /api/obsluga, projekt docs/obsluga-klienta-allegro.md).
+         Podgląd: odpowiedzi pisze się dalej w panelu Allegro albo mailem — ekran zobaczy je przy następnej synchronizacji. -->
+    <section id="panel-obsluga" class="panel hidden">
+      <div class="panel-naglowek">
+        <h2>Obsługa klienta — Allegro</h2>
+        <div class="filtry">
+          <select id="ob-konto" aria-label="Konto">
+            <option value="">Oba konta</option>
+            <option value="EKAJTEK">ekajtek</option>
+            <option value="NATROPIE">NaTropie</option>
+          </select>
+          <input type="text" id="ob-szukaj" placeholder="Login, numer zamówienia, treść…" aria-label="Szukaj">
+          <button type="button" class="btn btn-small" id="ob-odswiez">↻ Odśwież</button>
+        </div>
+      </div>
+      <div id="ob-podsumowanie" class="ob-podsumowanie"></div>
+      <nav id="ob-widoki" class="podzakladki">
+        <a href="#obsluga" class="podzakladka aktywna" data-widok="czeka">Czeka na nas</a>
+        <a href="#obsluga" class="podzakladka" data-widok="problem">Problemy z zakupem</a>
+        <a href="#obsluga" class="podzakladka" data-widok="wszystkie">Wszystkie</a>
+      </nav>
+      <p class="hint ob-uwaga">Podgląd. Odpowiadasz jak dotąd — w panelu Allegro albo mailem; wątek zniknie z „Czeka na nas” przy następnej synchronizacji (co ~2 min).</p>
+      <div class="ob-uklad">
+        <div id="ob-lista" class="ob-lista"></div>
+        <div id="ob-watek" class="ob-watek"><p class="hint">Wybierz wątek z listy.</p></div>
+      </div>
+    </section>
+
     <section id="panel-ceny" class="panel hidden" data-widok="pulpit">
       <div class="panel-naglowek">
         <h2>Ceny na rynkach — Amazon, eMAG, Empik, Allegro</h2>
@@ -1190,6 +1219,7 @@
   <script src="ceny-strategie.js"></script>
   <script src="ceny-wystawianie.js"></script>
   <script src="ceny-sciezka.js"></script>
+  <script src="obsluga.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -113,6 +113,7 @@ const panele = {
   'sprzedaz-stan': { sekcja: 'panel-sprzedaz-stan', zaladowano: false, odswiez: () => odswiezSprzedazStan() },   // sprzedaz-stan.js
   'sprzedaz-zadanie': { sekcja: 'panel-sprzedaz', zaladowano: false, odswiez: odswiezSprzedaz },
   ceny: { sekcja: 'panel-ceny', zaladowano: false, odswiez: () => odswiezCeny() },
+  obsluga: { sekcja: 'panel-obsluga', zaladowano: false, odswiez: () => odswiezObsluge() },   // obsluga.js
 };
 
 // Grupa "Ruchy" - jedna pozycja w nawigacji, cztery osobne panele pod spodem. Trzymamy je
@@ -1924,10 +1925,10 @@ function pokazZakladkeAdmina() {
     const tab = el(id);
     if (tab) tab.style.display = admin ? '' : 'none';
   }
-  // Cennik, sprzedaz i ceny (repricer, od 2026-10-16): admin + biuro. Zamkiem jest backend (auth.wymagajRoli) - tu tylko UX.
+  // Cennik, sprzedaz, ceny (repricer, od 2026-10-16) i obsługa klienta (2026-11-29): admin + biuro. Zamkiem jest backend (auth.wymagajRoli) - tu tylko UX.
   const rola = (window.WMS?.user() || {}).rola;
   const biuro = !window.WMS || rola === 'admin' || rola === 'biuro';
-  for (const id of ['tab-cennik', 'tab-sprzedaz', 'tab-ceny']) {
+  for (const id of ['tab-cennik', 'tab-sprzedaz', 'tab-ceny', 'tab-obsluga']) {
     const tab = el(id);
     if (tab) tab.style.display = biuro ? '' : 'none';
   }

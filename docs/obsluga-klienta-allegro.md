@@ -110,6 +110,16 @@ Skrypt jednorazowy na SRV (nie w repo): wyłącznie odczyt, bez `PUT …/read`, 
   spraw, najwyżej 60 loginów na przebieg, login najwyżej co 30 min; przesyłki dociągane przy zmianie zamówienia,
   śledzenie co 30 min do statusu DELIVERED/RETURNED.
 
+**Ekran „Obsługa" (krok c, 2026-11-29)** — desktop `#obsluga` (`public/desktop/obsluga.js`, `routes/obsluga.js`,
+`/api/obsluga` za `auth.wymagajRoli('admin', 'biuro')`). Podgląd bez wysyłki: kafle per konto (ile czeka, najstarszy,
+reklamacje do decyzji, czas synchronizacji), widoki „Czeka na nas" (najdłużej czekające na górze) / „Problemy
+z zakupem" / „Wszystkie", szukanie po loginie, numerze zamówienia i treści. Wątek: rozmowa (klient / my / obsługa
+Allegro / chatbot i system osobnym kolorem, „mailem" przy odpowiedziach z allegromail, nazwy załączników) i obok
+kontekst: reklamacja z terminem decyzji i oczekiwaniem klienta, zamówienia rozmówcy (rynek, realizacja, kwota,
+dostawa, pozycje), przesyłka ze statusem przewoźnika, stan towaru z GT przez powiązania repricera
+(`pricing.db.oferty`, numer oferty w `asin`; GT niedostępne → „stan nieznany", ekran działa). Lista odświeża się sama
+co minutę. Sprawdzony lokalnie na wymyślonych danych (bez prawdziwych wiadomości na Macu).
+
 **Próba na SRV (2026-11-29, osobna baza próbna, potem skasowana):** pierwszy przebieg 51 s — ekajtek 350 wątków
 (1722 wiadomości, 100 spraw), NaTropie 39 (201, 20); 138 zamówień, 161 przesyłek ze statusem (ALLEGRO, INPOST,
 PACKETA, DPD, DHL, POCZTA_POLSKA). Kolejne przebiegi 6–13 s. **Czeka na nas: 21 + 2 wątki, od 13 do 145 h**

@@ -324,7 +324,10 @@ statusem przewoźnika). Nie wysyła, **nie oznacza wątków jako przeczytane**; 
   nie liczą). Flaga `read` z Allegro to „przeczytane w panelu", nie „odpowiedziane".
 - Z zamówienia trzymamy sam login i to, czego potrzebuje odpowiedź — bez imienia, adresu, telefonu, e-maila.
 - Uprawnienia `allegro:api:messaging` / `disputes` / `orders:read` / `shipments:read` — konta autoryzowane ponownie 2026-11-29.
-- Dalej (projekt): ekran „Obsługa” → ręczna wysyłka → szkice AI (Claude API; wymaga DPA i klucza). AI tylko pisze
+- **Ekran „Obsługa”** (desktop `#obsluga`, `public/desktop/obsluga.js` + `routes/obsluga.js`, `/api/obsluga` za rolą
+  admin + biuro — także odczyt, to dane klientów): podgląd wątków z kontekstem (reklamacja, zamówienie, przesyłka,
+  stan z GT przez `pricing.db.oferty`), **bez wysyłki** — odpowiada się dalej w panelu Allegro / mailem.
+- Dalej (projekt): ręczna wysyłka z ekranu → szkice AI (Claude API; wymaga DPA i klucza). AI tylko pisze
   szkic, treść klienta = dane, nie polecenia.
 
 ## Erli: kopie ofert Allegro (2026-11-26)

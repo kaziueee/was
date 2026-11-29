@@ -845,6 +845,24 @@ if (require.main === module) {
       setTimeout(poczta, 120_000);
       setInterval(poczta, POCZTA_MS);
     }
+    // Indeks zamówień Sellasist dla obsługi klienta (obsluga/sellasist-zamowienia.js): numer listu przewozowego i
+    // faktury przy wątkach Amazon / Kaufland / Empik / Media Expert / sklep. Tylko odczyt Sellasist; OBSLUGA_SELLASIST=0 wyłącza.
+    if (process.env.SELLASIST_API_KEY && process.env.OBSLUGA_SELLASIST !== '0') {
+      const { synchronizujSellasist } = require('../obsluga/sellasist-zamowienia');
+      const SELLASIST_MS = interwalMsZMinut(process.env.OBSLUGA_SELLASIST_MIN, 5, 'OBSLUGA_SELLASIST_MIN');
+      let sellasistTrwa = false;
+      const sellasist = async () => {
+        if (sellasistTrwa) return;
+        sellasistTrwa = true;
+        try {
+          const w = await synchronizujSellasist({ log: (s) => console.error(new Date().toISOString(), s) });
+          if (w.bledy) console.log(new Date().toISOString(), '[pricing] obsługa Sellasist:', JSON.stringify(w));
+        } catch (e) { console.error(new Date().toISOString(), '[pricing] obsługa Sellasist:', e.message); }
+        finally { sellasistTrwa = false; }
+      };
+      setTimeout(sellasist, 150_000);
+      setInterval(sellasist, SELLASIST_MS);
+    }
     // Erli: cena = Allegro ekajtek + 5% w obie strony (pricing/erli-ceny.js, zasada usera 2026-11-26) — POZA kolejką,
     // jak billing: czyta listę produktów Erli (~50 zapytań) i ceny Allegro z bazy, zmienia tylko rozjechane.
     // Hamulec PRICING_ZAPIS ≠ 1 = tylko log, bez zmian. Bez ERLI_API_KEY albo z PRICING_ERLI_CENY=0 — wyłączone.

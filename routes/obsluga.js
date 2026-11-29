@@ -9,6 +9,7 @@
 //   GET /api/obsluga/liczniki       — liczniki do lewej kolumny (ile czeka w każdym filtrze)
 //   GET /api/obsluga/lista          — wiersze tabeli (wątki + sprawy) pod filtr (?filtr=&konto=&szukaj=)
 //   GET /api/obsluga/podsumowanie   — liczniki per konto + czas ostatniej synchronizacji
+//   GET /api/obsluga/faktura?numer= — PDF faktury z Dropboxa (Faktury\parsed) po numerze FS
 //   GET /api/obsluga/watki          — lista (?konto=&widok=czeka|problem|zalatwione|wszystkie&szukaj=&limit=)
 //   POST /api/obsluga/watki/:id/zalatwione — ręczne „załatwione” bez wysyłki ({cofnij:true} zdejmuje)
 //   POST /api/obsluga/watki/:id/szkic, /sprawy/:id/szkic — szkic odpowiedzi AI ({wskazowka}); tylko tekst do skopiowania
@@ -274,6 +275,17 @@ router.get('/liczniki', (req, res) => {
   });
 });
 
+// Wysyłka i faktura z indeksu Sellasist (obsluga/sellasist-zamowienia.js) po numerze zamówienia wątku / sprawy.
+function wysylkaDla(nr) {
+  if (!nr) return null;
+  let x = null;
+  try { x = require('../obsluga/sellasist-zamowienia').znajdzDlaNumeru(db, nr); } catch { return null; }
+  if (!x) return null;
+  const sm = require('../obsluga/sellasist-model');
+  return { sellasist_id: x.id, zewn_typ: x.zewn_typ, status: x.status, przewoznik: x.przewoznik, numer_listu: x.numer_listu,
+    link: sm.linkSledzenia(x.przewoznik, x.numer_listu), faktura: x.faktura, faktura_pdf: !!sm.koncowkaPlikuFaktury(x.faktura), pobrano: x.pobrano };
+}
+
 async function zbierzWatek(id) {
   const w = db.prepare(`SELECT w.*, ${CZEKA_WATEK} AS czeka FROM watki w WHERE w.id = ?`).get(id);
   if (!w) return null;
@@ -294,7 +306,7 @@ async function zbierzWatek(id) {
   const { towary, gt_ok } = await towaryDlaOfert(w.konto, oferty);
   return {
     watek: { ...w, konto_nazwa: KONTA[w.konto] || w.konto },
-    wiadomosci, zamowienia: zam, sprawy, towary, gt_ok,
+    wiadomosci, zamowienia: zam, sprawy, towary, gt_ok, wysylka: wysylkaDla(w.zamowienie_id),
     kontekst_pobrano: w.rozmowca_login ? stan.get(`kontekst_${w.konto}_${w.rozmowca_login}`) : null,
   };
 }
@@ -310,7 +322,7 @@ router.get('/watki/:id', async (req, res) => {
 router.post('/watki/:id/zrozum', async (req, res) => {
   const d = await zbierzWatek(req.params.id);
   if (!d) return res.status(404).json({ blad: 'Nie ma takiego wątku' });
-  await odpowiedzZrozum(req, res, { rodzaj: 'watek', id: d.watek.id, konto: d.watek.konto, watek: d.watek, wiadomosci: d.wiadomosci, zamowienia: d.zamowienia, towary: d.towary });
+  await odpowiedzZrozum(req, res, { rodzaj: 'watek', id: d.watek.id, konto: d.watek.konto, watek: d.watek, wiadomosci: d.wiadomosci, zamowienia: d.zamowienia, towary: d.towary, wysylka: d.wysylka });
 });
 
 async function odpowiedzZrozum(req, res, kontekst) {
@@ -327,7 +339,7 @@ router.post('/watki/:id/szkic', express.json(), async (req, res) => {
   const d = await zbierzWatek(req.params.id);
   if (!d) return res.status(404).json({ blad: 'Nie ma takiego wątku' });
   await odpowiedzSzkicem(req, res, { rodzaj: 'watek', id: d.watek.id, konto: d.watek.konto, watek: d.watek,
-    wiadomosci: d.wiadomosci, zamowienia: d.zamowienia, towary: d.towary });
+    wiadomosci: d.wiadomosci, zamowienia: d.zamowienia, towary: d.towary, wysylka: d.wysylka });
 });
 
 async function odpowiedzSzkicem(req, res, kontekst) {
@@ -375,6 +387,32 @@ router.post('/zalatwione-hurt', express.json(), (req, res) => {
   res.json({ ok: true, zalatwione: n });
 });
 
+// PDF faktury z Dropboxa na SRV (Faktury\parsed\<id>_FS_<nr>_K4_<rok>.pdf). Ścieżka budowana WYŁĄCZNIE z numeru,
+// który przeszedł wzorzec (sellasist-model.koncowkaPlikuFaktury) — żadnego tekstu z zapytania w ścieżce.
+// Lista plików (~175 tys.) czytana asynchronicznie i trzymana 10 min; szukanie to przejście po nazwach (~ms).
+const FAKTURY_DIR = process.env.OBSLUGA_FAKTURY_DIR || 'C:\\Users\\Adm\\Dropbox\\Faktury';
+let fakturyCache = { czas: 0, pliki: null };
+async function plikiFaktur() {
+  if (fakturyCache.pliki && Date.now() - fakturyCache.czas < 10 * 60_000) return fakturyCache.pliki;
+  const fs = require('fs/promises'); const path = require('path');
+  const pliki = [];
+  for (const kat of [path.join(FAKTURY_DIR, 'parsed'), FAKTURY_DIR]) {
+    try { for (const n of await fs.readdir(kat)) if (n.toLowerCase().endsWith('.pdf')) pliki.push(path.join(kat, n)); } catch { /* brak katalogu */ }
+  }
+  fakturyCache = { czas: Date.now(), pliki };
+  return pliki;
+}
+router.get('/faktura', async (req, res) => {
+  const koncowka = require('../obsluga/sellasist-model').koncowkaPlikuFaktury(req.query.numer);
+  if (!koncowka) return res.status(400).json({ blad: 'Nieprawidłowy numer faktury' });
+  let plik = (await plikiFaktur()).find((p) => p.endsWith(koncowka));
+  if (!plik) { fakturyCache.czas = 0; plik = (await plikiFaktur()).find((p) => p.endsWith(koncowka)); }   // świeża faktura
+  if (!plik) return res.status(404).json({ blad: `Nie ma jeszcze PDF faktury ${req.query.numer} w Dropboxie` });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${require('path').basename(plik)}"`);
+  require('fs').createReadStream(plik).on('error', () => res.end()).pipe(res);
+});
+
 // --- Reklamacje i dyskusje (/sale/issues) — osobny kanał niż Centrum Wiadomości: reklamacja bez wątku w CW byłaby
 // inaczej niewidoczna (próba 2026-11-29: 33 z 34 czekających spraw nie miało wątku). Kolejność: reklamacje do decyzji
 // (najbliższy termin), potem pozostałe czekające (najdłużej czekające), potem reszta.
@@ -414,7 +452,8 @@ async function zbierzSprawe(id) {
   const { towary, gt_ok } = await towaryDlaOfert(s.konto, oferty);
   const watki = s.kupujacy_login ? db.prepare(`SELECT w.id, w.typ, w.podtyp, ${CZEKA_WATEK} AS czeka, w.ostatnia FROM watki w WHERE w.konto = ? AND w.rozmowca_login = ?
       ORDER BY w.ostatnia DESC LIMIT 5`).all(s.konto, s.kupujacy_login) : [];
-  return { sprawa: { ...s, oczekiwania: json(s.oczekiwania, []), konto_nazwa: KONTA[s.konto] || s.konto }, wiadomosci, zamowienia, towary, gt_ok, watki };
+  return { sprawa: { ...s, oczekiwania: json(s.oczekiwania, []), konto_nazwa: KONTA[s.konto] || s.konto }, wiadomosci, zamowienia, towary, gt_ok, watki,
+    wysylka: wysylkaDla(s.zamowienie_id) };
 }
 
 router.get('/sprawy/:id', async (req, res) => {
@@ -427,14 +466,14 @@ router.get('/sprawy/:id', async (req, res) => {
 router.post('/sprawy/:id/zrozum', async (req, res) => {
   const d = await zbierzSprawe(req.params.id);
   if (!d) return res.status(404).json({ blad: 'Nie ma takiej sprawy' });
-  await odpowiedzZrozum(req, res, { rodzaj: 'sprawa', id: d.sprawa.id, konto: d.sprawa.konto, sprawa: d.sprawa, wiadomosci: d.wiadomosci, zamowienia: d.zamowienia, towary: d.towary });
+  await odpowiedzZrozum(req, res, { rodzaj: 'sprawa', id: d.sprawa.id, konto: d.sprawa.konto, sprawa: d.sprawa, wiadomosci: d.wiadomosci, zamowienia: d.zamowienia, towary: d.towary, wysylka: d.wysylka });
 });
 
 router.post('/sprawy/:id/szkic', express.json(), async (req, res) => {
   const d = await zbierzSprawe(req.params.id);
   if (!d) return res.status(404).json({ blad: 'Nie ma takiej sprawy' });
   await odpowiedzSzkicem(req, res, { rodzaj: 'sprawa', id: d.sprawa.id, konto: d.sprawa.konto, sprawa: d.sprawa,
-    wiadomosci: d.wiadomosci, zamowienia: d.zamowienia, towary: d.towary });
+    wiadomosci: d.wiadomosci, zamowienia: d.zamowienia, towary: d.towary, wysylka: d.wysylka });
 });
 
 module.exports = router;

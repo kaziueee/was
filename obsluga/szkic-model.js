@@ -79,7 +79,7 @@ const przytnij = (s, n) => { const t = String(s ?? ''); return t.length > n ? t.
 const data = (iso) => (iso ? String(iso).slice(0, 16).replace('T', ' ') : '');
 
 // Wejście do modelu z kontekstu wątku/sprawy (kształt jak z routes/obsluga.js). Zwraca tekst wiadomości „user”.
-function budujWejscie({ rodzaj, watek = null, sprawa = null, wiadomosci = [], zamowienia = [], towary = {}, wskazowka = '' }) {
+function budujWejscie({ rodzaj, watek = null, sprawa = null, wiadomosci = [], zamowienia = [], towary = {}, wskazowka = '', wysylka = null }) {
   const l = [];
   const kanal = watek?.kanal || 'allegro';
   const rynek = zamowienia.find((z) => z.rynek)?.rynek || watek?.rynek || null;
@@ -91,8 +91,9 @@ function budujWejscie({ rodzaj, watek = null, sprawa = null, wiadomosci = [], za
   if (rodzaj === 'watek' && watek && kanal !== 'allegro') {
     if (watek.temat) l.push(`Temat wiadomości: ${przytnij(watek.temat, 300)}`);
     if (watek.zamowienie_id) l.push(`Numer zamówienia z wiadomości: ${watek.zamowienie_id}`);
-    if (!zamowienia.length) l.push('Szczegółów zamówienia z tego kanału nie mamy w danych — nie zgaduj statusu ani przesyłki.');
-    else if (kanal === 'amazon') l.push('Numeru przesyłki z Amazona nie mamy — nie podawaj go; możesz podać status i okno dostawy.');
+    if (!zamowienia.length && !wysylka) l.push('Szczegółów zamówienia z tego kanału nie mamy w danych — nie zgaduj statusu ani przesyłki.');
+    if (kanal === 'amazon') l.push('Na Amazonie podawaj numer przesyłki bez linku (Amazon nie lubi linków spoza platformy).');
+    l.push('Bieżącego statusu u przewoźnika nie mamy — nie twierdź, gdzie jest paczka; podaj numer listu do śledzenia.');
   } else if (rodzaj === 'watek' && watek) {
     l.push(`Rodzaj: ${watek.typ === 'POST_PURCHASE_ISSUE' ? `„Problem z zakupem” zgłoszony przez klienta w Allegro (${watek.podtyp || 'bez podtypu'})` : 'wiadomość w Centrum Wiadomości Allegro'}`);
     if (watek.rozmowca_rola === 'USER') l.push('Klient nic u nas nie kupił (pytanie przed zakupem).');
@@ -113,6 +114,12 @@ function budujWejscie({ rodzaj, watek = null, sprawa = null, wiadomosci = [], za
     for (const p of z.przesylki || []) l.push(`  przesyłka ${p.przewoznik || '?'} nr ${p.numer}: ${p.status || 'brak statusu'}${p.status_czas ? ` (${data(p.status_czas)})` : ''}`);
     if (!(z.przesylki || []).length && kanal !== 'amazon') l.push('  przesyłka: brak numeru (jeszcze nie nadana albo nie podpięta)');
   });
+  if (wysylka) {
+    l.push(`Wysyłka (Sellasist): status „${wysylka.status || '?'}”, metoda ${wysylka.przewoznik || '?'}, `
+      + (wysylka.numer_listu ? `numer listu przewozowego ${wysylka.numer_listu}` : 'numeru listu jeszcze nie ma (nie nadana)')
+      + (wysylka.numer_listu && wysylka.link && kanal !== 'amazon' ? `, link do śledzenia: ${wysylka.link}` : ''));
+    l.push(wysylka.faktura ? `Faktura: ${wysylka.faktura} (PDF jest w systemie — pracownik może ją dołączyć)` : 'Faktura: jeszcze nie wystawiona');
+  }
   l.push('');
   l.push(`ROZMOWA (od najstarszej${wiadomosci.length > MAX_WIADOMOSCI ? `, ostatnie ${MAX_WIADOMOSCI}` : ''}):`);
   for (const m of wiadomosci.slice(-MAX_WIADOMOSCI)) {

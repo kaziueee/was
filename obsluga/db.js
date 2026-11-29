@@ -15,6 +15,7 @@
 //   przesylki   — numer przesyłki + ostatni status przewoźnika
 //   szkice      — szkice odpowiedzi AI (każda próba, z kosztem i błędem)
 //   tlumaczenia, podsumowania — tłumaczenia wiadomości na PL i podsumowania wątków (AI)
+//   sellasist   — indeks zamówień Sellasist: numer z platformy → list przewozowy, przewoźnik, faktura FS
 //   stan        — znaczniki synchronizacji
 
 const path = require('path');
@@ -182,6 +183,20 @@ CREATE TABLE IF NOT EXISTS podsumowania (
   koszt_usd          REAL
 );
 CREATE INDEX IF NOT EXISTS idx_podsum_obiekt ON podsumowania(obiekt, obiekt_id, id);
+
+-- Indeks zamówień Sellasist (obsluga/sellasist-zamowienia.js): numer z platformy → list przewozowy i faktura.
+CREATE TABLE IF NOT EXISTS sellasist (
+  id          INTEGER PRIMARY KEY,       -- id zamówienia w Sellasist
+  zewn_id     TEXT,                      -- numer zamówienia na platformie (Amazon 028-…, Empik …-A, Kaufland …)
+  zewn_typ    TEXT,                      -- amazon | kaufland | empik | … (external_type albo source)
+  status      TEXT,
+  przewoznik  TEXT,                      -- metoda wysyłki (shipment.name), np. „DHL DE Connect”
+  numer_listu TEXT,
+  faktura     TEXT,                      -- „FS 135891/K4/2026”
+  data        TEXT,
+  pobrano     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_sellasist_zewn ON sellasist(zewn_id);
 
 CREATE TABLE IF NOT EXISTS stan (
   klucz   TEXT PRIMARY KEY,

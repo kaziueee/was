@@ -153,6 +153,8 @@ function obPodlacz() {
     if (s) obOtworz('sprawa', s.dataset.sprawa);
   });
   el('ob-watek').addEventListener('click', (e) => {
+    const pdf = e.target.closest('[data-pdf]');
+    if (pdf) { e.preventDefault(); obOtworzPdf(pdf.getAttribute('href')); return; }
     const zr = e.target.closest('[data-zrozum]');
     if (zr) { obZrozum(zr.dataset.zrozum, zr.dataset.id); return; }
     const sz = e.target.closest('[data-szkic]');
@@ -383,8 +385,37 @@ async function obZrozum(rodzaj, id) {
   }
 }
 
+function obWysylkaKarta(w) {
+  if (!w) return '';
+  const nr = w.numer_listu
+    ? (w.link ? `<a href="${obEsc(w.link)}" target="_blank" rel="noopener noreferrer"><code>${obEsc(w.numer_listu)}</code></a>` : `<code>${obEsc(w.numer_listu)}</code>`)
+    : '<span class="ob-szary">jeszcze nie nadana</span>';
+  const fv = w.faktura
+    ? (w.faktura_pdf ? `<a class="btn btn-small" href="/api/obsluga/faktura?numer=${encodeURIComponent(w.faktura)}" target="_blank" rel="noopener" data-pdf>📄 ${obEsc(w.faktura)}</a>` : obEsc(w.faktura))
+    : '<span class="ob-szary">jeszcze nie wystawiona</span>';
+  return `<div class="ob-karta"><div><b>Wysyłka i faktura</b> <span class="ob-szary ob-maly">Sellasist · ${obEsc(w.status || '')}</span></div>
+    <div>${obEsc(w.przewoznik || '')}: ${nr}</div>
+    <div>Faktura: ${fv}</div>
+    ${w.numer_listu ? '<div class="ob-szary ob-maly">status u przewoźnika — w linku (DHL nie jest podpięty)</div>' : ''}</div>`;
+}
+
+// PDF przez fetch (auth.js dokleja token sesji tylko do fetch — zwykły link dostałby 401), potem nowa karta z blobem.
+async function obOtworzPdf(url) {
+  const okno = window.open('', '_blank');
+  try {
+    const r = await fetch(url);
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.blad || `Błąd ${r.status}`); }
+    const blob = await r.blob();
+    const link = URL.createObjectURL(blob);
+    if (okno) okno.location = link; else window.location = link;
+  } catch (e) {
+    if (okno) okno.close();
+    if (typeof pokazKomunikat === 'function') pokazKomunikat(e.message, 'blad'); else alert(e.message);
+  }
+}
+
 function obKontekst(d) {
-  const czesci = [];
+  const czesci = [obWysylkaKarta(d.wysylka)];
   for (const s of d.sprawy || []) {
     const st = OB_SPRAWA[s.status] || [s.status || 'sprawa', 'badge-neutral'];
     const termin = s.termin_decyzji && s.status === 'CLAIM_SUBMITTED' ? ` · decyzja do <b>${obCzas(s.termin_decyzji)}</b>` : '';

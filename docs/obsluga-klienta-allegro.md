@@ -141,6 +141,14 @@ mailem (15 sprawdzonych) — odpowiada się w panelu, co API widzi; reklamacja d
 Niesprawdzone: czy odpowiedź mailem na powiadomienie o reklamacji trafia do rozmowy sprawy (jeśli nie, klient jej też
 nie widzi, więc sprawa słusznie zostaje). Ewentualny przycisk „załatwione poza Allegro” (tylko w WMS) — na życzenie.
 
+**„Załatwione” (2026-11-29, prośba usera):** wiele wątków kończy się samym „dziękuję” — sprawa rozwiązana, a ekran
+liczył je jako czekające (~14 z 22 na ekajtek). Przycisk „✓ Załatwione” w nagłówku wątku zdejmuje go z „Czeka na nas”
+**bez wysyłania czegokolwiek** klientowi: `POST /api/obsluga/watki/:id/zalatwione` (`{cofnij:true}` zdejmuje) →
+`watki.zalatwione` / `zalatwione_przez` + Log zmian (`obsluga_zalatwione`, `_cofniete`). Oznaczenie traci moc przy
+nowej wiadomości klienta (`CZEKA_WATEK` w `routes/obsluga.js`, liczone przy odczycie). Zakładka „Załatwione” pokazuje
+oznaczone. Docelowo (z AI): rozpoznanie „zakończone przez klienta” + automatyczna odpowiedź zamykająca ze stałego
+szablonu w języku klienta, najwyżej raz na wątek, najpierw tydzień „na sucho” — ręczne oznaczenia posłużą za wzorce.
+
 **Próba na SRV (2026-11-29, osobna baza próbna, potem skasowana):** pierwszy przebieg 51 s — ekajtek 350 wątków
 (1722 wiadomości, 100 spraw), NaTropie 39 (201, 20); 138 zamówień, 161 przesyłek ze statusem (ALLEGRO, INPOST,
 PACKETA, DPD, DHL, POCZTA_POLSKA). Kolejne przebiegi 6–13 s. **Czeka na nas: 21 + 2 wątki, od 13 do 145 h**

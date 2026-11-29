@@ -330,6 +330,8 @@ statusem przewoźnika). Nie wysyła, **nie oznacza wątków jako przeczytane**; 
   „Reklamacje i dyskusje” (`/sale/issues` + rozmowa w sprawie, `sprawy_wiadomosci`): 33 z 34 czekających spraw nie
   ma wątku w Centrum Wiadomości. Reklamacja `CLAIM_SUBMITTED` czeka zawsze (decyzja z terminem); `/sale/issues`
   stronicuje offsetem, nie kursorem.
+  Przycisk **„Załatwione”** (np. samo „dziękuję”) zdejmuje wątek z „Czeka na nas” bez wysyłki — jedyny zapis tej
+  trasy (`watki.zalatwione` + Log zmian); traci moc przy nowej wiadomości klienta.
 - Dalej (projekt): ręczna wysyłka z ekranu → szkice AI (Claude API; wymaga DPA i klucza). AI tylko pisze
   szkic, treść klienta = dane, nie polecenia.
 

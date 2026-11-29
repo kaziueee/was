@@ -88,7 +88,9 @@ function obPodlacz() {
   });
   el('ob-watek').addEventListener('click', (e) => {
     const w = e.target.closest('[data-idz-watek]');
-    if (w) { e.preventDefault(); obPokazWatek(w.dataset.idzWatek); }
+    if (w) { e.preventDefault(); obPokazWatek(w.dataset.idzWatek); return; }
+    const z = e.target.closest('[data-zalatwione]');
+    if (z) { z.disabled = true; obOznaczZalatwione(z.dataset.zalatwione, z.dataset.cofnij === '1'); }
   });
   // Synchronizacja chodzi co ~2 min — lista odświeża się sama co minutę, gdy ekran jest widoczny.
   obTimer = setInterval(() => {
@@ -130,7 +132,7 @@ async function obLista({ cicho = false } = {}) {
     const d = await api('/api/obsluga/watki?' + q);
     if (nr !== obNr) return;
     if (!d.watki.length) {
-      el('ob-lista').innerHTML = `<p class="hint">${obWidok === 'czeka' ? 'Nic nie czeka na odpowiedź.' : 'Brak wątków.'}</p>`;
+      el('ob-lista').innerHTML = `<p class="hint">${obWidok === 'czeka' ? 'Nic nie czeka na odpowiedź.' : obWidok === 'zalatwione' ? 'Nic nie oznaczono jako załatwione.' : 'Brak wątków.'}</p>`;
       return;
     }
     el('ob-lista').innerHTML = d.watki.map(obWierszListy).join('');
@@ -143,7 +145,8 @@ function obWierszListy(w) {
   const problem = w.typ === 'POST_PURCHASE_ISSUE'
     ? `<span class="badge badge-err">${obEsc(OB_PODTYP[w.podtyp] || 'problem z zakupem')}</span>` : '';
   const rynek = w.rynek ? `<span class="badge badge-neutral">${obEsc(OB_RYNEK[w.rynek] || w.rynek)}</span>` : '';
-  const kiedy = w.czeka ? `<span class="ob-czeka">czeka ${obIleTemu(w.ostatnia_od_klienta)}</span>` : `<span class="ob-szary">${obCzas(w.ostatnia)}</span>`;
+  const kiedy = w.czeka ? `<span class="ob-czeka">czeka ${obIleTemu(w.ostatnia_od_klienta)}</span>`
+    : w.zalatwione ? `<span class="ob-szary">✓ ${obEsc(w.zalatwione_przez || '')} ${obCzas(w.zalatwione)}</span>` : `<span class="ob-szary">${obCzas(w.ostatnia)}</span>`;
   const zamkniety = w.status === 'CLOSED' ? '<span class="badge badge-neutral">zamknięty</span>' : '';
   return `<div class="ob-wiersz${w.id === obWybrany ? ' ob-wybrany' : ''}" data-watek="${obEsc(w.id)}">
     <div class="ob-wiersz-gora"><b>${obEsc(w.rozmowca_login || '(bez loginu)')}</b> <span class="ob-szary">${obEsc(w.konto_nazwa)}</span> ${rynek} ${problem} ${zamkniety}<span class="ob-prawo">${kiedy}</span></div>
@@ -174,11 +177,36 @@ function obWidokWatku(d) {
     ${w.typ === 'POST_PURCHASE_ISSUE' ? `<span class="badge badge-err">Problem z zakupem: ${obEsc(OB_PODTYP[w.podtyp] || w.podtyp || '')}</span>` : ''}
     ${w.status === 'CLOSED' ? '<span class="badge badge-neutral">zamknięty</span>' : ''}
     ${w.czeka ? `<span class="badge badge-warn">czeka na nas ${obIleTemu(w.ostatnia_od_klienta)}</span>` : '<span class="badge badge-ok">nie czeka</span>'}
+    ${obPrzyciskZalatwione(w)}
   </div>`;
   const ucieta = d.wiadomosci.length >= 20
     ? '<p class="hint">Allegro oddaje 20 ostatnich wiadomości wątku — starsze mogą tu nie być widoczne. Całość: panel Allegro.</p>' : '';
   const rozmowa = `<div class="ob-rozmowa">${ucieta}${d.wiadomosci.map(obWiadomosc).join('') || '<p class="hint">Brak wiadomości.</p>'}</div>`;
   return `${naglowek}<div class="ob-watek-uklad">${rozmowa}<div class="ob-kontekst">${obKontekst(d)}</div></div>`;
+}
+
+// „Załatwione” = zdejmij z „Czeka na nas” bez wysyłki (np. samo „dziękuję”). Wraca przy nowej wiadomości klienta.
+function obPrzyciskZalatwione(w) {
+  if (w.czeka) {
+    return `<button type="button" class="btn btn-small ob-prawo" data-zalatwione="${obEsc(w.id)}"
+      title="Nie wymaga odpowiedzi — zdejmij z „Czeka na nas”. Klient nic nie dostaje; wątek wróci, gdy znowu napisze.">✓ Załatwione</button>`;
+  }
+  if (w.zalatwione && w.ostatnia_od_klienta && w.ostatnia_od_klienta <= w.zalatwione) {
+    return `<span class="ob-prawo ob-szary">załatwione: ${obEsc(w.zalatwione_przez || '?')}, ${obCzas(w.zalatwione)}
+      <button type="button" class="btn btn-small" data-zalatwione="${obEsc(w.id)}" data-cofnij="1">Cofnij</button></span>`;
+  }
+  return '';
+}
+
+async function obOznaczZalatwione(id, cofnij) {
+  try {
+    await api(`/api/obsluga/watki/${encodeURIComponent(id)}/zalatwione`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cofnij: !!cofnij }),
+    });
+    await Promise.all([obPodsumowanie(), obLista({ cicho: true }), obPokazWatek(id, { cicho: true })]);
+  } catch (e) {
+    if (typeof pokazKomunikat === 'function') pokazKomunikat(e.message, 'blad'); else alert(e.message);
+  }
 }
 
 function obWiadomosc(m) {

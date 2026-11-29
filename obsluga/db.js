@@ -7,6 +7,7 @@
 //
 // Tabele:
 //   watki       — wątki Centrum Wiadomości (COMMON / POST_PURCHASE_ISSUE) + kto ma ruch (`czeka`)
+//                 + ręczne „załatwione” z ekranu (`zalatwione`, `zalatwione_przez`)
 //   wiadomosci  — wiadomości (Allegro oddaje 20 najnowszych na wątek — zbieramy je przy każdej zmianie)
 //   sprawy      — dyskusje i reklamacje z /sale/issues (z terminem decyzji) + kto ma ruch w ich rozmowie
 //   sprawy_wiadomosci — rozmowa w sprawie (/sale/issues/{id}/chat)
@@ -144,6 +145,12 @@ const kolSpraw = db.prepare('PRAGMA table_info(sprawy)').all().map((k) => k.name
 if (!kolSpraw.includes('czeka')) db.exec('ALTER TABLE sprawy ADD COLUMN czeka INTEGER NOT NULL DEFAULT 0');
 if (!kolSpraw.includes('ostatni_autor')) db.exec('ALTER TABLE sprawy ADD COLUMN ostatni_autor TEXT');
 if (!kolSpraw.includes('rozmowa_pobrano')) db.exec('ALTER TABLE sprawy ADD COLUMN rozmowa_pobrano TEXT');
+
+// „Załatwione” — ręczne zdjęcie wątku z „Czeka na nas” na ekranie (bez wysyłki do klienta). Pisze WMS-Node
+// (routes/obsluga.js), synchronizacja tych kolumn nie dotyka. Działa do następnej wiadomości klienta.
+const kolWatkow = db.prepare('PRAGMA table_info(watki)').all().map((k) => k.name);
+if (!kolWatkow.includes('zalatwione')) db.exec('ALTER TABLE watki ADD COLUMN zalatwione TEXT');
+if (!kolWatkow.includes('zalatwione_przez')) db.exec('ALTER TABLE watki ADD COLUMN zalatwione_przez TEXT');
 
 const stan = {
   get: (k) => db.prepare('SELECT wartosc FROM stan WHERE klucz = ?').get(k)?.wartosc ?? null,

@@ -1,12 +1,13 @@
 'use strict';
 
 // Ekran „Obsługa” (desktop) — odczyt db/obsluga.db, którą pisze synchronizacja w workerze WMS-Pricing
-// (obsluga/sync-allegro.js). TYLKO ODCZYT: ta trasa nie wysyła wiadomości i nie dotyka Allegro.
+// (obsluga/sync-allegro.js). Ta trasa nie wysyła wiadomości i nie dotyka Allegro; jedyny zapis to lokalne „załatwione”.
 // Dostęp: admin + biuro (app.js, auth.wymagajRoli) — także na odczyt, bo to dane osobowe klientów.
 // Projekt: docs/obsluga-klienta-allegro.md.
 //
 //   GET /api/obsluga/podsumowanie   — liczniki per konto + czas ostatniej synchronizacji
-//   GET /api/obsluga/watki          — lista (?konto=&widok=czeka|problem|wszystkie&szukaj=&limit=)
+//   GET /api/obsluga/watki          — lista (?konto=&widok=czeka|problem|zalatwione|wszystkie&szukaj=&limit=)
+//   POST /api/obsluga/watki/:id/zalatwione — ręczne „załatwione” bez wysyłki ({cofnij:true} zdejmuje); JEDYNY zapis tej trasy
 //   GET /api/obsluga/watki/:id      — wątek: wiadomości, zamówienia rozmówcy z przesyłkami, sprawy, towar ze stanem
 //   GET /api/obsluga/sprawy         — reklamacje i dyskusje (?konto=&widok=otwarte|wszystkie&szukaj=)
 //   GET /api/obsluga/sprawy/:id     — sprawa: rozmowa, zamówienie z przesyłką, towar, wątki tego klienta
@@ -24,19 +25,22 @@ const KONTA = { EKAJTEK: 'ekajtek', NATROPIE: 'NaTropie' };
 // część > 90). Reklamacja złożona czeka zawsze (decyzja z terminem); reszta — tylko gdy rozmowa ruszyła się w
 // SPRAWA_CZEKA_DNI. Liczone przy odczycie, więc stare sprawy schodzą same, bez przeliczania bazy.
 const SPRAWA_CZEKA_DNI = 14;
+// Wątek czeka, dopóki ktoś nie oznaczył go „załatwione” — a oznaczenie traci moc przy nowej wiadomości klienta
+// (ISO w obu kolumnach, więc porównanie napisów = porównanie czasu).
+const CZEKA_WATEK = `(w.czeka = 1 AND (w.zalatwione IS NULL OR w.ostatnia_od_klienta > w.zalatwione))`;
 const CZEKA_SPRAWA = `(s.czeka = 1 AND (s.status = 'CLAIM_SUBMITTED' OR julianday('now') - julianday(s.ostatnia) <= ${SPRAWA_CZEKA_DNI}))`;
 const LIMIT_MAX = 500;
 const json = (s, dom) => { try { return JSON.parse(s); } catch { return dom; } };
 
 router.get('/podsumowanie', (req, res) => {
   const konta = db.prepare(`
-    SELECT konto,
-           SUM(czeka) AS czeka,
-           SUM(czeka = 1 AND typ = 'POST_PURCHASE_ISSUE') AS czeka_problem,
-           SUM(typ = 'POST_PURCHASE_ISSUE' AND status = 'OPEN') AS problem_otwarte,
-           MIN(CASE WHEN czeka = 1 THEN ostatnia_od_klienta END) AS najstarsze_czeka,
+    SELECT w.konto,
+           SUM(${CZEKA_WATEK}) AS czeka,
+           SUM(${CZEKA_WATEK} AND w.typ = 'POST_PURCHASE_ISSUE') AS czeka_problem,
+           SUM(w.typ = 'POST_PURCHASE_ISSUE' AND w.status = 'OPEN') AS problem_otwarte,
+           MIN(CASE WHEN ${CZEKA_WATEK} THEN w.ostatnia_od_klienta END) AS najstarsze_czeka,
            COUNT(*) AS watki
-      FROM watki GROUP BY konto`).all();
+      FROM watki w GROUP BY w.konto`).all();
   const sprawy = db.prepare(`
     SELECT s.konto, SUM(${CZEKA_SPRAWA}) AS czeka, SUM(s.status = 'CLAIM_SUBMITTED') AS do_decyzji,
            MIN(CASE WHEN s.status = 'CLAIM_SUBMITTED' THEN s.termin_decyzji END) AS najblizszy_termin
@@ -52,8 +56,9 @@ router.get('/watki', (req, res) => {
   const param = [];
   if (KONTA[req.query.konto]) { warunki.push('w.konto = ?'); param.push(req.query.konto); }
   const widok = req.query.widok || 'czeka';
-  if (widok === 'czeka') warunki.push('w.czeka = 1');
+  if (widok === 'czeka') warunki.push(CZEKA_WATEK);
   else if (widok === 'problem') warunki.push("w.typ = 'POST_PURCHASE_ISSUE'");
+  else if (widok === 'zalatwione') warunki.push(`w.zalatwione IS NOT NULL AND NOT ${CZEKA_WATEK}`);
   const szukaj = String(req.query.szukaj || '').trim();
   if (szukaj) {
     warunki.push(`(w.rozmowca_login LIKE ? OR w.zamowienie_id = ? OR EXISTS (SELECT 1 FROM wiadomosci x WHERE x.watek_id = w.id AND x.tekst LIKE ?))`);
@@ -61,9 +66,9 @@ router.get('/watki', (req, res) => {
   }
   const limit = Math.min(LIMIT_MAX, Math.max(1, Number(req.query.limit) || 200));
   // Czekające: najdłużej czekające na górze (ostatnia wiadomość klienta rosnąco). Reszta: najnowsze na górze.
-  const kolejnosc = widok === 'czeka' ? 'w.ostatnia_od_klienta ASC' : 'w.ostatnia DESC';
+  const kolejnosc = widok === 'czeka' ? 'w.ostatnia_od_klienta ASC' : widok === 'zalatwione' ? 'w.zalatwione DESC' : 'w.ostatnia DESC';
   const wiersze = db.prepare(`
-    SELECT w.id, w.konto, w.typ, w.podtyp, w.status, w.czeka, w.ostatni_autor, w.ostatnia, w.ostatnia_od_klienta,
+    SELECT w.id, w.konto, w.typ, w.podtyp, w.status, ${CZEKA_WATEK} AS czeka, w.zalatwione, w.zalatwione_przez, w.ostatni_autor, w.ostatnia, w.ostatnia_od_klienta,
            w.rozmowca_login, w.rozmowca_rola, w.zamowienie_id,
            (SELECT COUNT(*) FROM wiadomosci x WHERE x.watek_id = w.id) AS wiadomosci,
            (SELECT substr(x.tekst, 1, 160) FROM wiadomosci x WHERE x.watek_id = w.id AND x.autor_rola NOT IN ('CHATBOT', 'SYSTEM')
@@ -109,7 +114,7 @@ async function towaryDlaOfert(konto, ofertyIdy) {
 }
 
 router.get('/watki/:id', async (req, res) => {
-  const w = db.prepare('SELECT * FROM watki WHERE id = ?').get(req.params.id);
+  const w = db.prepare(`SELECT w.*, ${CZEKA_WATEK} AS czeka FROM watki w WHERE w.id = ?`).get(req.params.id);
   if (!w) return res.status(404).json({ blad: 'Nie ma takiego wątku (może jeszcze się nie zsynchronizował)' });
   const wiadomosci = db.prepare(`SELECT id, czas, typ, autor_login, autor_rola, tekst, temat, oferta_id, zamowienie_id, zalaczniki, ma_dodatkowe
       FROM wiadomosci WHERE watek_id = ? ORDER BY czas ASC`).all(w.id)
@@ -131,6 +136,24 @@ router.get('/watki/:id', async (req, res) => {
     wiadomosci, zamowienia: zam, sprawy, towary, gt_ok,
     kontekst_pobrano: w.rozmowca_login ? stan.get(`kontekst_${w.konto}_${w.rozmowca_login}`) : null,
   });
+});
+
+// „Załatwione” — zdejmuje wątek z „Czeka na nas” bez wysyłania czegokolwiek klientowi (np. samo „dziękuję”).
+// Zapis tylko w db/obsluga.db + Log zmian. Nowa wiadomość klienta przywraca wątek sama (CZEKA_WATEK).
+// Body: { cofnij: true } zdejmuje oznaczenie.
+router.post('/watki/:id/zalatwione', express.json(), (req, res) => {
+  const w = db.prepare('SELECT id, konto, rozmowca_login, czeka, zalatwione FROM watki WHERE id = ?').get(req.params.id);
+  if (!w) return res.status(404).json({ blad: 'Nie ma takiego wątku' });
+  const kto = req.uzytkownik?.imie || null;
+  const cofnij = req.body?.cofnij === true;
+  const teraz = new Date().toISOString();
+  db.prepare('UPDATE watki SET zalatwione = ?, zalatwione_przez = ? WHERE id = ?').run(cofnij ? null : teraz, cofnij ? null : kto, w.id);
+  require('../services/audyt').zapisz({
+    uzytkownik: kto, akcja: cofnij ? 'obsluga_zalatwione_cofniete' : 'obsluga_zalatwione',
+    przed: { zalatwione: w.zalatwione }, po: { zalatwione: cofnij ? null : teraz },
+    szczegoly: { watek: w.id, konto: w.konto, login: w.rozmowca_login },
+  });
+  res.json({ ok: true, zalatwione: cofnij ? null : teraz, zalatwione_przez: cofnij ? null : kto });
 });
 
 // --- Reklamacje i dyskusje (/sale/issues) — osobny kanał niż Centrum Wiadomości: reklamacja bez wątku w CW byłaby
@@ -170,8 +193,8 @@ router.get('/sprawy/:id', async (req, res) => {
   const zamowienia = z ? [{ ...z, pozycje: json(z.pozycje, []), przesylki: db.prepare('SELECT * FROM przesylki WHERE zamowienie_id = ?').all(z.id) }] : [];
   const oferty = [s.oferta_id, ...zamowienia.flatMap((x) => x.pozycje.map((p) => p.oferta_id))];
   const { towary, gt_ok } = await towaryDlaOfert(s.konto, oferty);
-  const watki = s.kupujacy_login ? db.prepare(`SELECT id, typ, podtyp, czeka, ostatnia FROM watki WHERE konto = ? AND rozmowca_login = ?
-      ORDER BY ostatnia DESC LIMIT 5`).all(s.konto, s.kupujacy_login) : [];
+  const watki = s.kupujacy_login ? db.prepare(`SELECT w.id, w.typ, w.podtyp, ${CZEKA_WATEK} AS czeka, w.ostatnia FROM watki w WHERE w.konto = ? AND w.rozmowca_login = ?
+      ORDER BY w.ostatnia DESC LIMIT 5`).all(s.konto, s.kupujacy_login) : [];
   res.json({ sprawa: { ...s, oczekiwania: json(s.oczekiwania, []), konto_nazwa: KONTA[s.konto] || s.konto }, wiadomosci, zamowienia, towary, gt_ok, watki });
 });
 

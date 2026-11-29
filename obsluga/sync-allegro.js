@@ -188,6 +188,9 @@ async function kontekst(konto, log) {
      LEFT JOIN zamowienia z ON z.id = s.zamowienie_id
      WHERE s.konto = ? AND s.zamowienie_id IS NOT NULL AND z.id IS NULL AND s.czeka = 1`).all(konto).slice(0, 30);
   for (const { id } of brakujace) {
+    // Allegro nie oddaje części starych zamówień (404 „Checkout form not found”) — pytamy o nie raz na dobę, nie co przebieg.
+    const brak = stan.get(`brak_zamowienia_${id}`);
+    if (brak && Date.now() - Date.parse(brak) < 86400e3) continue;
     try {
       const o = await allegro.api(konto, `/order/checkout-forms/${encodeURIComponent(id)}`);
       const wiersz = m.zamowienieZApi(o, konto);
@@ -201,7 +204,10 @@ async function kontekst(konto, log) {
         db.prepare(`INSERT INTO przesylki (zamowienie_id, numer, przewoznik) VALUES (?, ?, ?)
           ON CONFLICT (zamowienie_id, numer) DO UPDATE SET przewoznik = excluded.przewoznik`).run(String(id), String(p.waybill), p.carrierId || null);
       }
-    } catch (e) { bledy++; log(`[obsluga] ${konto} zamówienie sprawy: ${e.message}`); }
+    } catch (e) {
+      if (/HTTP 404/.test(String(e.message))) { stan.set(`brak_zamowienia_${id}`, new Date().toISOString()); continue; }
+      bledy++; log(`[obsluga] ${konto} zamówienie sprawy: ${e.message}`);
+    }
   }
   // Śledzenie: przesyłki zamówień tego konta, które nie są doręczone i dawno nie sprawdzane — po 20 na przewoźnika.
   const teraz = Date.now();

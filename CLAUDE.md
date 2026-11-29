@@ -350,6 +350,12 @@ statusem przewoźnika). Nie wysyła, **nie oznacza wątków jako przeczytane**; 
   Przetłumaczona wiadomość pokazuje polski jako główny tekst z „pokaż oryginał”; wątek bez tłumaczeń tłumaczy się sam
   po otwarciu (raz na wątek w karcie, `do_tlumaczenia` z API). Lista: kolejność „wg priorytetu” / „najnowsze” /
   „najstarsze” (`/lista?sort=`, po ostatniej wiadomości klienta; klik w nagłówek „Ostatnia wiadomość”).
+- **Junk też jest czytany** (2026-11-29): filtr Zenboxa wrzucał tam wiadomości kupujących (7 z Amazona w 45 dni) — z Junk
+  bierzemy wyłącznie kanały platform i formularz sklepu (`KANALY_Z_JUNK`), zwykły spam zostaje.
+- **Amazon: odpowiedzi wysłane w Seller Central NIE przychodzą mailem** (sprawdzone 29.11 na wszystkich folderach
+  info@ i zakupy@), a części kolejnych wiadomości kupującego też nie ma w poczcie. Wątek Amazona po odpowiedzi
+  w Seller Central trzeba zamknąć „Załatwione”; odpowiedź mailem na adres @marketplace.amazon.* (z info@) widać
+  w „Wysłanych”, więc przyszła wysyłka z ekranu rozwiąże to sama.
 - Dalej: zgłoszenia Kaufland przez API, ręczna wysyłka z ekranu.
 
 ## Erli: kopie ofert Allegro (2026-11-26)

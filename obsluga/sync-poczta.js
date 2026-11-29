@@ -54,13 +54,19 @@ function naglowkiZBufora(buf) {
 
 const adresy = (lista) => (lista || []).map((a) => a?.address).filter(Boolean);
 
+// Junk też: filtr spamu Zenboxa wrzuca tam prawdziwe wiadomości kupujących (pomiar 2026-11-29: 7 z Amazona w 45 dni,
+// m.in. „Frage von Amazon-Kunde …”, „Enquiry from Amazon customer …”). Z Junk bierzemy wyłącznie kanały platform
+// i formularz sklepu — zwykły spam (kanał „mail”) zostaje tam, gdzie jest, i nie kosztuje triażu AI.
+const KANALY_Z_JUNK = new Set(['amazon', 'kaufland', 'empik', 'mediaexpert', 'sklep']);
+
 async function folderySkrzynki(client) {
   const lista = await client.list();
   const wyslane = lista.find((f) => f.specialUse === '\\Sent');
-  return ['INBOX', ...(wyslane ? [wyslane.path] : [])];
+  const junk = lista.find((f) => f.specialUse === '\\Junk');
+  return [{ path: 'INBOX' }, ...(wyslane ? [{ path: wyslane.path }] : []), ...(junk ? [{ path: junk.path, tylkoPlatformy: true }] : [])];
 }
 
-async function synchronizujFolder(client, skrzynka, folder, { log, budzet = { kopert: KOPERT_NA_FOLDER } }) {
+async function synchronizujFolder(client, skrzynka, folder, { log, budzet = { kopert: KOPERT_NA_FOLDER }, tylkoPlatformy = false }) {
   const lock = await client.getMailboxLock(folder, { readOnly: true, description: 'obsluga-sync' });
   const w = { folder, kopert: 0, automatow: 0, pominietych_allegro: 0, wiadomosci: 0, bledy: 0 };
   try {
@@ -97,6 +103,7 @@ async function synchronizujFolder(client, skrzynka, folder, { log, budzet = { ko
       const k = p.klasyfikuj({ od, do: doL, temat: e.subject || '', naglowki });
       if (k.kanal === 'allegro') { w.pominietych_allegro++; continue; }
       if (k.automat) { w.automatow++; continue; }
+      if (tylkoPlatformy && !KANALY_Z_JUNK.has(k.kanal)) { w.automatow++; continue; }
       ludzkie.push({ uid: msg.uid, size: msg.size, e, od, doL, k, references: naglowki.references || '' });
     }
 
@@ -175,8 +182,8 @@ async function synchronizujPoczte({ log = console.error } = {}) {
     const w = { skrzynka: s.klucz, foldery: [] };
     try {
       await client.connect();
-      for (const folder of await folderySkrzynki(client)) {
-        w.foldery.push(await synchronizujFolder(client, s, folder, { log, budzet: { kopert: KOPERT_NA_FOLDER } }));
+      for (const f of await folderySkrzynki(client)) {
+        w.foldery.push(await synchronizujFolder(client, s, f.path, { log, budzet: { kopert: KOPERT_NA_FOLDER }, tylkoPlatformy: !!f.tylkoPlatformy }));
       }
     } catch (e) {
       w.blad = e.message;
@@ -200,7 +207,7 @@ async function synchronizujPoczte({ log = console.error } = {}) {
   return wynik;
 }
 
-module.exports = { synchronizujPoczte, konfiguracja, naglowkiZBufora, _synchronizujFolder: synchronizujFolder };
+module.exports = { synchronizujPoczte, konfiguracja, naglowkiZBufora, _synchronizujFolder: synchronizujFolder, _folderySkrzynki: folderySkrzynki, KANALY_Z_JUNK };
 
 if (require.main === module) {
   synchronizujPoczte().then((w) => console.log(JSON.stringify(w, null, 1))).catch((e) => { console.error(e); process.exitCode = 1; });

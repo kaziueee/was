@@ -142,3 +142,11 @@ test('Amazon: zamówienie z SP-API bez adresu i danych kupującego, z oknem dost
   assert.strictEqual(az.trzebaPobrac({ status: 'Unshipped', pobrano: '2026-11-01 10:00:00' }, Date.parse('2026-11-01T11:00:00Z')), true);
   assert.strictEqual(az.trzebaPobrac(null), true);
 });
+
+test('foldery poczty: INBOX, Wysłane i Junk — z Junk tylko kanały platform i formularz sklepu', async () => {
+  const sp = require('../obsluga/sync-poczta');
+  const klient = { list: async () => [{ path: 'INBOX' }, { path: 'Sent', specialUse: '\\Sent' }, { path: 'Junk', specialUse: '\\Junk' }, { path: 'Trash', specialUse: '\\Trash' }] };
+  assert.deepStrictEqual(await sp._folderySkrzynki(klient), [{ path: 'INBOX' }, { path: 'Sent' }, { path: 'Junk', tylkoPlatformy: true }]);
+  assert.ok(sp.KANALY_Z_JUNK.has('amazon') && sp.KANALY_Z_JUNK.has('sklep'));
+  assert.ok(!sp.KANALY_Z_JUNK.has('mail') && !sp.KANALY_Z_JUNK.has('emag'));
+});

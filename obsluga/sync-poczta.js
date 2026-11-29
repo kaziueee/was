@@ -9,7 +9,7 @@ if (require.main === module) require('../config/env');
 // Konfiguracja (.env → `node scripts/sekrety.js zaszyfruj` przenosi *_PASS do .env.dpapi):
 //   OBSLUGA_IMAP_HOST, OBSLUGA_IMAP_PORT (993)
 //   OBSLUGA_MAIL_INFO_USER / _PASS, OBSLUGA_MAIL_ZAKUPY_USER / _PASS
-//   OBSLUGA_POCZTA_DNI_START (60) — pierwszy raz tyle dni wstecz
+//   OBSLUGA_POCZTA_DNI_START (30) — pierwszy raz tyle dni wstecz
 //
 // Przebieg na skrzynkę: INBOX i „Wysłane” (special-use \Sent) → nowe UID-y od ostatniego razu → najpierw SAME nagłówki
 // (koperta + kilka nagłówków list/auto-odpowiedzi), klasyfikacja; pełną treść ściągamy tylko dla maili od ludzi
@@ -21,8 +21,11 @@ const p = require('./poczta-model');
 const { stanRozmowy } = require('./model');
 
 const SKRZYNKI = ['INFO', 'ZAKUPY'];
-const DNI_START = Number(process.env.OBSLUGA_POCZTA_DNI_START) || 60;
-const KOPERT_NA_PRZEBIEG = 3000;          // bezpiecznik; pierwszy przebieg dogoni resztę w kolejnych
+// Pierwsze pobranie: 30 dni. Na info@ to ~50 tys. maili (próba 2026-11-29: ~24 tys. w 14 dni, 80% powiadomienia
+// Allegro), więc nadrabianie idzie po KOPERT_NA_FOLDER na przebieg — osobno dla każdego folderu, żeby info@ INBOX
+// nie zjadał budżetu zakupy@ i „Wysłanych”.
+const DNI_START = Number(process.env.OBSLUGA_POCZTA_DNI_START) || 30;
+const KOPERT_NA_FOLDER = 10000;          // ~3000 kopert czyta się w ~2 s (próba na SRV)
 const MAX_ZRODLA = 2_000_000;             // bajtów pełnej wiadomości (duże załączniki ucinamy — treść jest na początku)
 const NAGLOWKI = ['list-unsubscribe', 'list-id', 'auto-submitted', 'precedence', 'references'];
 
@@ -57,7 +60,7 @@ async function folderySkrzynki(client) {
   return ['INBOX', ...(wyslane ? [wyslane.path] : [])];
 }
 
-async function synchronizujFolder(client, skrzynka, folder, { log, budzet }) {
+async function synchronizujFolder(client, skrzynka, folder, { log, budzet = { kopert: KOPERT_NA_FOLDER } }) {
   const lock = await client.getMailboxLock(folder, { readOnly: true, description: 'obsluga-sync' });
   const w = { folder, kopert: 0, automatow: 0, pominietych_allegro: 0, wiadomosci: 0, bledy: 0 };
   try {
@@ -79,7 +82,12 @@ async function synchronizujFolder(client, skrzynka, folder, { log, budzet }) {
 
     const ludzkie = [];
     let ostatniUid = zapisany && zapisany.uidValidity === uidValidity ? zapisany.ostatniUid : 0;
-    for await (const msg of client.fetch(uidy.join(','), { uid: true, envelope: true, size: true, headers: NAGLOWKI }, { uid: true })) {
+    // Paczkami po 1000 UID-ów: długa lista numerów w jednym FETCH serwer Zenboxa odrzuca („Command failed”, próba
+    // 2026-11-29 przy 10 tys.).
+    const paczki = [];
+    for (let i = 0; i < uidy.length; i += 1000) paczki.push(uidy.slice(i, i + 1000));
+    for (const paczka of paczki) for await (const msg of client.fetch(paczka.join(','), { uid: true, envelope: true, size: true, headers: NAGLOWKI }, { uid: true })) {
+      if (!Number.isInteger(msg?.uid)) continue;          // odpowiedź serwera bez UID (np. niezamówiona zmiana flag) — nie nasza wiadomość
       w.kopert++; budzet.kopert--;
       ostatniUid = Math.max(ostatniUid, msg.uid);
       const e = msg.envelope || {};
@@ -99,7 +107,7 @@ async function synchronizujFolder(client, skrzynka, folder, { log, budzet }) {
         if (db.prepare('SELECT 1 FROM wiadomosci WHERE id = ?').get(id)) continue;      // ten sam mail w drugiej skrzynce / folderze
         const pelna = await client.fetchOne(String(m.uid), { source: { maxLength: MAX_ZRODLA } }, { uid: true });
         const parsed = pelna?.source ? await simpleParser(pelna.source, { skipImageLinks: true, skipTextToHtml: true }) : null;
-        const surowy = parsed?.text || '';
+        const surowy = (parsed?.text && parsed.text.trim()) ? parsed.text : p.htmlNaTekst(parsed?.html || '');
         const czysty = m.k.kanal === 'sklep' ? p.trescFormularza(surowy) : p.oczyscTresc(surowy);
         const tekst = czysty.slice(0, 8000) || (m.size > MAX_ZRODLA ? '(duża wiadomość — otwórz w poczcie)' : '');
         const zal = (parsed?.attachments || []).filter((a) => a.contentDisposition === 'attachment' || a.filename)
@@ -109,13 +117,13 @@ async function synchronizujFolder(client, skrzynka, folder, { log, budzet }) {
         const watekId = ustalWatek(m, daneMaila);
         const klient = p.adresKlienta(m.k, daneMaila);
         if (!db.prepare('SELECT 1 FROM watki WHERE id = ?').get(watekId)) {
-          zapisz('watki', p.watekPoczty(watekId, { konto: skrzynka.klucz, kanal: m.k.kanal, rynek: m.k.rynek, temat: (m.e.subject || '').slice(0, 300),
+          zapisz('watki', p.watekPoczty(watekId, { konto: skrzynka.klucz, kanal: m.k.kanal, rynek: m.k.rynek, temat: p.dekodujEncje(m.e.subject).slice(0, 300),
             klient, zamowienie_nr: m.k.zamowienie_nr, czas }));
         }
         zapisz('wiadomosci', {
           id, watek_id: watekId, konto: skrzynka.klucz, czas, typ: 'EMAIL', status: null,
           autor_login: m.od, autor_rola: m.k.kierunek === 'wy' ? 'SELLER' : 'BUYER',
-          tekst, temat: (m.e.subject || '').slice(0, 300), oferta_id: null, zamowienie_id: m.k.zamowienie_nr || null,
+          tekst, temat: p.dekodujEncje(m.e.subject).slice(0, 300), oferta_id: null, zamowienie_id: m.k.zamowienie_nr || null,
           zalaczniki: JSON.stringify(zal), ma_dodatkowe: 0,
         });
         // indeks Message-ID → wątek (odpowiedzi szukają wątku po In-Reply-To / References)
@@ -160,15 +168,13 @@ async function synchronizujPoczte({ log = console.error } = {}) {
   if (!k) return [];
   const { ImapFlow } = require('imapflow');
   const wynik = [];
-  const budzet = { kopert: KOPERT_NA_PRZEBIEG };
   for (const s of k.skrzynki) {
     const client = new ImapFlow({ host: k.host, port: k.port, secure: k.port === 993, auth: { user: s.user, pass: s.pass }, logger: false });
     const w = { skrzynka: s.klucz, foldery: [] };
     try {
       await client.connect();
       for (const folder of await folderySkrzynki(client)) {
-        if (budzet.kopert <= 0) break;
-        w.foldery.push(await synchronizujFolder(client, s, folder, { log, budzet }));
+        w.foldery.push(await synchronizujFolder(client, s, folder, { log, budzet: { kopert: KOPERT_NA_FOLDER } }));
       }
     } catch (e) {
       w.blad = e.message;

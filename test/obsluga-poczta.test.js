@@ -100,3 +100,25 @@ test('synchronizacja poczty: tylko odczyt — żadnych metod zmieniających skrz
   assert.ok(blokady.length >= 1, 'jest blokada skrzynki');
   for (const b of blokady) assert.match(b, /readOnly:\s*true/, `blokada bez readOnly: ${b}`);
 });
+
+test('Kurierzy: powiadomienia z próby to automaty, konsultanci zostają ludźmi', () => {
+  const auto = ['kurierdpd2@dpd.com.pl', 'info@paczkomaty.pl', 'pl.no.reply@dhl.com', 'efaktura.dhlecommerce@dhl.com',
+    'przesylki.miedzynarodowe.biz@dhl.com', 'informacja@poczta-polska.pl', 'pldomestic@fedex.com', 'obsluga.platnosci@inpost.pl'];
+  for (const a of auto) assert.strictEqual(p.klasyfikuj({ od: a, do: [INFO], temat: 'x' }).automat, true, a);
+  for (const a of ['kontakt-cc@dpd.com.pl', 'm.zygmuntowicz@inpost.pl', 'izabelakrzywdzinska@dhl.com']) {
+    assert.strictEqual(p.klasyfikuj({ od: a, do: [INFO], temat: 'RE: przesyłka' }).automat, false, a);
+  }
+});
+
+test('HTML na tekst: bez znaczników i stylów, z encjami i podziałem linii', () => {
+  const t = p.htmlNaTekst('<html><head><style>p{color:red}</style></head><body><p>Kod&nbsp;odbioru:<br>123&amp;456</p><div>Tw&#243;j paczkomat</div></body></html>');
+  assert.strictEqual(t, 'Kod odbioru:\n123&456\nTwój paczkomat');
+});
+
+test('Fenom: temat z encjami HTML — błędy synchronizacji i mapowania to automaty, prawdziwe pytanie nie', () => {
+  assert.strictEqual(p.klasyfikuj({ od: INFO, do: [INFO], temat: 'Pytanie klienta: B&#x142;&#x105;d synchronizacji allegro' }).automat, true);
+  assert.strictEqual(p.klasyfikuj({ od: INFO, do: [INFO], temat: 'Pytanie klienta: B&#x142;&#x105;d mapowania dostawy allegro' }).automat, true);
+  const k = p.klasyfikuj({ od: INFO, do: [INFO], temat: 'Pytanie klienta: ZESTAW STRA&#x17B;AKA Z PSIKAWK&#x104;' });
+  assert.deepStrictEqual([k.kanal, k.automat], ['sklep', false]);
+  assert.strictEqual(p.dekodujEncje('STRA&#x17B;AKA &amp; PSIKAWK&#x104;'), 'STRAŻAKA & PSIKAWKĄ');
+});

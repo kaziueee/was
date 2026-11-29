@@ -179,6 +179,15 @@ z formularza sklepu — szablon Fenomu, e-mail i telefon (do AI nie idą). Czyst
 Szkic AI zna zasady kanałów (Amazon: bez linków, próśb o opinię i kontaktów spoza Amazona; Kaufland: w pierwszej
 odpowiedzi propozycja rozwiązania). Zamówień Amazon / Kaufland jeszcze nie podpinamy (jest tylko numer z tematu).
 
+**Próba poczty na SRV (2026-11-29, tylko odczyt, osobna baza, potem skasowana)** — 14 dni obu skrzynek: ~57 tys.
+maili w 52 s (koperty paczkami po 1000 — dłuższą listę UID-ów Zenbox odrzuca „Command failed”). info@ to ~45 tys.
+w 14 dni, z czego ~80% powiadomienia Allegro. Po poprawkach (kurierzy jako automaty, temat Fenomu z encjami HTML,
+tekst z maili HTML) zostało: Amazon 62 wątki (DE 32, FR 14, ES 6, PL 6, NL 3, IT 1), e-mail 214 (130 czeka —
+w tym oferty hurtowni), sklep 17, Empik 6, Kaufland 1, zakupy@ 3. Folder „Wysłane” pusty — odpowiedzi z Thunderbirda
+widać jako kopie (cc info@) w INBOX; 40 wątków e-mail ma już naszą odpowiedź. **Amazon: odpowiedzi wysłane w Seller
+Central nie przychodzą mailem**, więc wątki Amazon czekają, dopóki ktoś nie odpowie mailem albo nie kliknie
+„Załatwione”.
+
 **Próba na SRV (2026-11-29, osobna baza próbna, potem skasowana):** pierwszy przebieg 51 s — ekajtek 350 wątków
 (1722 wiadomości, 100 spraw), NaTropie 39 (201, 20); 138 zamówień, 161 przesyłek ze statusem (ALLEGRO, INPOST,
 PACKETA, DPD, DHL, POCZTA_POLSKA). Kolejne przebiegi 6–13 s. **Czeka na nas: 21 + 2 wątki, od 13 do 145 h**

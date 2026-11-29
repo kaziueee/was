@@ -8,6 +8,8 @@
 //   GET /api/obsluga/podsumowanie   — liczniki per konto + czas ostatniej synchronizacji
 //   GET /api/obsluga/watki          — lista (?konto=&widok=czeka|problem|wszystkie&szukaj=&limit=)
 //   GET /api/obsluga/watki/:id      — wątek: wiadomości, zamówienia rozmówcy z przesyłkami, sprawy, towar ze stanem
+//   GET /api/obsluga/sprawy         — reklamacje i dyskusje (?konto=&widok=otwarte|wszystkie&szukaj=)
+//   GET /api/obsluga/sprawy/:id     — sprawa: rozmowa, zamówienie z przesyłką, towar, wątki tego klienta
 
 const express = require('express');
 const { db, stan } = require('../obsluga/db');
@@ -28,9 +30,9 @@ router.get('/podsumowanie', (req, res) => {
            COUNT(*) AS watki
       FROM watki GROUP BY konto`).all();
   const sprawy = db.prepare(`
-    SELECT konto, COUNT(*) AS otwarte, MIN(termin_decyzji) AS najblizszy_termin
-      FROM sprawy WHERE status NOT LIKE '%CLOSED%' AND status NOT IN ('CLAIM_ACCEPTED', 'CLAIM_REJECTED')
-     GROUP BY konto`).all();
+    SELECT konto, SUM(czeka) AS czeka, SUM(status = 'CLAIM_SUBMITTED') AS do_decyzji,
+           MIN(CASE WHEN status = 'CLAIM_SUBMITTED' THEN termin_decyzji END) AS najblizszy_termin
+      FROM sprawy GROUP BY konto`).all();
   res.json({
     konta: konta.map((k) => ({ ...k, nazwa: KONTA[k.konto] || k.konto, sprawy: sprawy.find((s) => s.konto === k.konto) || null })),
     synchronizacja: json(stan.get('sync_ostatni'), null),
@@ -121,6 +123,47 @@ router.get('/watki/:id', async (req, res) => {
     wiadomosci, zamowienia: zam, sprawy, towary, gt_ok,
     kontekst_pobrano: w.rozmowca_login ? stan.get(`kontekst_${w.konto}_${w.rozmowca_login}`) : null,
   });
+});
+
+// --- Reklamacje i dyskusje (/sale/issues) — osobny kanał niż Centrum Wiadomości: reklamacja bez wątku w CW byłaby
+// inaczej niewidoczna (próba 2026-11-29: 33 z 34 czekających spraw nie miało wątku). Kolejność: reklamacje do decyzji
+// (najbliższy termin), potem pozostałe czekające (najdłużej czekające), potem reszta.
+router.get('/sprawy', (req, res) => {
+  const warunki = [];
+  const param = [];
+  if (KONTA[req.query.konto]) { warunki.push('s.konto = ?'); param.push(req.query.konto); }
+  if ((req.query.widok || 'otwarte') === 'otwarte') warunki.push("(s.czeka = 1 OR (s.status NOT LIKE '%CLOSED%' AND s.status NOT IN ('CLAIM_ACCEPTED', 'CLAIM_REJECTED')))");
+  const szukaj = String(req.query.szukaj || '').trim();
+  if (szukaj) {
+    warunki.push(`(s.kupujacy_login LIKE ? OR s.zamowienie_id = ? OR s.numer LIKE ? OR EXISTS (SELECT 1 FROM sprawy_wiadomosci x WHERE x.sprawa_id = s.id AND x.tekst LIKE ?))`);
+    param.push(`%${szukaj}%`, szukaj, `%${szukaj}%`, `%${szukaj}%`);
+  }
+  const limit = Math.min(LIMIT_MAX, Math.max(1, Number(req.query.limit) || 200));
+  const wiersze = db.prepare(`
+    SELECT s.id, s.konto, s.typ, s.numer, s.status, s.termin_decyzji, s.termin_statusu, s.otwarto, s.ostatnia, s.czeka,
+           s.ostatni_autor, s.kupujacy_login, s.zamowienie_id, s.oczekiwania, s.powod, s.powod_opis, s.wiadomosci,
+           (SELECT substr(x.tekst, 1, 160) FROM sprawy_wiadomosci x WHERE x.sprawa_id = s.id AND x.autor_rola <> 'SYSTEM'
+             ORDER BY x.czas DESC LIMIT 1) AS ostatni_tekst,
+           (SELECT z.rynek FROM zamowienia z WHERE z.id = s.zamowienie_id) AS rynek
+      FROM sprawy s
+     ${warunki.length ? 'WHERE ' + warunki.join(' AND ') : ''}
+     ORDER BY s.czeka DESC, (s.status = 'CLAIM_SUBMITTED') DESC, s.termin_decyzji ASC, CASE WHEN s.czeka = 1 THEN s.ostatnia END ASC, s.ostatnia DESC
+     LIMIT ?`).all(...param, limit);
+  res.json({ sprawy: wiersze.map((x) => ({ ...x, oczekiwania: json(x.oczekiwania, []), konto_nazwa: KONTA[x.konto] || x.konto })), limit });
+});
+
+router.get('/sprawy/:id', async (req, res) => {
+  const s = db.prepare('SELECT * FROM sprawy WHERE id = ?').get(req.params.id);
+  if (!s) return res.status(404).json({ blad: 'Nie ma takiej sprawy (może jeszcze się nie zsynchronizowała)' });
+  const wiadomosci = db.prepare(`SELECT id, czas, autor_login, autor_rola, tekst, zalaczniki FROM sprawy_wiadomosci
+      WHERE sprawa_id = ? ORDER BY czas ASC`).all(s.id).map((m) => ({ ...m, zalaczniki: json(m.zalaczniki, []) }));
+  const z = s.zamowienie_id ? db.prepare('SELECT * FROM zamowienia WHERE id = ?').get(s.zamowienie_id) : null;
+  const zamowienia = z ? [{ ...z, pozycje: json(z.pozycje, []), przesylki: db.prepare('SELECT * FROM przesylki WHERE zamowienie_id = ?').all(z.id) }] : [];
+  const oferty = [s.oferta_id, ...zamowienia.flatMap((x) => x.pozycje.map((p) => p.oferta_id))];
+  const { towary, gt_ok } = await towaryDlaOfert(s.konto, oferty);
+  const watki = s.kupujacy_login ? db.prepare(`SELECT id, typ, podtyp, czeka, ostatnia FROM watki WHERE konto = ? AND rozmowca_login = ?
+      ORDER BY ostatnia DESC LIMIT 5`).all(s.konto, s.kupujacy_login) : [];
+  res.json({ sprawa: { ...s, oczekiwania: json(s.oczekiwania, []), konto_nazwa: KONTA[s.konto] || s.konto }, wiadomosci, zamowienia, towary, gt_ok, watki });
 });
 
 module.exports = router;

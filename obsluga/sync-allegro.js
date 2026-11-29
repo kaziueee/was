@@ -9,7 +9,7 @@ if (require.main === module) require('../config/env');
 //   1. wątki (beta.v1, kursor page.id) od najnowszych do ostatniej synchronizacji (pierwszy raz: OBSLUGA_DNI_START),
 //   2. wiadomości wątków, w których zmieniła się data ostatniej wiadomości — Allegro oddaje 20 najnowszych
 //      (allegro-api#14141), więc zbieramy je przy każdej zmianie i liczymy, kto ma ruch,
-//   3. dyskusje i reklamacje (/sale/issues, beta.v1),
+//   3. dyskusje i reklamacje (/sale/issues, beta.v1) z rozmową w sprawie (/sale/issues/{id}/chat),
 //   4. kontekst: zamówienia rozmówców (po loginie) + przesyłki + ostatni status przewoźnika.
 // Chodzi w workerze WMS-Pricing co OBSLUGA_MIN (2) poza kolejką repricera; ręcznie: node obsluga/sync-allegro.js.
 
@@ -80,8 +80,9 @@ function przeliczWatek(id) {
 
 // --- 3. dyskusje i reklamacje -----------------------------------------------------------------------------------
 
-async function sprawy(konto, { pierwszy, od }) {
+async function sprawy(konto, { pierwszy, od, log = console.error }) {
   let n = 0;
+  const doRozmowy = [];
   let q = { limit: 20 };
   const maxStron = pierwszy ? 100 : STRONY_SPRAW;
   for (let i = 0; i < maxStron; i++) {
@@ -91,15 +92,40 @@ async function sprawy(konto, { pierwszy, od }) {
     for (const s of lista) {
       const wiersz = m.sprawaZApi(s, konto);
       if (!wiersz) continue;
+      const zapisana = db.prepare('SELECT wiadomosci, ostatnia, rozmowa_pobrano FROM sprawy WHERE id = ?').get(wiersz.id);
       zapisz('sprawy', wiersz);
       n++;
+      if (m.trzebaPobracRozmoweSprawy(zapisana, wiersz)) doRozmowy.push(wiersz.id);
       if (pierwszy && Date.parse(wiersz.otwarto) < od) koniec = true;
     }
     if (koniec) break;
+    // Sonda 2026-11-29: /sale/issues nie oddaje nextPage — stronicuje offsetem (inaczej niż /messaging/threads).
     if (j?.nextPage?.id) q = { limit: 20, 'page.id': j.nextPage.id };
     else q = { limit: 20, offset: (i + 1) * 20 };
   }
-  return n;
+  let rozmowy = 0;
+  for (const id of doRozmowy) {
+    try {
+      const j = await allegro.api(konto, `/sale/issues/${encodeURIComponent(id)}/chat`, BETA);
+      for (const x of j?.chat || []) {
+        const w = m.wiadomoscSprawyZApi(x, konto, id);
+        if (w) zapisz('sprawy_wiadomosci', w);
+      }
+      przeliczSprawe(id);
+      rozmowy++;
+    } catch (e) { log(`[obsluga] ${konto} rozmowa sprawy ${id}: ${e.message}`); }
+  }
+  // Sprawy, które jeszcze nie miały liczenia „czeka” (np. pierwsze wdrożenie bez rozmów) — tanio, bez API.
+  for (const r of db.prepare('SELECT id FROM sprawy WHERE konto = ? AND rozmowa_pobrano IS NULL').all(konto)) przeliczSprawe(r.id, { bezZnacznika: true });
+  return { sprawy: n, rozmowy };
+}
+
+function przeliczSprawe(id, { bezZnacznika = false } = {}) {
+  const s = db.prepare('SELECT status, czat_aktywny FROM sprawy WHERE id = ?').get(id);
+  const wiad = db.prepare('SELECT czas, autor_rola FROM sprawy_wiadomosci WHERE sprawa_id = ?').all(id);
+  const st = m.stanSprawy(s, wiad);
+  db.prepare(`UPDATE sprawy SET czeka = ?, ostatni_autor = ?${bezZnacznika ? '' : ', rozmowa_pobrano = ?'} WHERE id = ?`)
+    .run(...(bezZnacznika ? [st.czeka, st.ostatni_autor, id] : [st.czeka, st.ostatni_autor, new Date().toISOString(), id]));
 }
 
 // --- 4. kontekst: zamówienia, przesyłki, śledzenie --------------------------------------------------------------
@@ -156,6 +182,27 @@ async function kontekst(konto, log) {
       log(`[obsluga] ${konto} kontekst: ${e.message}`);
     }
   }
+  // Zamówienia otwartych spraw po numerze — reklamacja dotyczy konkretnego zamówienia, które bywa starsze niż
+  // ZAMOWIEN_NA_LOGIN ostatnich zakupów klienta.
+  const brakujace = db.prepare(`SELECT DISTINCT s.zamowienie_id AS id FROM sprawy s
+     LEFT JOIN zamowienia z ON z.id = s.zamowienie_id
+     WHERE s.konto = ? AND s.zamowienie_id IS NOT NULL AND z.id IS NULL AND s.czeka = 1`).all(konto).slice(0, 30);
+  for (const { id } of brakujace) {
+    try {
+      const o = await allegro.api(konto, `/order/checkout-forms/${encodeURIComponent(id)}`);
+      const wiersz = m.zamowienieZApi(o, konto);
+      if (!wiersz) continue;
+      zapisz('zamowienia', wiersz);
+      zamowien++;
+      const s = await allegro.api(konto, `/order/checkout-forms/${encodeURIComponent(id)}/shipments`);
+      for (const p of s?.shipments || []) {
+        if (!p?.waybill) continue;
+        przesylek++;
+        db.prepare(`INSERT INTO przesylki (zamowienie_id, numer, przewoznik) VALUES (?, ?, ?)
+          ON CONFLICT (zamowienie_id, numer) DO UPDATE SET przewoznik = excluded.przewoznik`).run(String(id), String(p.waybill), p.carrierId || null);
+      }
+    } catch (e) { bledy++; log(`[obsluga] ${konto} zamówienie sprawy: ${e.message}`); }
+  }
   // Śledzenie: przesyłki zamówień tego konta, które nie są doręczone i dawno nie sprawdzane — po 20 na przewoźnika.
   const teraz = Date.now();
   for (const p of db.prepare(`SELECT p.* FROM przesylki p JOIN zamowienia z ON z.id = p.zamowienie_id WHERE z.konto = ?`).all(konto)) {
@@ -194,7 +241,7 @@ async function synchronizujKonto(konto, { log = console.error } = {}) {
   const start = new Date().toISOString();
   const w = await watki(konto, od, log);           // błąd listy wątków = brak znacznika, następny przebieg od tego samego miejsca
   let s = null, k = null;
-  try { s = await sprawy(konto, { pierwszy: !znacznik, od }); } catch (e) { log(`[obsluga] ${konto} sprawy: ${e.message}`); }
+  try { s = await sprawy(konto, { pierwszy: !znacznik, od, log }); } catch (e) { log(`[obsluga] ${konto} sprawy: ${e.message}`); }
   try { k = await kontekst(konto, log); } catch (e) { log(`[obsluga] ${konto} kontekst: ${e.message}`); }
   stan.set(`sync_${konto}`, start);
   return { konto, ...w, sprawy: s, ...(k || {}) };

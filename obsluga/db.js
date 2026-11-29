@@ -8,7 +8,8 @@
 // Tabele:
 //   watki       — wątki Centrum Wiadomości (COMMON / POST_PURCHASE_ISSUE) + kto ma ruch (`czeka`)
 //   wiadomosci  — wiadomości (Allegro oddaje 20 najnowszych na wątek — zbieramy je przy każdej zmianie)
-//   sprawy      — dyskusje i reklamacje z /sale/issues (z terminem decyzji)
+//   sprawy      — dyskusje i reklamacje z /sale/issues (z terminem decyzji) + kto ma ruch w ich rozmowie
+//   sprawy_wiadomosci — rozmowa w sprawie (/sale/issues/{id}/chat)
 //   zamowienia  — zamówienia rozmówców: tylko pola potrzebne do odpowiedzi (bez adresu, imienia, telefonu)
 //   przesylki   — numer przesyłki + ostatni status przewoźnika
 //   stan        — znaczniki synchronizacji
@@ -89,6 +90,20 @@ CREATE TABLE IF NOT EXISTS sprawy (
 );
 CREATE INDEX IF NOT EXISTS idx_sprawy_status ON sprawy(konto, status, termin_decyzji);
 
+-- Rozmowa wewnątrz reklamacji / dyskusji (/sale/issues/{id}/chat) — osobny kanał niż Centrum Wiadomości.
+CREATE TABLE IF NOT EXISTS sprawy_wiadomosci (
+  id            TEXT PRIMARY KEY,
+  sprawa_id     TEXT NOT NULL,
+  konto         TEXT NOT NULL,
+  czas          TEXT,
+  autor_login   TEXT,
+  autor_rola    TEXT,                   -- BUYER | SELLER | SYSTEM (Allegro)
+  tekst         TEXT NOT NULL DEFAULT '',
+  zalaczniki    TEXT NOT NULL DEFAULT '[]',   -- JSON [{nazwa}] — adresów plików nie trzymamy
+  pobrano       TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_spr_wiad ON sprawy_wiadomosci(sprawa_id, czas);
+
 CREATE TABLE IF NOT EXISTS zamowienia (
   id              TEXT PRIMARY KEY,     -- checkout form id
   konto           TEXT NOT NULL,
@@ -124,6 +139,12 @@ CREATE TABLE IF NOT EXISTS stan (
 );
 `);
 
+// Kolumny dołożone po pierwszym wdrożeniu (stara baza nie ma ich w CREATE TABLE).
+const kolSpraw = db.prepare('PRAGMA table_info(sprawy)').all().map((k) => k.name);
+if (!kolSpraw.includes('czeka')) db.exec('ALTER TABLE sprawy ADD COLUMN czeka INTEGER NOT NULL DEFAULT 0');
+if (!kolSpraw.includes('ostatni_autor')) db.exec('ALTER TABLE sprawy ADD COLUMN ostatni_autor TEXT');
+if (!kolSpraw.includes('rozmowa_pobrano')) db.exec('ALTER TABLE sprawy ADD COLUMN rozmowa_pobrano TEXT');
+
 const stan = {
   get: (k) => db.prepare('SELECT wartosc FROM stan WHERE klucz = ?').get(k)?.wartosc ?? null,
   set: (k, v) => db.prepare(`INSERT INTO stan (klucz, wartosc, czas) VALUES (?, ?, CURRENT_TIMESTAMP)
@@ -134,7 +155,7 @@ const stan = {
 function zapisz(tabela, wiersz, klucz = ['id']) {
   const kol = Object.keys(wiersz);
   const aktual = kol.filter((k) => !klucz.includes(k)).map((k) => `${k} = excluded.${k}`);
-  const maPobrano = ['watki', 'wiadomosci', 'sprawy', 'zamowienia'].includes(tabela);
+  const maPobrano = ['watki', 'wiadomosci', 'sprawy', 'sprawy_wiadomosci', 'zamowienia'].includes(tabela);
   const sql = `INSERT INTO ${tabela} (${kol.join(', ')}) VALUES (${kol.map(() => '?').join(', ')})
     ON CONFLICT (${klucz.join(', ')}) DO UPDATE SET ${[...aktual, ...(maPobrano ? ['pobrano = CURRENT_TIMESTAMP'] : [])].join(', ')}`;
   db.prepare(sql).run(...kol.map((k) => wiersz[k]));

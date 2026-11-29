@@ -120,6 +120,23 @@ dostawa, pozycje), przesyłka ze statusem przewoźnika, stan towaru z GT przez p
 (`pricing.db.oferty`, numer oferty w `asin`; GT niedostępne → „stan nieznany", ekran działa). Lista odświeża się sama
 co minutę. Sprawdzony lokalnie na wymyślonych danych (bez prawdziwych wiadomości na Macu).
 
+**Reklamacje i dyskusje (2026-11-29)** — osobny widok na ekranie, bo **33 z 34 spraw czekających na nas nie ma
+żadnego wątku w Centrum Wiadomości** (próba na SRV) — obok wątków byłyby niewidoczne. Synchronizacja dociąga rozmowę
+w sprawie (`GET /sale/issues/{id}/chat`, beta.v1: `chat[]{id, text, attachments[{fileName, url}], author{login, role},
+createdAt}`, role `BUYER / SELLER / SYSTEM / ADMIN` = mediator Allegro) do `sprawy_wiadomosci` przy zmianie liczby / daty
+wiadomości, a zamówienie czekającej sprawy pobiera po numerze, gdy nie ma go wśród ostatnich zakupów klienta.
+`/sale/issues` **nie ma `nextPage` — stronicuje offsetem**. Sprawa czeka (`obsluga/model.js` `stanSprawy`):
+reklamacja `CLAIM_SUBMITTED` zawsze (decyzja należy do nas, z terminem), poza tym ostatnie słowo od kupującego albo
+mediatora przy otwartym czacie. Z listy schodzi sama: po decyzji w panelu Allegro (zmiana statusu) albo po naszej
+odpowiedzi w rozmowie sprawy. Próba: 120 spraw z rozmowami, czeka 34 (11 do decyzji), 67 s pierwszy przebieg.
+
+**Jak lista się czyści, gdy odpowiadamy poza ekranem** (pytanie usera 2026-11-29): wątek CW — odpowiedź mailem przez
+allegromail przychodzi w API jako `MAIL` od SELLER (sprawdzone, 391 takich na ekajtek) → `czeka` = 0 przy następnej
+synchronizacji; „Problem z zakupem” — powiadomienia idą z `powiadomienia@allegro.pl`, w Gmailu nie ma na nie odpowiedzi
+mailem (15 sprawdzonych) — odpowiada się w panelu, co API widzi; reklamacja do decyzji — tylko decyzja w panelu.
+Niesprawdzone: czy odpowiedź mailem na powiadomienie o reklamacji trafia do rozmowy sprawy (jeśli nie, klient jej też
+nie widzi, więc sprawa słusznie zostaje). Ewentualny przycisk „załatwione poza Allegro” (tylko w WMS) — na życzenie.
+
 **Próba na SRV (2026-11-29, osobna baza próbna, potem skasowana):** pierwszy przebieg 51 s — ekajtek 350 wątków
 (1722 wiadomości, 100 spraw), NaTropie 39 (201, 20); 138 zamówień, 161 przesyłek ze statusem (ALLEGRO, INPOST,
 PACKETA, DPD, DHL, POCZTA_POLSKA). Kolejne przebiegi 6–13 s. **Czeka na nas: 21 + 2 wątki, od 13 do 145 h**

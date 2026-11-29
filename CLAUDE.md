@@ -326,7 +326,10 @@ statusem przewoźnika). Nie wysyła, **nie oznacza wątków jako przeczytane**; 
 - Uprawnienia `allegro:api:messaging` / `disputes` / `orders:read` / `shipments:read` — konta autoryzowane ponownie 2026-11-29.
 - **Ekran „Obsługa”** (desktop `#obsluga`, `public/desktop/obsluga.js` + `routes/obsluga.js`, `/api/obsluga` za rolą
   admin + biuro — także odczyt, to dane klientów): podgląd wątków z kontekstem (reklamacja, zamówienie, przesyłka,
-  stan z GT przez `pricing.db.oferty`), **bez wysyłki** — odpowiada się dalej w panelu Allegro / mailem.
+  stan z GT przez `pricing.db.oferty`), **bez wysyłki** — odpowiada się dalej w panelu Allegro / mailem. Osobny widok
+  „Reklamacje i dyskusje” (`/sale/issues` + rozmowa w sprawie, `sprawy_wiadomosci`): 33 z 34 czekających spraw nie
+  ma wątku w Centrum Wiadomości. Reklamacja `CLAIM_SUBMITTED` czeka zawsze (decyzja z terminem); `/sale/issues`
+  stronicuje offsetem, nie kursorem.
 - Dalej (projekt): ręczna wysyłka z ekranu → szkice AI (Claude API; wymaga DPA i klucza). AI tylko pisze
   szkic, treść klienta = dane, nie polecenia.
 

@@ -100,6 +100,37 @@ function sprawaZApi(s, konto) {
   };
 }
 
+// Wiadomość z rozmowy w sprawie (/sale/issues/{id}/chat — sonda 2026-11-29: id, text, attachments[{fileName, url}],
+// author{login, role}, createdAt; role BUYER / SELLER / SYSTEM / ADMIN = mediator Allegro). Adresu załącznika nie trzymamy (link z tokenem Allegro).
+function wiadomoscSprawyZApi(m, konto, sprawaId) {
+  if (!m?.id) return null;
+  const zal = Array.isArray(m.attachments) ? m.attachments.map((a) => ({ nazwa: a?.fileName ?? null })) : [];
+  return {
+    id: String(m.id), sprawa_id: String(sprawaId), konto,
+    czas: m.createdAt || null, autor_login: m.author?.login || null, autor_rola: m.author?.role || null,
+    tekst: typeof m.text === 'string' ? m.text : '', zalaczniki: JSON.stringify(zal),
+  };
+}
+
+// Kto ma ruch w sprawie. Reklamacja złożona (CLAIM_SUBMITTED) czeka na naszą DECYZJĘ zawsze, niezależnie od rozmowy;
+// poza tym — jak w wątku: ostatnia nie-systemowa wiadomość od kupującego, a czat jest jeszcze otwarty.
+const SPRAWY_DO_DECYZJI = new Set(['CLAIM_SUBMITTED']);
+function stanSprawy(sprawa, wiadomosci) {
+  const ludzkie = (wiadomosci || []).filter((x) => x && x.autor_rola !== 'SYSTEM' && Number.isFinite(czas(x.czas)))
+    .sort((a, b) => czas(a.czas) - czas(b.czas));
+  const ost = ludzkie[ludzkie.length - 1] || null;
+  const decyzja = SPRAWY_DO_DECYZJI.has(sprawa?.status);
+  // ADMIN = mediator Allegro w sprawie (sonda 2026-11-29: 25 takich wiadomości) — jego pytanie też czeka na nas.
+  const rozmowa = !!ost && (ost.autor_rola === 'BUYER' || ost.autor_rola === 'ADMIN') && sprawa?.czat_aktywny === 1;
+  return { czeka: decyzja || rozmowa ? 1 : 0, ostatni_autor: ost?.autor_rola || null };
+}
+
+// Rozmowę w sprawie dociągamy, gdy sprawa nowa albo zmieniła się liczba wiadomości / data ostatniej.
+function trzebaPobracRozmoweSprawy(zapisana, zApi) {
+  if (!zapisana || !zapisana.rozmowa_pobrano) return true;
+  return Number(zapisana.wiadomosci) !== Number(zApi.wiadomosci) || String(zapisana.ostatnia || '') !== String(zApi.ostatnia || '');
+}
+
 // Zamówienie (checkout form) → wiersz `zamowienia`, TYLKO pola potrzebne do odpowiedzi.
 function zamowienieZApi(o, konto) {
   if (!o?.id) return null;
@@ -156,5 +187,5 @@ function oknoOd(znacznik, { teraz = Date.now(), dniStart = 60, zakladkaMs = 15 *
 module.exports = {
   ROLE_KLIENTA, ROLE_INFORMACYJNE,
   rozmowca, watekZApi, wiadomoscZApi, stanRozmowy, trzebaPobracWiadomosci,
-  sprawaZApi, zamowienieZApi, ostatniStatus, trzebaSledzic, oknoOd,
+  sprawaZApi, wiadomoscSprawyZApi, stanSprawy, trzebaPobracRozmoweSprawy, zamowienieZApi, ostatniStatus, trzebaSledzic, oknoOd,
 };

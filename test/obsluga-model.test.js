@@ -107,3 +107,29 @@ test('okno synchronizacji: znacznik minus zakładka, pierwszy raz N dni wstecz',
   assert.strictEqual(m.oknoOd('2026-11-29T11:00:00Z', { teraz }), Date.parse('2026-11-29T10:45:00Z'));
   assert.strictEqual(m.oknoOd(null, { teraz, dniStart: 60 }), teraz - 60 * 86400e3);
 });
+
+test('rozmowa w sprawie: wiadomość z czatu bez adresu załącznika', () => {
+  const w = m.wiadomoscSprawyZApi({ id: 'c1', text: 'Zdjęcie', createdAt: '2026-11-28T10:00:00Z', author: { login: 'k1', role: 'BUYER' },
+    attachments: [{ fileName: 'a.jpg', url: 'https://allegro.example/plik?token=tajny' }] }, 'NATROPIE', 's1');
+  assert.strictEqual(w.sprawa_id, 's1');
+  assert.ok(!w.zalaczniki.includes('token'));
+  assert.deepStrictEqual(JSON.parse(w.zalaczniki), [{ nazwa: 'a.jpg' }]);
+});
+
+test('sprawa czeka: reklamacja złożona zawsze (decyzja), poza tym ostatnie słowo klienta przy otwartym czacie', () => {
+  const kup = [{ autor_rola: 'BUYER', czas: '2026-11-28T10:00:00Z' }, { autor_rola: 'SYSTEM', czas: '2026-11-28T11:00:00Z' }];
+  const my = [...kup, { autor_rola: 'SELLER', czas: '2026-11-28T12:00:00Z' }];
+  assert.strictEqual(m.stanSprawy({ status: 'CLAIM_SUBMITTED', czat_aktywny: 1 }, my).czeka, 1);
+  assert.strictEqual(m.stanSprawy({ status: 'CLAIM_ACCEPTED', czat_aktywny: 1 }, kup).czeka, 1);
+  assert.strictEqual(m.stanSprawy({ status: 'CLAIM_ACCEPTED', czat_aktywny: 1 }, my).czeka, 0);
+  assert.strictEqual(m.stanSprawy({ status: 'CLAIM_ACCEPTED', czat_aktywny: 0 }, kup).czeka, 0);
+  assert.strictEqual(m.stanSprawy({ status: 'CLAIM_ACCEPTED', czat_aktywny: 1 }, my).ostatni_autor, 'SELLER');
+  assert.strictEqual(m.stanSprawy({ status: 'CLAIM_ACCEPTED', czat_aktywny: 1 }, [...my, { autor_rola: 'ADMIN', czas: '2026-11-28T13:00:00Z' }]).czeka, 1);
+});
+
+test('rozmowę sprawy dociągamy przy nowej sprawie albo zmianie liczby / daty wiadomości', () => {
+  assert.strictEqual(m.trzebaPobracRozmoweSprawy(null, { wiadomosci: 1 }), true);
+  assert.strictEqual(m.trzebaPobracRozmoweSprawy({ wiadomosci: 2, ostatnia: 'a', rozmowa_pobrano: 'x' }, { wiadomosci: 2, ostatnia: 'a' }), false);
+  assert.strictEqual(m.trzebaPobracRozmoweSprawy({ wiadomosci: 2, ostatnia: 'a', rozmowa_pobrano: 'x' }, { wiadomosci: 3, ostatnia: 'b' }), true);
+  assert.strictEqual(m.trzebaPobracRozmoweSprawy({ wiadomosci: 2, ostatnia: 'a', rozmowa_pobrano: null }, { wiadomosci: 2, ostatnia: 'a' }), true);
+});

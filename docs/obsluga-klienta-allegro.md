@@ -129,6 +129,10 @@ wiadomości, a zamówienie czekającej sprawy pobiera po numerze, gdy nie ma go 
 reklamacja `CLAIM_SUBMITTED` zawsze (decyzja należy do nas, z terminem), poza tym ostatnie słowo od kupującego albo
 mediatora przy otwartym czacie. Z listy schodzi sama: po decyzji w panelu Allegro (zmiana statusu) albo po naszej
 odpowiedzi w rozmowie sprawy. Próba: 120 spraw z rozmowami, czeka 34 (11 do decyzji), 67 s pierwszy przebieg.
+**Poprawka po wdrożeniu (2026-11-29):** po uznaniu reklamacji klient często pisze ostatni („dziękuję”), a czat zostaje
+otwarty — na produkcji 30 z 54 „czekających” spraw miało ostatnią wiadomość sprzed > 30 dni (NaTropie: 16 sprzed
+> 90 dni). Ekran liczy więc „czeka” przy odczycie: reklamacja złożona zawsze, reszta tylko przy ruchu w rozmowie
+w ostatnich 14 dniach (`SPRAWA_CZEKA_DNI` w `routes/obsluga.js`).
 
 **Jak lista się czyści, gdy odpowiadamy poza ekranem** (pytanie usera 2026-11-29): wątek CW — odpowiedź mailem przez
 allegromail przychodzi w API jako `MAIL` od SELLER (sprawdzone, 391 takich na ekajtek) → `czeka` = 0 przy następnej

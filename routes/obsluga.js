@@ -6,6 +6,8 @@
 // Dostęp: admin + biuro (app.js, auth.wymagajRoli) — także na odczyt, bo to dane osobowe klientów.
 // Projekt: docs/obsluga-klienta-allegro.md.
 //
+//   GET /api/obsluga/liczniki       — liczniki do lewej kolumny (ile czeka w każdym filtrze)
+//   GET /api/obsluga/lista          — wiersze tabeli (wątki + sprawy) pod filtr (?filtr=&konto=&szukaj=)
 //   GET /api/obsluga/podsumowanie   — liczniki per konto + czas ostatniej synchronizacji
 //   GET /api/obsluga/watki          — lista (?konto=&widok=czeka|problem|zalatwione|wszystkie&szukaj=&limit=)
 //   POST /api/obsluga/watki/:id/zalatwione — ręczne „załatwione” bez wysyłki ({cofnij:true} zdejmuje)
@@ -96,9 +98,13 @@ async function towaryDlaOfert(konto, ofertyIdy) {
   let poOfercie = new Map();
   try {
     const { db: pdb } = require('../pricing/db');
-    const wiersze = pdb.prepare(`SELECT asin, tw_id, symbol_gt FROM oferty
-      WHERE platforma = 'allegro' AND rynek = ? AND asin IN (${idy.map(() => '?').join(',')}) AND tw_id IS NOT NULL`).all(konto, ...idy);
-    poOfercie = new Map(wiersze.map((w) => [String(w.asin), w]));
+    // Allegro: numer oferty w `asin`, rynek = konto. Amazon (wątki pocztowe): SellerSKU w `sku`, dowolny rynek.
+    const wiersze = ['EKAJTEK', 'NATROPIE'].includes(konto)
+      ? pdb.prepare(`SELECT asin AS klucz, tw_id, symbol_gt FROM oferty
+          WHERE platforma = 'allegro' AND rynek = ? AND asin IN (${idy.map(() => '?').join(',')}) AND tw_id IS NOT NULL`).all(konto, ...idy)
+      : pdb.prepare(`SELECT sku AS klucz, MAX(tw_id) AS tw_id, MAX(symbol_gt) AS symbol_gt FROM oferty
+          WHERE platforma = 'amazon' AND sku IN (${idy.map(() => '?').join(',')}) AND tw_id IS NOT NULL GROUP BY sku`).all(...idy);
+    poOfercie = new Map(wiersze.map((w) => [String(w.klucz), w]));
   } catch { return { towary: {}, gt_ok: false }; }
   const twIdy = [...new Set([...poOfercie.values()].map((w) => w.tw_id))];
   let stany = new Map(); let gtOk = true;
@@ -117,6 +123,136 @@ async function towaryDlaOfert(konto, ofertyIdy) {
   }
   return { towary, gt_ok: gtOk };
 }
+
+// --- Lista pod nową nawigację (filtry po lewej, tabela po prawej) -----------------------------------------------------
+// Jeden kształt wiersza dla wątków (Allegro, poczta) i spraw (reklamacje / dyskusje). Filtry:
+//   do_obslugi | oczekuje | wszystkie | zalatwione | kanal:<allegro|amazon|kaufland|empik|sklep|mail>
+//   | allegro:wiadomosci | allegro:problemy | allegro:reklamacje
+const DNI_OCZEKUJE = 14;
+const OCZEKUJE_WATEK = `(w.ostatni_autor = 'SELLER' AND w.status <> 'CLOSED' AND w.zalatwione IS NULL
+  AND julianday('now') - julianday(w.ostatnia) <= ${DNI_OCZEKUJE})`;
+const OCZEKUJE_SPRAWA = `(NOT ${CZEKA_SPRAWA} AND s.ostatni_autor = 'SELLER' AND s.czat_aktywny = 1 AND s.status NOT LIKE '%CLOSED%'
+  AND julianday('now') - julianday(s.ostatnia) <= ${DNI_OCZEKUJE})`;
+
+function warunkiFiltra(filtr) {
+  // → { watki: SQL|null, sprawy: SQL|null } (null = ta część nie wchodzi do listy)
+  if (filtr === 'do_obslugi') return { watki: CZEKA_WATEK, sprawy: CZEKA_SPRAWA };
+  if (filtr === 'oczekuje') return { watki: OCZEKUJE_WATEK, sprawy: OCZEKUJE_SPRAWA };
+  if (filtr === 'zalatwione') return { watki: `w.zalatwione IS NOT NULL AND NOT ${CZEKA_WATEK}`, sprawy: null };
+  if (filtr === 'wszystkie') return { watki: '1', sprawy: '1' };
+  if (filtr === 'allegro:wiadomosci') return { watki: "w.kanal = 'allegro' AND w.typ = 'COMMON'", sprawy: null };
+  if (filtr === 'allegro:problemy') return { watki: "w.kanal = 'allegro' AND w.typ = 'POST_PURCHASE_ISSUE'", sprawy: null };
+  if (filtr === 'allegro:reklamacje') return { watki: null, sprawy: '1' };
+  const m = String(filtr || '').match(/^kanal:(\w+)$/);
+  if (m && KANALY.has(m[1])) return { watki: `w.kanal = '${m[1]}'`, sprawy: m[1] === 'allegro' ? '1' : null };
+  return { watki: CZEKA_WATEK, sprawy: CZEKA_SPRAWA };
+}
+
+// Priorytet: wysoki = reklamacja do decyzji, „Problem z zakupem”, Kaufland (48 h na pierwszą odpowiedź) albo czeka > 48 h;
+// średni = czeka; niski = reszta.
+function priorytet(r) {
+  if (!r.czeka) return 'niski';
+  const h = r.czeka_od ? (Date.now() - Date.parse(r.czeka_od)) / 3600e3 : 0;
+  if (r.rodzaj === 'sprawa' && r.status === 'CLAIM_SUBMITTED') return 'wysoki';
+  if (r.typ === 'POST_PURCHASE_ISSUE' || r.kanal === 'kaufland' || h > 48) return 'wysoki';
+  return 'sredni';
+}
+
+function ostatnieSzkice(obiekt, idy) {
+  if (!idy.length) return new Map();
+  return new Map(db.prepare(`SELECT obiekt_id, kategoria, kto FROM szkice WHERE id IN (
+      SELECT MAX(id) FROM szkice WHERE obiekt = ? AND blad IS NULL AND obiekt_id IN (${idy.map(() => '?').join(',')}) GROUP BY obiekt_id)`)
+    .all(obiekt, ...idy).map((r) => [r.obiekt_id, r]));
+}
+
+router.get('/lista', (req, res) => {
+  const filtr = String(req.query.filtr || 'do_obslugi');
+  const w = warunkiFiltra(filtr);
+  const szukaj = String(req.query.szukaj || '').trim();
+  const limit = Math.min(LIMIT_MAX, Math.max(1, Number(req.query.limit) || 300));
+  const wiersze = [];
+  if (w.watki) {
+    const war = [w.watki]; const par = [];
+    if (KONTA[req.query.konto]) { war.push('w.konto = ?'); par.push(req.query.konto); }
+    if (szukaj) {
+      war.push(`(w.rozmowca_login LIKE ? OR w.zamowienie_id = ? OR w.temat LIKE ? OR EXISTS (SELECT 1 FROM wiadomosci x WHERE x.watek_id = w.id AND x.tekst LIKE ?))`);
+      par.push(`%${szukaj}%`, szukaj, `%${szukaj}%`, `%${szukaj}%`);
+    }
+    const rows = db.prepare(`
+      SELECT w.id, w.konto, w.kanal, w.typ, w.podtyp, w.status, w.temat, w.rozmowca_login AS klient, w.zamowienie_id,
+             w.ostatnia, w.ostatnia_od_klienta, w.ostatni_autor, w.zalatwione, w.zalatwione_przez, ${CZEKA_WATEK} AS czeka,
+             COALESCE(w.rynek, (SELECT z.rynek FROM zamowienia z WHERE z.konto = w.konto AND z.kupujacy_login = w.rozmowca_login ORDER BY z.kupiono DESC LIMIT 1)) AS rynek,
+             (SELECT substr(x.tekst, 1, 140) FROM wiadomosci x WHERE x.watek_id = w.id AND x.autor_rola NOT IN ('CHATBOT', 'SYSTEM') ORDER BY x.czas DESC LIMIT 1) AS ostatni_tekst,
+             (SELECT substr(x.tekst, 1, 90) FROM wiadomosci x WHERE x.watek_id = w.id AND x.autor_rola IN ('BUYER', 'USER') ORDER BY x.czas ASC LIMIT 1) AS pierwszy_tekst
+        FROM watki w WHERE ${war.join(' AND ')}
+       ORDER BY ${CZEKA_WATEK} DESC, CASE WHEN ${CZEKA_WATEK} THEN w.ostatnia_od_klienta END ASC, w.ostatnia DESC LIMIT ?`).all(...par, limit);
+    const sz = ostatnieSzkice('watek', rows.map((r) => r.id));
+    for (const r of rows) {
+      const s = sz.get(r.id);
+      wiersze.push({
+        rodzaj: 'watek', id: r.id, konto: r.konto, konto_nazwa: KONTA[r.konto] || r.konto, kanal: r.kanal || 'allegro', typ: r.typ, podtyp: r.podtyp,
+        rynek: r.rynek, klient: r.klient, tytul: r.temat || r.pierwszy_tekst || '', zamowienie: r.kanal !== 'allegro' ? r.zamowienie_id : null,
+        status: r.czeka ? 'do_obslugi' : r.zalatwione ? 'zalatwione' : r.status === 'CLOSED' ? 'zamkniety' : r.ostatni_autor === 'SELLER' ? 'oczekuje' : 'otwarty',
+        czeka: r.czeka, czeka_od: r.ostatnia_od_klienta, ostatnia: r.ostatnia, ostatni_tekst: r.ostatni_tekst, ostatni_autor: r.ostatni_autor,
+        kategoria: s?.kategoria || null, agent: r.zalatwione_przez || s?.kto || null,
+      });
+    }
+  }
+  if (w.sprawy) {
+    const war = [w.sprawy]; const par = [];
+    if (KONTA[req.query.konto]) { war.push('s.konto = ?'); par.push(req.query.konto); }
+    if (szukaj) {
+      war.push(`(s.kupujacy_login LIKE ? OR s.zamowienie_id = ? OR s.numer LIKE ? OR EXISTS (SELECT 1 FROM sprawy_wiadomosci x WHERE x.sprawa_id = s.id AND x.tekst LIKE ?))`);
+      par.push(`%${szukaj}%`, szukaj, `%${szukaj}%`, `%${szukaj}%`);
+    }
+    const rows = db.prepare(`
+      SELECT s.id, s.konto, s.typ, s.numer, s.status, s.termin_decyzji, s.ostatnia, s.ostatni_autor, s.kupujacy_login AS klient, s.oczekiwania,
+             s.powod_opis, ${CZEKA_SPRAWA} AS czeka, (SELECT z.rynek FROM zamowienia z WHERE z.id = s.zamowienie_id) AS rynek,
+             (SELECT substr(x.tekst, 1, 140) FROM sprawy_wiadomosci x WHERE x.sprawa_id = s.id AND x.autor_rola <> 'SYSTEM' ORDER BY x.czas DESC LIMIT 1) AS ostatni_tekst
+        FROM sprawy s WHERE ${war.join(' AND ')}
+       ORDER BY ${CZEKA_SPRAWA} DESC, (s.status = 'CLAIM_SUBMITTED') DESC, s.termin_decyzji ASC, s.ostatnia DESC LIMIT ?`).all(...par, limit);
+    const sz = ostatnieSzkice('sprawa', rows.map((r) => r.id));
+    for (const r of rows) {
+      const s = sz.get(r.id);
+      wiersze.push({
+        rodzaj: 'sprawa', id: r.id, konto: r.konto, konto_nazwa: KONTA[r.konto] || r.konto, kanal: 'allegro', typ: r.typ, podtyp: null,
+        rynek: r.rynek, klient: r.klient, tytul: `${r.typ === 'DISPUTE' ? 'Dyskusja' : 'Reklamacja'} ${r.numer || ''}${r.powod_opis ? ' — ' + String(r.powod_opis).slice(0, 80) : ''}`,
+        oczekiwania: json(r.oczekiwania, []), termin_decyzji: r.status === 'CLAIM_SUBMITTED' ? r.termin_decyzji : null, status_sprawy: r.status,
+        status: r.status === 'CLAIM_SUBMITTED' ? 'do_decyzji' : r.czeka ? 'do_obslugi' : r.ostatni_autor === 'SELLER' ? 'oczekuje' : 'zamkniety',
+        czeka: r.czeka, czeka_od: r.czeka ? r.ostatnia : null, ostatnia: r.ostatnia, ostatni_tekst: r.ostatni_tekst, ostatni_autor: r.ostatni_autor,
+        kategoria: s?.kategoria || null, agent: s?.kto || null,
+      });
+    }
+  }
+  for (const r of wiersze) r.priorytet = priorytet({ ...r, status: r.status_sprawy || r.status });
+  // Kolejność: czekające (najdłużej czekające / najbliższy termin) na górze, potem najnowsze.
+  wiersze.sort((a, b) => (b.czeka - a.czeka) || (a.czeka ? String(a.termin_decyzji || a.czeka_od || '').localeCompare(String(b.termin_decyzji || b.czeka_od || '')) : String(b.ostatnia || '').localeCompare(String(a.ostatnia || ''))));
+  res.json({ filtr, wiersze: wiersze.slice(0, limit) });
+});
+
+// Liczniki do lewej kolumny: ile czeka na nas w każdym filtrze (+ ogólne).
+router.get('/liczniki', (req, res) => {
+  const ile = (sql, ...p) => db.prepare(sql).get(...p)?.n || 0;
+  const czekaW = (war = '1') => ile(`SELECT COUNT(*) n FROM watki w WHERE ${CZEKA_WATEK} AND ${war}`);
+  const czekaS = () => ile(`SELECT COUNT(*) n FROM sprawy s WHERE ${CZEKA_SPRAWA}`);
+  const kanaly = {};
+  for (const k of KANALY) kanaly[k] = czekaW(`w.kanal = '${k}'`) + (k === 'allegro' ? czekaS() : 0);
+  res.json({
+    do_obslugi: czekaW() + czekaS(),
+    oczekuje: ile(`SELECT COUNT(*) n FROM watki w WHERE ${OCZEKUJE_WATEK}`) + ile(`SELECT COUNT(*) n FROM sprawy s WHERE ${OCZEKUJE_SPRAWA}`),
+    zalatwione: ile(`SELECT COUNT(*) n FROM watki w WHERE w.zalatwione IS NOT NULL AND NOT ${CZEKA_WATEK} AND julianday('now') - julianday(w.zalatwione) <= 30`),
+    wszystkie: ile('SELECT COUNT(*) n FROM watki') + ile('SELECT COUNT(*) n FROM sprawy'),
+    kanaly,
+    allegro: {
+      wiadomosci: czekaW("w.kanal = 'allegro' AND w.typ = 'COMMON'"),
+      problemy: czekaW("w.kanal = 'allegro' AND w.typ = 'POST_PURCHASE_ISSUE'"),
+      reklamacje: czekaS(),
+      do_decyzji: ile("SELECT COUNT(*) n FROM sprawy s WHERE s.status = 'CLAIM_SUBMITTED'"),
+    },
+    synchronizacja: json(stan.get('sync_ostatni'), null)?.czas || null,
+    poczta: json(stan.get('poczta_ostatni'), null)?.czas || null,
+  });
+});
 
 async function zbierzWatek(id) {
   const w = db.prepare(`SELECT w.*, ${CZEKA_WATEK} AS czeka FROM watki w WHERE w.id = ?`).get(id);

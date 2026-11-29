@@ -207,6 +207,10 @@ if (!kolWatkow.includes('kanal')) db.exec("ALTER TABLE watki ADD COLUMN kanal TE
 if (!kolWatkow.includes('rynek')) db.exec('ALTER TABLE watki ADD COLUMN rynek TEXT');
 if (!kolWatkow.includes('temat')) db.exec('ALTER TABLE watki ADD COLUMN temat TEXT');
 
+// Zamówienia Amazon (obsluga/amazon-zamowienia.js): termin wysyłki i okno dostawy z SP-API.
+const kolZam = db.prepare('PRAGMA table_info(zamowienia)').all().map((k) => k.name);
+for (const k of ['termin_wysylki', 'dostawa_od', 'dostawa_do']) if (!kolZam.includes(k)) db.exec(`ALTER TABLE zamowienia ADD COLUMN ${k} TEXT`);
+
 const stan = {
   get: (k) => db.prepare('SELECT wartosc FROM stan WHERE klucz = ?').get(k)?.wartosc ?? null,
   set: (k, v) => db.prepare(`INSERT INTO stan (klucz, wartosc, czas) VALUES (?, ?, CURRENT_TIMESTAMP)

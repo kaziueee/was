@@ -339,7 +339,10 @@ statusem przewoźnika). Nie wysyła, **nie oznacza wątków jako przeczytane**; 
 - **Poczta info@ / zakupy@** (`obsluga/sync-poczta.js`, IMAP read-only, co `OBSLUGA_POCZTA_MIN` w workerze; wymaga
   `OBSLUGA_IMAP_HOST` i `OBSLUGA_MAIL_*`): automaty i Allegro odsiewane po nagłówkach, ludzkie maile (Amazon,
   Kaufland, Empik, sklep, e-mail) do tych samych `watki` z kolumną `kanal`. Logika i testy: `obsluga/poczta-model.js`.
-- Dalej: zamówienia Amazon / Kaufland w kontekście, zgłoszenia Kaufland przez API, ręczna wysyłka z ekranu.
+- **Zamówienia Amazon** przy wątkach (`obsluga/amazon-zamowienia.js`, SP-API Orders, tylko odczyt, BEZ adresu
+  i danych kupującego). **Układ ekranu jak Responso**: filtry z licznikami po lewej, tabela (`/api/obsluga/lista`,
+  `/liczniki`) po prawej, szczegóły po kliknięciu.
+- Dalej: zgłoszenia Kaufland przez API, ręczna wysyłka z ekranu.
 
 ## Erli: kopie ofert Allegro (2026-11-26)
 

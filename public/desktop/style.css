@@ -1788,3 +1788,43 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
 .ob-podsum { border: 1px solid #c5dbf5; background: #f7fbff; border-radius: 6px; padding: 0.5rem 0.7rem; margin-bottom: 0.6rem; display: flex; flex-direction: column; gap: 0.3rem; }
 .ob-otwarte { font-size: 0.88rem; }
 .ob-otwarte ul { margin: 0.2rem 0 0; padding-left: 1.1rem; }
+
+/* --- Obsługa: nowy układ (filtry po lewej, tabela po prawej) --- */
+.ob-app { display: grid; grid-template-columns: 250px 1fr; gap: 1rem; align-items: start; }
+.ob-nav { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 0.5rem; position: sticky; top: 0.5rem; }
+.ob-nav-naglowek { font-weight: bold; color: #1d3557; margin: 0.8rem 0.4rem 0.3rem; font-size: 0.95rem; }
+.ob-nav-poz { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.6rem; border-radius: 6px; color: #1a1a1a; text-decoration: none; font-size: 0.93rem; }
+.ob-nav-poz:hover { background: #f2f6fb; }
+.ob-nav-poz.aktywna { background: #e7f1ff; color: #1d3557; font-weight: bold; }
+.ob-nav-pod { padding-left: 2.1rem; font-size: 0.88rem; }
+.ob-nav-tekst { flex: 1; display: flex; flex-direction: column; }
+.ob-nav-dop { font-size: 0.75rem; color: #9b2226; font-weight: normal; }
+.ob-nav-licz { background: #eee; color: #555; border-radius: 10px; padding: 0 0.5rem; font-size: 0.8rem; min-width: 1.6rem; text-align: center; }
+.ob-nav-licz-czeka { background: #fde2e2; color: #9b2226; font-weight: bold; }
+.ob-nav-stopka { padding: 0.6rem 0.4rem 0.2rem; }
+.ob-ik { display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; font-weight: bold; font-size: 0.85rem; color: #fff; flex: none; }
+.ob-ik-allegro { background: #ff5a00; } .ob-ik-amazon { background: #232f3e; } .ob-ik-kaufland { background: #e10915; }
+.ob-ik-empik { background: #1b1b1b; } .ob-ik-emag { background: #005eb8; } .ob-ik-sklep { background: #2a9d8f; } .ob-ik-mail { background: #6c757d; }
+.ob-glowna { min-width: 0; }
+.ob-pasek { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.6rem; }
+.ob-pasek h2 { margin: 0 0.75rem 0 0; color: #1d3557; font-size: 1.2rem; }
+.ob-pasek input { flex: 1; min-width: 220px; padding: 0.4rem 0.6rem; border: 1px solid #ccc; border-radius: 6px; }
+.ob-tabela { background: #fff; border: 1px solid #ddd; border-radius: 8px; overflow-x: auto; }
+.ob-tab { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.ob-tab th { text-align: left; font-weight: normal; color: #777; padding: 0.6rem 0.7rem; border-bottom: 1px solid #e3e3e3; white-space: nowrap; }
+.ob-tab td { padding: 0.6rem 0.7rem; border-bottom: 1px solid #f0f0f0; vertical-align: top; }
+.ob-tr { cursor: pointer; }
+.ob-tr:hover { background: #f5f8fc; }
+.ob-tr-czeka td:first-child { box-shadow: inset 3px 0 0 #e0a800; }
+.ob-td-klient { display: flex; gap: 0.5rem; align-items: flex-start; min-width: 190px; }
+.ob-klient { font-weight: bold; overflow-wrap: anywhere; }
+.ob-rynek { font-weight: bold; color: #457b9d; }
+.ob-td-tytul { min-width: 240px; max-width: 420px; }
+.ob-tytul { font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ob-tagi { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.25rem; }
+.ob-td-ost { min-width: 220px; max-width: 360px; }
+.ob-ost-tekst { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: #444; }
+.ob-czeka-lekko { color: #b26a00; }
+.ob-prio-wys { color: #9b2226; font-weight: bold; white-space: nowrap; } .ob-prio-sr { color: #b26a00; white-space: nowrap; } .ob-prio-nis { color: #999; white-space: nowrap; }
+.ob-wroc { margin-bottom: 0.5rem; display: flex; gap: 0.5rem; align-items: center; }
+@media (max-width: 1000px) { .ob-app { grid-template-columns: 1fr; } .ob-nav { position: static; } }

@@ -184,6 +184,11 @@ async function synchronizujPoczte({ log = console.error } = {}) {
     }
     wynik.push(w);
   }
+  // Zamówienia Amazon do wątków (SP-API, tylko odczyt, bez adresu kupującego).
+  try {
+    const a = await require('./amazon-zamowienia').odswiezZamowieniaAmazon({ log });
+    wynik.push({ skrzynka: 'AMAZON-zamowienia', ...a });
+  } catch (e) { log(`[obsluga] Amazon zamówienia: ${e.message}`); }
   stan.set('poczta_ostatni', JSON.stringify({ czas: new Date().toISOString(), wynik }));
   return wynik;
 }

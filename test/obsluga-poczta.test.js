@@ -122,3 +122,23 @@ test('Fenom: temat z encjami HTML — błędy synchronizacji i mapowania to auto
   assert.deepStrictEqual([k.kanal, k.automat], ['sklep', false]);
   assert.strictEqual(p.dekodujEncje('STRA&#x17B;AKA &amp; PSIKAWK&#x104;'), 'STRAŻAKA & PSIKAWKĄ');
 });
+
+test('Amazon: zamówienie z SP-API bez adresu i danych kupującego, z oknem dostawy i prośbą o anulowanie', () => {
+  const az = require('../obsluga/amazon-zamowienia');
+  const w = az.wierszZamowienia({
+    AmazonOrderId: '403-1234567-7654321', OrderStatus: 'Shipped', MarketplaceId: 'A1805IZSGTT6HS', ShipServiceLevel: 'MFN Std',
+    PurchaseDate: '2026-11-23T11:45:49Z', LatestShipDate: '2026-11-24T22:59:59Z', EarliestDeliveryDate: '2026-11-26T23:00:00Z', LatestDeliveryDate: '2026-11-30T22:59:59Z',
+    OrderTotal: { Amount: '31.97', CurrencyCode: 'EUR' },
+    ShippingAddress: { Name: 'Jan Tajny', AddressLine1: 'Ulica 1', City: 'Amsterdam', Phone: '+31600' }, BuyerInfo: { BuyerEmail: 'x@marketplace.amazon.nl', BuyerName: 'Jan Tajny' },
+  }, [{ SellerSKU: 'HWH123', ASIN: 'B0X', Title: 'Hot Wheels', QuantityOrdered: 1, QuantityShipped: 1, ItemPrice: { Amount: '31.97', CurrencyCode: 'EUR' },
+    BuyerRequestedCancel: { IsBuyerRequestedCancel: 'true', BuyerCancelReason: 'x' }, BuyerInfo: { GiftMessageText: 'tajne' } }]);
+  assert.strictEqual(w.rynek, 'amazon-NL');
+  assert.strictEqual(w.kwota, 31.97);
+  assert.strictEqual(w.dostawa_do, '2026-11-30T22:59:59Z');
+  assert.strictEqual(JSON.parse(w.pozycje)[0].anulowanie_klienta, true);
+  const tekst = JSON.stringify(w);
+  for (const z of ['Jan Tajny', 'Ulica', 'Amsterdam', '+31600', 'x@marketplace', 'tajne']) assert.ok(!tekst.includes(z), z);
+  assert.strictEqual(az.trzebaPobrac({ status: 'Shipped', pobrano: '2026-11-01 10:00:00' }), false);
+  assert.strictEqual(az.trzebaPobrac({ status: 'Unshipped', pobrano: '2026-11-01 10:00:00' }, Date.parse('2026-11-01T11:00:00Z')), true);
+  assert.strictEqual(az.trzebaPobrac(null), true);
+});

@@ -91,7 +91,8 @@ function budujWejscie({ rodzaj, watek = null, sprawa = null, wiadomosci = [], za
   if (rodzaj === 'watek' && watek && kanal !== 'allegro') {
     if (watek.temat) l.push(`Temat wiadomości: ${przytnij(watek.temat, 300)}`);
     if (watek.zamowienie_id) l.push(`Numer zamówienia z wiadomości: ${watek.zamowienie_id}`);
-    l.push('Szczegółów zamówienia z tego kanału nie mamy w danych — nie zgaduj statusu ani przesyłki.');
+    if (!zamowienia.length) l.push('Szczegółów zamówienia z tego kanału nie mamy w danych — nie zgaduj statusu ani przesyłki.');
+    else if (kanal === 'amazon') l.push('Numeru przesyłki z Amazona nie mamy — nie podawaj go; możesz podać status i okno dostawy.');
   } else if (rodzaj === 'watek' && watek) {
     l.push(`Rodzaj: ${watek.typ === 'POST_PURCHASE_ISSUE' ? `„Problem z zakupem” zgłoszony przez klienta w Allegro (${watek.podtyp || 'bez podtypu'})` : 'wiadomość w Centrum Wiadomości Allegro'}`);
     if (watek.rozmowca_rola === 'USER') l.push('Klient nic u nas nie kupił (pytanie przed zakupem).');
@@ -103,13 +104,14 @@ function budujWejscie({ rodzaj, watek = null, sprawa = null, wiadomosci = [], za
   }
   if (!zamowienia.length) l.push('Zamówienia: brak danych o zamówieniach tego klienta.');
   zamowienia.slice(0, 5).forEach((z, i) => {
-    l.push(`Zamówienie ${i + 1}: z ${data(z.kupiono)}, realizacja ${z.realizacja || '?'}, dostawa „${z.dostawa || '?'}”, do zapłaty ${z.kwota ?? '?'} ${z.waluta || ''}`.trim());
+    l.push(`Zamówienie ${i + 1}: z ${data(z.kupiono)}, realizacja ${z.realizacja || '?'}, dostawa „${z.dostawa || '?'}”, do zapłaty ${z.kwota ?? '?'} ${z.waluta || ''}`.trim()
+      + (z.termin_wysylki ? `, wysłać do ${data(z.termin_wysylki)}` : '') + (z.dostawa_od || z.dostawa_do ? `, przewidywana dostawa ${data(z.dostawa_od)} – ${data(z.dostawa_do)}` : ''));
     for (const p of z.pozycje || []) {
       const t = towary[p.oferta_id];
-      l.push(`  - ${p.ilosc} × ${p.nazwa || 'towar'} (${p.cena ?? '?'} ${p.waluta || ''})${t && t.dostepne != null ? `, dostępne w magazynie: ${t.dostepne}` : ''}`);
+      l.push(`  - ${p.ilosc} × ${p.nazwa || 'towar'} (${p.cena ?? '?'} ${p.waluta || ''})${t && t.dostepne != null ? `, dostępne w magazynie: ${t.dostepne}` : ''}${p.anulowanie_klienta ? ', KLIENT POPROSIŁ O ANULOWANIE' : ''}`);
     }
     for (const p of z.przesylki || []) l.push(`  przesyłka ${p.przewoznik || '?'} nr ${p.numer}: ${p.status || 'brak statusu'}${p.status_czas ? ` (${data(p.status_czas)})` : ''}`);
-    if (!(z.przesylki || []).length) l.push('  przesyłka: brak numeru (jeszcze nie nadana albo nie podpięta)');
+    if (!(z.przesylki || []).length && kanal !== 'amazon') l.push('  przesyłka: brak numeru (jeszcze nie nadana albo nie podpięta)');
   });
   l.push('');
   l.push(`ROZMOWA (od najstarszej${wiadomosci.length > MAX_WIADOMOSCI ? `, ostatnie ${MAX_WIADOMOSCI}` : ''}):`);

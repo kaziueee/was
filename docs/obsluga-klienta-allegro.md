@@ -179,6 +179,18 @@ z formularza sklepu — szablon Fenomu, e-mail i telefon (do AI nie idą). Czyst
 Szkic AI zna zasady kanałów (Amazon: bez linków, próśb o opinię i kontaktów spoza Amazona; Kaufland: w pierwszej
 odpowiedzi propozycja rozwiązania). Zamówień Amazon / Kaufland jeszcze nie podpinamy (jest tylko numer z tematu).
 
+**Zamówienia Amazon i nowy układ ekranu (2026-11-29, prośba usera, wzór: Responso)** — `obsluga/amazon-zamowienia.js`:
+po każdej synchronizacji poczty SP-API Orders (`getOrder` + `getOrderItems`, klucze repricera, tylko odczyt) dla wątków
+Amazon z numerem zamówienia → `zamowienia` (konto AMAZON): status, termin wysyłki, okno dostawy, kwota, pozycje z SKU
+i prośbą klienta o anulowanie. Adres i dane kupującego z odpowiedzi NIE są zapisywane (test). Numeru przesyłki SP-API
+nie daje. Stan towaru po SKU (`pricing.db.oferty` platforma amazon). Ekran: lewa kolumna z filtrami i licznikami
+„czeka na nas” (Do obsługi · Oczekuje na klienta · Załatwione · Wszystkie · Allegro → Wiadomości / Problemy z zakupem /
+Reklamacje · Amazon · Kaufland · Empik · Sklep · E-mail), po prawej tabela (Klient z ikoną kanału i rynkiem · Tytuł
+z tagami — problem, reklamacja, oczekiwanie klienta, kategoria z ostatniego szkicu AI · Priorytet · Status · Obsługuje
+· Ostatnia wiadomość z „zaległy +N”), klik = szczegóły z „← Lista”. `GET /api/obsluga/lista?filtr=` (wątki + sprawy
+w jednym kształcie, priorytet: reklamacja do decyzji / Problem z zakupem / Kaufland / > 48 h = wysoki) i
+`GET /api/obsluga/liczniki`. „Oczekuje na klienta” = ostatnie słowo nasze, otwarte, ruch w 14 dni.
+
 **Próba poczty na SRV (2026-11-29, tylko odczyt, osobna baza, potem skasowana)** — 14 dni obu skrzynek: ~57 tys.
 maili w 52 s (koperty paczkami po 1000 — dłuższą listę UID-ów Zenbox odrzuca „Command failed”). info@ to ~45 tys.
 w 14 dni, z czego ~80% powiadomienia Allegro. Po poprawkach (kurierzy jako automaty, temat Fenomu z encjami HTML,

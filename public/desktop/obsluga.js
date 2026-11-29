@@ -5,7 +5,7 @@
 // Projekt: docs/obsluga-klienta-allegro.md. Plik ładuje się PRZED app.js i używa jego `el`/`api` dopiero przy wywołaniu;
 // app.js woła odswiezObsluge() przy pierwszym wejściu na #obsluga.
 
-let obWidok = 'czeka', obKonto = '', obKanal = '', obSzukaj = '', obWybrany = null, obWybranaSprawa = null, obNr = 0, obNrWatku = 0, obTimer = null;
+let obFiltr = 'do_obslugi', obKonto = '', obSzukaj = '', obWybrany = null, obWybranaSprawa = null, obNr = 0, obNrWatku = 0, obTimer = null, obLiczniki = null;
 
 const OB_PODTYP = {
   PACKAGE_DELAYED: 'paczka się spóźnia', PACKAGE_LOST: 'paczka zaginęła', PACKAGE_DAMAGED: 'paczka uszkodzona',
@@ -17,6 +17,8 @@ const OB_ROLA = {
   BUYER: 'klient', USER: 'klient (bez zakupu)', SELLER: 'my', CONSULTANT: 'obsługa Allegro', ADMIN: 'Allegro (mediator)', CHATBOT: 'chatbot Allegro', SYSTEM: 'Allegro (system)',
 };
 const OB_REALIZACJA = {
+  Shipped: 'wysłane', Unshipped: 'do wysłania', PartiallyShipped: 'wysłane częściowo', Pending: 'czeka na płatność',
+  Canceled: 'anulowane', Unfulfillable: 'nie do realizacji',
   NEW: 'nowe', PROCESSING: 'w realizacji', READY_FOR_SHIPMENT: 'gotowe do wysyłki', READY_FOR_PICKUP: 'gotowe do odbioru',
   SENT: 'wysłane', PICKED_UP: 'odebrane', CANCELLED: 'anulowane', SUSPENDED: 'wstrzymane', RETURNED: 'zwrócone',
 };
@@ -30,7 +32,8 @@ const OB_SPRAWA = {
   CLAIM_REJECTED: ['reklamacja odrzucona', 'badge-neutral'], DISPUTE_CLOSED: ['dyskusja zamknięta', 'badge-neutral'],
 };
 const OB_OCZEKIWANIE = { REFUND: 'zwrot pieniędzy', EXCHANGE: 'wymiana', REPAIR: 'naprawa', DIFFERENCE_REFUND: 'zwrot różnicy' };
-const OB_RYNEK = { 'allegro-pl': 'PL', 'allegro-cz': 'CZ', 'allegro-sk': 'SK', 'allegro-hu': 'HU' };
+const OB_RYNEK = { 'allegro-pl': 'PL', 'allegro-cz': 'CZ', 'allegro-sk': 'SK', 'allegro-hu': 'HU',
+  'amazon-DE': 'Amazon DE', 'amazon-FR': 'Amazon FR', 'amazon-IT': 'Amazon IT', 'amazon-ES': 'Amazon ES', 'amazon-NL': 'Amazon NL', 'amazon-PL': 'Amazon PL' };
 const OB_KANAL = { amazon: 'Amazon', kaufland: 'Kaufland', empik: 'Empik', emag: 'eMAG', sklep: 'sklep', mail: 'e-mail' };
 // Gdzie się odpowiada (ekran tylko podpowiada — wysyła człowiek).
 const OB_GDZIE = {
@@ -72,32 +75,70 @@ window.addEventListener('wms-zalogowano', () => { if (obPodlacz.zrobione) odswie
 
 async function odswiezObsluge() {
   obPodlacz();
-  await Promise.all([obPodsumowanie(), obLista()]);
-  if (obWybrany) obPokazWatek(obWybrany, { cicho: true });
-  else if (obWybranaSprawa) obPokazSprawe(obWybranaSprawa, { cicho: true });
+  await Promise.all([obRysujNav(), obLista()]);
+  if (!el('ob-widok-szczegoly').classList.contains('hidden')) {
+    if (obWybrany) obPokazWatek(obWybrany, { cicho: true });
+    else if (obWybranaSprawa) obPokazSprawe(obWybranaSprawa, { cicho: true });
+  }
+}
+
+// Lewa kolumna: filtry z licznikami „czeka na nas” (GET /api/obsluga/liczniki).
+const OB_NAV = [
+  { f: 'do_obslugi', t: 'Do obsługi', l: (d) => d.do_obslugi, mocny: true },
+  { f: 'oczekuje', t: 'Oczekuje na klienta', l: (d) => d.oczekuje },
+  { f: 'zalatwione', t: 'Załatwione (30 dni)', l: (d) => d.zalatwione },
+  { f: 'wszystkie', t: 'Wszystkie', l: (d) => d.wszystkie },
+  { naglowek: 'Kanały', opis: 'liczba = czeka na nas' },
+  { f: 'kanal:allegro', t: 'Allegro', k: 'allegro', l: (d) => d.kanaly.allegro },
+  { f: 'allegro:wiadomosci', t: 'Wiadomości', pod: true, l: (d) => d.allegro.wiadomosci },
+  { f: 'allegro:problemy', t: 'Problemy z zakupem', pod: true, l: (d) => d.allegro.problemy },
+  { f: 'allegro:reklamacje', t: 'Reklamacje i dyskusje', pod: true, l: (d) => d.allegro.reklamacje, dop: (d) => (d.allegro.do_decyzji ? `${d.allegro.do_decyzji} do decyzji` : '') },
+  { f: 'kanal:amazon', t: 'Amazon', k: 'amazon', l: (d) => d.kanaly.amazon },
+  { f: 'kanal:kaufland', t: 'Kaufland', k: 'kaufland', l: (d) => d.kanaly.kaufland },
+  { f: 'kanal:empik', t: 'Empik', k: 'empik', l: (d) => d.kanaly.empik },
+  { f: 'kanal:sklep', t: 'Sklep (formularz)', k: 'sklep', l: (d) => d.kanaly.sklep },
+  { f: 'kanal:mail', t: 'E-mail', k: 'mail', l: (d) => d.kanaly.mail },
+];
+const OB_IKONA = { allegro: ['A', 'ob-ik-allegro'], amazon: ['a', 'ob-ik-amazon'], kaufland: ['K', 'ob-ik-kaufland'], empik: ['E', 'ob-ik-empik'],
+  emag: ['e', 'ob-ik-emag'], sklep: ['S', 'ob-ik-sklep'], mail: ['@', 'ob-ik-mail'] };
+const obIkona = (k) => { const [z, c] = OB_IKONA[k] || ['?', '']; return `<span class="ob-ik ${c}">${z}</span>`; };
+
+async function obRysujNav() {
+  try { obLiczniki = await api('/api/obsluga/liczniki'); } catch (e) { obLiczniki = null; }
+  const d = obLiczniki;
+  el('ob-nav').innerHTML = OB_NAV.map((n) => {
+    if (n.naglowek) return `<div class="ob-nav-naglowek">${obEsc(n.naglowek)}${n.opis ? ` <span class="ob-szary ob-maly">${obEsc(n.opis)}</span>` : ''}</div>`;
+    const ile = d ? n.l(d) : null;
+    const dop = d && n.dop ? n.dop(d) : '';
+    return `<a href="#obsluga" class="ob-nav-poz${n.pod ? ' ob-nav-pod' : ''}${obFiltr === n.f ? ' aktywna' : ''}" data-filtr="${n.f}">
+      ${n.k ? obIkona(n.k) : ''}<span class="ob-nav-tekst">${obEsc(n.t)}${dop ? `<span class="ob-nav-dop">${obEsc(dop)}</span>` : ''}</span>
+      ${ile != null ? `<span class="ob-nav-licz${ile && (n.mocny || n.k || n.pod) ? ' ob-nav-licz-czeka' : ''}">${ile}</span>` : ''}</a>`;
+  }).join('') + `<p class="hint ob-maly ob-nav-stopka">Odpowiadasz jak dotąd — w panelu Allegro / Amazon / Empik albo mailem; ekran zobaczy to przy następnej synchronizacji.
+    ${d ? `<br>Allegro: ${obCzas(d.synchronizacja)} · poczta: ${obCzas(d.poczta)}` : ''}</p>`;
 }
 
 function obPodlacz() {
   if (obPodlacz.zrobione) return;
   obPodlacz.zrobione = true;
   el('ob-konto').addEventListener('change', (e) => { obKonto = e.target.value; obLista(); });
-  el('ob-kanal').addEventListener('change', (e) => { obKanal = e.target.value; obLista(); });
   let t = null;
   el('ob-szukaj').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { obSzukaj = e.target.value.trim(); obLista(); }, 300); });
   el('ob-odswiez').addEventListener('click', () => odswiezObsluge());
-  el('ob-widoki').addEventListener('click', (e) => {
-    const a = e.target.closest('[data-widok]');
+  el('ob-wroc').addEventListener('click', () => obPokazListe());
+  el('ob-nav').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-filtr]');
     if (!a) return;
     e.preventDefault();
-    obWidok = a.dataset.widok;
-    el('ob-widoki').querySelectorAll('[data-widok]').forEach((x) => x.classList.toggle('aktywna', x === a));
+    obFiltr = a.dataset.filtr;
+    el('ob-nav').querySelectorAll('[data-filtr]').forEach((x) => x.classList.toggle('aktywna', x === a));
+    obPokazListe();
     obLista();
   });
   el('ob-lista').addEventListener('click', (e) => {
     const w = e.target.closest('[data-watek]');
-    if (w) return obPokazWatek(w.dataset.watek);
+    if (w) return obOtworz('watek', w.dataset.watek);
     const s = e.target.closest('[data-sprawa]');
-    if (s) obPokazSprawe(s.dataset.sprawa);
+    if (s) obOtworz('sprawa', s.dataset.sprawa);
   });
   el('ob-watek').addEventListener('click', (e) => {
     const zr = e.target.closest('[data-zrozum]');
@@ -111,69 +152,93 @@ function obPodlacz() {
     const z = e.target.closest('[data-zalatwione]');
     if (z) { z.disabled = true; obOznaczZalatwione(z.dataset.zalatwione, z.dataset.cofnij === '1'); }
   });
-  // Synchronizacja chodzi co ~2 min — lista odświeża się sama co minutę, gdy ekran jest widoczny.
+  // Lista i liczniki odświeżają się same co minutę, gdy widać listę (szczegółów nie przerysowujemy pod ręką).
   obTimer = setInterval(() => {
     if (document.hidden || el('panel-obsluga').classList.contains('hidden')) return;
-    obPodsumowanie(); obLista({ cicho: true });
+    obRysujNav();
+    if (!el('ob-widok-lista').classList.contains('hidden')) obLista({ cicho: true });
   }, 60_000);
 }
 
-async function obPodsumowanie() {
-  try {
-    const d = await api('/api/obsluga/podsumowanie');
-    const kafle = d.konta.map((k) => {
-      const dd = k.sprawy?.do_decyzji || 0;
-      const rozm = (k.sprawy?.czeka || 0) - dd;      // sprawy, w których klient / mediator czeka na odpowiedź
-      const spr = (dd ? ` · <b>${dd}</b> reklamacj${dd === 1 ? 'a' : 'e'} do decyzji${k.sprawy.najblizszy_termin ? ` (najbliższy termin ${obCzas(k.sprawy.najblizszy_termin)})` : ''}` : '')
-        + (rozm > 0 ? ` · ${rozm} w reklamacjach/dyskusjach czeka na odpowiedź` : '');
-      const najst = k.najstarsze_czeka ? ` · najstarszy ${obIleTemu(k.najstarsze_czeka)}` : '';
-      return `<div class="ob-kafel${k.czeka || k.sprawy?.czeka ? ' ob-kafel-czeka' : ''}"><b>${obEsc(k.nazwa)}</b>: ${k.czeka || 0} czeka na nas`
-        + `${k.czeka_problem ? ` (w tym ${k.czeka_problem} problem z zakupem)` : ''}${najst}${spr}</div>`;
-    });
-    const s = d.synchronizacja;
-    const bledy = s?.wynik?.filter((x) => x.blad || x.bledy) || [];
-    kafle.push(`<div class="ob-sync">${s ? `synchronizacja ${obCzas(s.czas)}` : 'synchronizacja jeszcze nie ruszyła'}`
-      + `${bledy.length ? ` · <span class="ob-blad">błędy: ${obEsc(bledy.map((x) => x.konto).join(', '))}</span>` : ''}</div>`);
-    el('ob-podsumowanie').innerHTML = kafle.join('');
-  } catch (e) {
-    el('ob-podsumowanie').innerHTML = `<div class="ob-blad">${obEsc(e.message)}</div>`;
+function obOtworz(rodzaj, id) {
+  obListaScroll = el('ob-widok-lista').scrollTop || window.scrollY;
+  el('ob-widok-lista').classList.add('hidden');
+  el('ob-widok-szczegoly').classList.remove('hidden');
+  const n = OB_NAV.find((x) => x.f === obFiltr);
+  el('ob-wroc-tytul').textContent = n ? n.t : '';
+  window.scrollTo(0, 0);
+  if (rodzaj === 'sprawa') obPokazSprawe(id); else obPokazWatek(id);
+}
+let obListaScroll = 0;
+function obPokazListe() {
+  if (el('ob-widok-lista').classList.contains('hidden')) {
+    el('ob-widok-szczegoly').classList.add('hidden');
+    el('ob-widok-lista').classList.remove('hidden');
+    window.scrollTo(0, obListaScroll || 0);
+    obLista({ cicho: true });
+    obRysujNav();
   }
 }
 
+const OB_STATUS = {
+  do_obslugi: ['Do obsługi', 'badge-warn'], do_decyzji: ['Do decyzji', 'badge-err'], oczekuje: ['Oczekuje na klienta', 'badge-info'],
+  zalatwione: ['Załatwione', 'badge-ok'], zamkniety: ['Zamknięty', 'badge-neutral'], otwarty: ['Otwarty', 'badge-neutral'],
+};
+const OB_PRIORYTET = { wysoki: ['▲ wysoki', 'ob-prio-wys'], sredni: ['● średni', 'ob-prio-sr'], niski: ['○ niski', 'ob-prio-nis'] };
+
 async function obLista({ cicho = false } = {}) {
-  if (obWidok === 'sprawy') return obListaSpraw({ cicho });
   const nr = ++obNr;
   if (!cicho) el('ob-lista').innerHTML = '<p class="hint">Wczytuję…</p>';
-  const q = new URLSearchParams({ widok: obWidok, limit: 300 });
+  const q = new URLSearchParams({ filtr: obFiltr, limit: 300 });
   if (obKonto) q.set('konto', obKonto);
-  if (obKanal) q.set('kanal', obKanal);
   if (obSzukaj) q.set('szukaj', obSzukaj);
   try {
-    const d = await api('/api/obsluga/watki?' + q);
+    const d = await api('/api/obsluga/lista?' + q);
     if (nr !== obNr) return;
-    if (!d.watki.length) {
-      el('ob-lista').innerHTML = `<p class="hint">${obWidok === 'czeka' ? 'Nic nie czeka na odpowiedź.' : obWidok === 'zalatwione' ? 'Nic nie oznaczono jako załatwione.' : 'Brak wątków.'}</p>`;
+    if (!d.wiersze.length) {
+      el('ob-lista').innerHTML = `<p class="hint">${obFiltr === 'do_obslugi' ? 'Nic nie czeka na odpowiedź. 🎉' : 'Brak wątków w tym filtrze.'}</p>`;
       return;
     }
-    el('ob-lista').innerHTML = d.watki.map(obWierszListy).join('');
+    el('ob-lista').innerHTML = `<table class="ob-tab"><thead><tr>
+        <th>Klient</th><th>Tytuł</th><th>Priorytet</th><th>Status</th><th>Obsługuje</th><th>Ostatnia wiadomość</th>
+      </tr></thead><tbody>${d.wiersze.map(obWierszTabeli).join('')}</tbody></table>`;
   } catch (e) {
     if (nr === obNr) el('ob-lista').innerHTML = `<p class="hint ob-blad">${obEsc(e.message)}</p>`;
   }
 }
 
-function obWierszListy(w) {
-  const problem = w.typ === 'POST_PURCHASE_ISSUE'
-    ? `<span class="badge badge-err">${obEsc(OB_PODTYP[w.podtyp] || 'problem z zakupem')}</span>` : '';
-  const rynek = w.rynek && (!w.kanal || w.kanal === 'allegro') ? `<span class="badge badge-neutral">${obEsc(OB_RYNEK[w.rynek] || w.rynek)}</span>` : '';
-  const kiedy = w.czeka ? `<span class="ob-czeka">czeka ${obIleTemu(w.ostatnia_od_klienta)}</span>`
-    : w.zalatwione ? `<span class="ob-szary">✓ ${obEsc(w.zalatwione_przez || '')} ${obCzas(w.zalatwione)}</span>` : `<span class="ob-szary">${obCzas(w.ostatnia)}</span>`;
-  const zamkniety = w.status === 'CLOSED' ? '<span class="badge badge-neutral">zamknięty</span>' : '';
-  return `<div class="ob-wiersz${w.id === obWybrany ? ' ob-wybrany' : ''}" data-watek="${obEsc(w.id)}">
-    <div class="ob-wiersz-gora"><b>${obEsc(w.rozmowca_login || '(bez loginu)')}</b> <span class="ob-szary">${obEsc(w.konto_nazwa)}</span> ${obKanalBadge(w)} ${rynek} ${problem} ${zamkniety}<span class="ob-prawo">${kiedy}</span></div>
-    ${w.temat && w.kanal && w.kanal !== 'allegro' ? `<div class="ob-wiersz-tekst"><b>${obEsc(w.temat)}</b></div>` : ''}
-    <div class="ob-wiersz-tekst">${w.ostatni_autor === 'SELLER' ? '<span class="ob-szary">my: </span>' : ''}${obEsc(w.ostatni_tekst || '')}</div>
-  </div>`;
+function obRynekKrotko(r) {
+  if (!r) return '';
+  const k = OB_RYNEK[r] || r;
+  return String(k).replace(/^Amazon\s+/, '');
 }
+
+function obWierszTabeli(r) {
+  const atr = r.rodzaj === 'sprawa' ? `data-sprawa="${obEsc(r.id)}"` : `data-watek="${obEsc(r.id)}"`;
+  const tagi = [];
+  if (r.typ === 'POST_PURCHASE_ISSUE') tagi.push(`<span class="badge badge-err">${obEsc(OB_PODTYP[r.podtyp] || 'problem z zakupem')}</span>`);
+  if (r.rodzaj === 'sprawa') tagi.push(`<span class="badge badge-err">${r.typ === 'DISPUTE' ? 'dyskusja' : 'reklamacja'}</span>`);
+  for (const o of r.oczekiwania || []) tagi.push(`<span class="badge badge-neutral">chce: ${obEsc(OB_OCZEKIWANIE[o] || o)}</span>`);
+  if (r.kategoria) tagi.push(`<span class="badge badge-info">${obEsc(OB_KATEGORIA[r.kategoria] || r.kategoria)}</span>`);
+  if (r.zamowienie) tagi.push(`<span class="ob-szary ob-maly">zam. ${obEsc(r.zamowienie)}</span>`);
+  const st = OB_STATUS[r.status] || [r.status, 'badge-neutral'];
+  const pr = OB_PRIORYTET[r.priorytet] || OB_PRIORYTET.niski;
+  const godz = r.czeka_od ? (Date.now() - Date.parse(r.czeka_od)) / 3600e3 : 0;
+  const zalegly = r.czeka && godz > 24 ? `<span class="ob-czeka">zaległy +${obIleTemu(r.czeka_od)}</span>` : r.czeka ? `<span class="ob-czeka-lekko">czeka ${obIleTemu(r.czeka_od)}</span>` : '';
+  const termin = r.termin_decyzji ? `<div class="ob-czeka ob-maly">decyzja do ${obCzas(r.termin_decyzji)}</div>` : '';
+  const rynek = obRynekKrotko(r.rynek);
+  return `<tr class="ob-tr${r.czeka ? ' ob-tr-czeka' : ''}" ${atr}>
+    <td class="ob-td-klient">${obIkona(r.kanal)}<div><div class="ob-klient">${obEsc(r.klient || '(bez loginu)')}</div>
+      <div class="ob-szary ob-maly">${obEsc(r.konto_nazwa || '')}${rynek ? ` · <span class="ob-rynek">${obEsc(rynek)}</span>` : ''}</div></div></td>
+    <td class="ob-td-tytul"><div class="ob-tytul">${obEsc(r.tytul || '(bez tytułu)')}</div><div class="ob-tagi">${tagi.join(' ')}</div></td>
+    <td><span class="${pr[1]}">${pr[0]}</span></td>
+    <td>${obBadge(st)}${termin}</td>
+    <td class="ob-szary">${obEsc(r.agent || '—')}</td>
+    <td class="ob-td-ost"><div class="ob-ost-tekst">${r.ostatni_autor === 'SELLER' ? '<span class="ob-szary">my: </span>' : ''}${obEsc(r.ostatni_tekst || '')}</div>
+      <div class="ob-maly">${zalegly || `<span class="ob-szary">${obCzas(r.ostatnia)}</span>`}</div></td>
+  </tr>`;
+}
+
 
 async function obPokazWatek(id, { cicho = false } = {}) {
   obWybrany = id; obWybranaSprawa = null;
@@ -227,7 +292,7 @@ async function obOznaczZalatwione(id, cofnij) {
     await api(`/api/obsluga/watki/${encodeURIComponent(id)}/zalatwione`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cofnij: !!cofnij }),
     });
-    await Promise.all([obPodsumowanie(), obLista({ cicho: true }), obPokazWatek(id, { cicho: true })]);
+    await Promise.all([obRysujNav(), obPokazWatek(id, { cicho: true })]);
   } catch (e) {
     if (typeof pokazKomunikat === 'function') pokazKomunikat(e.message, 'blad'); else alert(e.message);
   }
@@ -298,13 +363,15 @@ function obKontekst(d) {
     const pozycje = z.pozycje.map((p) => {
       const t = d.towary[p.oferta_id];
       const stan = t ? (t.dostepne == null ? ' · stan: GT nie odpowiada' : ` · <b>${obEsc(t.symbol || '')}</b> dostępne ${t.dostepne}`) : '';
-      return `<li>${p.ilosc} × ${obEsc(p.nazwa || p.oferta_id)} <span class="ob-szary">${obKwota(p.cena, p.waluta)}${stan}</span></li>`;
+      return `<li>${p.ilosc} × ${obEsc(p.nazwa || p.oferta_id)} <span class="ob-szary">${obKwota(p.cena, p.waluta)}${stan}</span>${p.anulowanie_klienta ? ' <span class="badge badge-err">klient prosi o anulowanie</span>' : ''}</li>`;
     }).join('');
     const przesylki = z.przesylki.map((p) => {
       const st = OB_SLEDZENIE[p.status] || [p.status || 'brak statusu', 'badge-neutral'];
       return `<div>${obEsc(p.przewoznik || '')} <code>${obEsc(p.numer)}</code> ${obBadge(st)}
         ${p.status_czas ? `<span class="ob-szary">${obCzas(p.status_czas)}</span>` : ''}</div>`;
-    }).join('') || '<div class="ob-szary">brak numeru przesyłki</div>';
+    }).join('') || (z.konto === 'AMAZON'
+      ? `<div class="ob-szary">${z.termin_wysylki ? `wysłać do ${obCzas(z.termin_wysylki)}` : ''}${z.dostawa_od || z.dostawa_do ? ` · dostawa ${obCzas(z.dostawa_od)} – ${obCzas(z.dostawa_do)}` : ''} · numer przesyłki: w Seller Central</div>`
+      : '<div class="ob-szary">brak numeru przesyłki</div>');
     const wWatku = z.id === d.watek.zamowienie_id ? ' <span class="badge badge-info">dotyczy wątku</span>' : '';
     czesci.push(`<div class="ob-karta">
       <div><b>Zamówienie</b> ${obCzas(z.kupiono)} ${OB_RYNEK[z.rynek] ? `<span class="badge badge-neutral">${OB_RYNEK[z.rynek]}</span>` : ''}${wWatku}</div>
@@ -320,36 +387,6 @@ function obKontekst(d) {
 }
 
 // --- Reklamacje i dyskusje ---------------------------------------------------------------------------------------
-
-async function obListaSpraw({ cicho = false } = {}) {
-  const nr = ++obNr;
-  if (!cicho) el('ob-lista').innerHTML = '<p class="hint">Wczytuję…</p>';
-  const q = new URLSearchParams({ widok: 'otwarte', limit: 300 });
-  if (obKonto) q.set('konto', obKonto);
-  if (obSzukaj) { q.set('szukaj', obSzukaj); q.set('widok', 'wszystkie'); }
-  try {
-    const d = await api('/api/obsluga/sprawy?' + q);
-    if (nr !== obNr) return;
-    el('ob-lista').innerHTML = d.sprawy.length ? d.sprawy.map(obWierszSprawy).join('')
-      : '<p class="hint">Brak otwartych reklamacji i dyskusji.</p>';
-  } catch (e) {
-    if (nr === obNr) el('ob-lista').innerHTML = `<p class="hint ob-blad">${obEsc(e.message)}</p>`;
-  }
-}
-
-function obWierszSprawy(s) {
-  const st = OB_SPRAWA[s.status] || [s.status || 'sprawa', 'badge-neutral'];
-  const rynek = s.rynek ? `<span class="badge badge-neutral">${obEsc(OB_RYNEK[s.rynek] || s.rynek)}</span>` : '';
-  const termin = s.status === 'CLAIM_SUBMITTED' && s.termin_decyzji
-    ? `<span class="ob-czeka">decyzja do ${obCzas(s.termin_decyzji)}</span>`
-    : s.czeka ? '<span class="ob-czeka">klient czeka</span>' : `<span class="ob-szary">${obCzas(s.ostatnia)}</span>`;
-  const ocz = (s.oczekiwania || []).map((o) => OB_OCZEKIWANIE[o] || o).join(', ');
-  const tekst = s.ostatni_tekst || s.powod_opis || '';
-  return `<div class="ob-wiersz${s.id === obWybranaSprawa ? ' ob-wybrany' : ''}" data-sprawa="${obEsc(s.id)}">
-    <div class="ob-wiersz-gora"><b>${obEsc(s.kupujacy_login || '(bez loginu)')}</b> <span class="ob-szary">${obEsc(s.konto_nazwa)}</span> ${rynek} ${obBadge(st)}<span class="ob-prawo">${termin}</span></div>
-    <div class="ob-wiersz-tekst">${ocz ? `<b>chce: ${obEsc(ocz)}</b> · ` : ''}${s.ostatni_autor === 'SELLER' ? '<span class="ob-szary">my: </span>' : ''}${obEsc(tekst)}</div>
-  </div>`;
-}
 
 async function obPokazSprawe(id, { cicho = false } = {}) {
   obWybranaSprawa = id; obWybrany = null;

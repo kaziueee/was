@@ -20,6 +20,7 @@
 const express = require('express');
 const { db, stan } = require('../obsluga/db');
 const szkice = require('../obsluga/szkic');
+const { trescPlatformy } = require('../obsluga/szablony-model');
 
 const router = express.Router();
 
@@ -291,7 +292,11 @@ async function zbierzWatek(id) {
   if (!w) return null;
   const wiadomosci = db.prepare(`SELECT id, czas, typ, autor_login, autor_rola, tekst, temat, oferta_id, zamowienie_id, zalaczniki, ma_dodatkowe
       FROM wiadomosci WHERE watek_id = ? ORDER BY czas ASC`).all(w.id)
-    .map((m) => ({ ...m, zalaczniki: json(m.zalaczniki, []) }));
+    .map((m) => {
+      // Mail z platformy: sam tekst klienta, bez szablonu (ankiety, linki Seller Central, stopki). Ekran i AI widzą to samo.
+      const c = m.typ === 'EMAIL' ? trescPlatformy(w.kanal, m.tekst) : null;
+      return { ...m, ...(c ? { tekst: c.tekst, produkty: c.produkty } : {}), zalaczniki: json(m.zalaczniki, []) };
+    });
   const zamowienia = w.rozmowca_login ? db.prepare(`SELECT * FROM zamowienia WHERE konto = ? AND kupujacy_login = ?
       ORDER BY kupiono DESC LIMIT 10`).all(w.konto, w.rozmowca_login) : [];
   if (w.zamowienie_id && !zamowienia.some((z) => z.id === w.zamowienie_id)) {
@@ -315,7 +320,8 @@ router.get('/watki/:id', async (req, res) => {
   const d = await zbierzWatek(req.params.id);
   if (!d) return res.status(404).json({ blad: 'Nie ma takiego wątku (może jeszcze się nie zsynchronizował)' });
   res.json({ ...d, szkic: szkice.ostatniSzkic('watek', d.watek.id), ai: !!process.env.ANTHROPIC_API_KEY,
-    tlumaczenia: szkice.tlumaczeniaDla(d.wiadomosci.map((x) => x.id)), ...szkice.ostatniePodsumowanie('watek', d.watek.id, d.wiadomosci) });
+    tlumaczenia: szkice.tlumaczeniaDla(d.wiadomosci.map((x) => x.id)), do_tlumaczenia: szkice.ileDoTlumaczenia(d.wiadomosci),
+    ...szkice.ostatniePodsumowanie('watek', d.watek.id, d.wiadomosci) });
 });
 
 // Tłumaczenie wiadomości na polski + podsumowanie (AI). Nic nie wysyła.
@@ -460,7 +466,8 @@ router.get('/sprawy/:id', async (req, res) => {
   const d = await zbierzSprawe(req.params.id);
   if (!d) return res.status(404).json({ blad: 'Nie ma takiej sprawy (może jeszcze się nie zsynchronizowała)' });
   res.json({ ...d, szkic: szkice.ostatniSzkic('sprawa', d.sprawa.id), ai: !!process.env.ANTHROPIC_API_KEY,
-    tlumaczenia: szkice.tlumaczeniaDla(d.wiadomosci.map((x) => x.id)), ...szkice.ostatniePodsumowanie('sprawa', d.sprawa.id, d.wiadomosci) });
+    tlumaczenia: szkice.tlumaczeniaDla(d.wiadomosci.map((x) => x.id)), do_tlumaczenia: szkice.ileDoTlumaczenia(d.wiadomosci),
+    ...szkice.ostatniePodsumowanie('sprawa', d.sprawa.id, d.wiadomosci) });
 });
 
 router.post('/sprawy/:id/zrozum', async (req, res) => {

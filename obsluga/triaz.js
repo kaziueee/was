@@ -14,6 +14,7 @@ const TRIAZ_NA_PRZEBIEG = 60;
 async function triazPoczty({ log = console.error } = {}) {
   if (!process.env.ANTHROPIC_API_KEY || process.env.OBSLUGA_TRIAZ === '0') return { ocenione: 0, pominiete: 'wyłączony / brak klucza' };
   const { db } = require('./db');
+  const { trescPlatformy } = require('./szablony-model');
   const A = require('@anthropic-ai/sdk');
   const klient = new (A.default || A)({ timeout: 60_000, maxRetries: 2 });
   const model = process.env.OBSLUGA_AI_MODEL || MODEL_DOMYSLNY;
@@ -23,7 +24,8 @@ async function triazPoczty({ log = console.error } = {}) {
   const zbior = {};
   for (const w of kandydaci) {
     try {
-      const wiad = db.prepare('SELECT autor_rola, autor_login, tekst, czas FROM wiadomosci WHERE watek_id = ? ORDER BY czas').all(w.id);
+      const wiad = db.prepare('SELECT autor_rola, autor_login, tekst, czas FROM wiadomosci WHERE watek_id = ? ORDER BY czas').all(w.id)
+        .map((x) => ({ ...x, tekst: trescPlatformy(w.kanal, x.tekst).tekst }));
       const r = await klient.messages.create({
         model, max_tokens: 1000,
         output_config: { effort: 'low', format: { type: 'json_schema', schema: m.SCHEMAT_TRIAZ } },

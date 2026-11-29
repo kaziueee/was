@@ -303,3 +303,24 @@ na liście.
 3. **User**: podpis firmowy, kto ma dostęp (biuro / osobna rola), czy wątki starsze niż X mies. kasujemy.
 4. **Kod, kolejność**: (a) sonda API na żywo (tylko GET) → (b) synchronizacja + `obsluga.db` →
    (c) ekran tylko do odczytu z kontekstem → (d) wysyłka ręczna → (e) szkice AI.
+
+## Czytelność wątków (2026-11-29)
+
+Zgłoszenie usera do wątku Amazon FR: „nic nie wiadomo”. Mail Amazona to ~1,9 tys. znaków, z czego klient pisze
+zwykle jedno zdanie, a resztę zajmują nagłówek, ankieta, „Résoudre le cas”, „Signaler une activité suspecte”, stopka
+prawna z `<br />` i identyfikator SPC.
+
+- `obsluga/szablony-model.js` (`trescPlatformy(kanal, tekst)` → `{ tekst, produkty }`, testy
+  `test/obsluga-szablony.test.js`): Amazon — treść między znacznikami `------------- Message: -------------` i
+  `------------- End message -------------` (FR „Fin du message”, ES „Finalizar mensaje”, NL „Einde van bericht”, PL
+  „Koniec wiadomości”, IT „Fine messaggio”); bez znaczników — wszystko do pierwszego linku Seller Central. Produkty
+  z linii `1 / <tytuł> [ASIN: …]`. Kaufland — oryginał klienta (nie tłumaczenie Kauflanda), encje zdekodowane.
+  Empik / Media Expert — „Temat:” + treść do „Pamiętaj, że … odpowiedzi”, bez obrazków `[https://…]`, produkty
+  z „Nazwa produktu/przedmiotu”. Nieznany kształt = tekst bez zmian.
+- Stosowane przy odczycie (ekran, szkic, tłumaczenie, triaż) — w `wiadomosci.tekst` zostaje pełny mail.
+- Próba na produkcji (122 maile z platform, tylko odczyt): Amazon 210 tys. → 19 tys. znaków, w wyniku zero linków
+  Seller Central, „Privacy Notice” i stopek; bez zmian zostały tylko 2 „duże wiadomości” bez treści.
+- Stare tłumaczenia tych kanałów (zrobione ze stopkami) skasowane raz migracją `tlumaczenia_szablony_v1`.
+- Ekran: tłumaczenie jest głównym tekstem, oryginał pod „pokaż oryginał”. Wątek z nieprzetłumaczonymi
+  wiadomościami tłumaczy się sam po otwarciu (`do_tlumaczenia` z API; raz na wątek w karcie przeglądarki, bo
+  tłumaczymy do 40 najnowszych i starsze wołałyby w kółko). Koszt jak ręczne „Przetłumacz i podsumuj”.

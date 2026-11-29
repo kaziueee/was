@@ -103,6 +103,14 @@ async function przetlumaczIPodsumuj(kontekst, { kto = null } = {}) {
   }
 }
 
+// Ile wiadomości nie ma jeszcze tłumaczenia (ani znacznika „po polsku”) — ekran tłumaczy wtedy sam po otwarciu.
+function ileDoTlumaczenia(wiadomosci) {
+  const idy = wiadomosci.map((x) => String(x.id));
+  if (!idy.length) return 0;
+  const juz = new Set(db.prepare(`SELECT wiadomosc_id FROM tlumaczenia WHERE wiadomosc_id IN (${idy.map(() => '?').join(',')})`).all(...idy).map((r) => r.wiadomosc_id));
+  return m.doTlumaczenia(wiadomosci, juz).length;
+}
+
 function tlumaczeniaDla(idy) {
   if (!idy.length) return {};
   return Object.fromEntries(db.prepare(`SELECT wiadomosc_id, tekst_pl FROM tlumaczenia WHERE wiadomosc_id IN (${idy.map(() => '?').join(',')}) AND tekst_pl <> ''`)
@@ -132,4 +140,4 @@ function ostatniSzkic(obiekt, id) {
   return { ...s, potrzebuje };
 }
 
-module.exports = { przygotujSzkic, ostatniSzkic, opisBledu, przetlumaczIPodsumuj, tlumaczeniaDla, ostatniePodsumowanie };
+module.exports = { ileDoTlumaczenia, przygotujSzkic, ostatniSzkic, opisBledu, przetlumaczIPodsumuj, tlumaczeniaDla, ostatniePodsumowanie };

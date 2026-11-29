@@ -155,6 +155,8 @@ function obPodlacz() {
   el('ob-watek').addEventListener('click', (e) => {
     const pdf = e.target.closest('[data-pdf]');
     if (pdf) { e.preventDefault(); obOtworzPdf(pdf.getAttribute('href')); return; }
+    const org = e.target.closest('[data-pokaz-oryginal]');
+    if (org) { obPrzelaczOryginal(org); return; }
     const zr = e.target.closest('[data-zrozum]');
     if (zr) { obZrozum(zr.dataset.zrozum, zr.dataset.id); return; }
     const sz = e.target.closest('[data-szkic]');
@@ -294,6 +296,7 @@ async function obPokazWatek(id, { cicho = false } = {}) {
     el('ob-watek').innerHTML = obWidokWatku(d);
     const rozmowa = el('ob-watek').querySelector('.ob-rozmowa');
     if (rozmowa && !cicho) rozmowa.scrollTop = rozmowa.scrollHeight;
+    obTlumaczSam(d, 'watek', id);
   } catch (e) {
     if (nr === obNrWatku) el('ob-watek').innerHTML = `<p class="hint ob-blad">${obEsc(e.message)}</p>`;
   }
@@ -351,9 +354,36 @@ function obWiadomosc(m, tlumaczenia = {}) {
   return `<div class="ob-wiad ${klasa}">
     <div class="ob-wiad-gora">${obEsc(OB_ROLA[m.autor_rola] || m.autor_rola || '?')}${typ} · ${obCzas(m.czas)}</div>
     ${m.temat ? `<div class="ob-wiad-temat">${obEsc(m.temat)}</div>` : ''}
-    <div class="ob-wiad-tekst">${obEsc(m.tekst)}</div>
-    ${tlumaczenia[m.id] ? `<div class="ob-tlum"><span class="ob-szary">PL:</span> ${obEsc(tlumaczenia[m.id])}</div>` : ''}${zal}
+    ${(m.produkty || []).length ? `<div class="ob-wiad-produkty">📦 ${m.produkty.map(obEsc).join(' · ')}</div>` : ''}
+    ${obTekstWiadomosci(m, tlumaczenia[m.id])}${zal}
   </div>`;
+}
+
+// Przetłumaczona wiadomość: polski jako główny tekst, oryginał pod przyciskiem (zostaje schowany po przerysowaniu).
+function obTekstWiadomosci(m, pl) {
+  if (!pl) return `<div class="ob-wiad-tekst">${obEsc(m.tekst)}</div>`;
+  return `<div class="ob-wiad-tekst" data-pl>${obEsc(pl)}</div>
+    <div class="ob-wiad-tekst ob-oryginal hidden" data-oryg>${obEsc(m.tekst)}</div>
+    <button type="button" class="ob-link-oryginal" data-pokaz-oryginal>🌐 przetłumaczone · <u>pokaż oryginał</u></button>`;
+}
+
+function obPrzelaczOryginal(btn) {
+  const w = btn.closest('.ob-wiad');
+  const oryg = w.querySelector('[data-oryg]');
+  const pokaz = oryg.classList.contains('hidden');
+  oryg.classList.toggle('hidden', !pokaz);
+  w.querySelector('[data-pl]').classList.toggle('hidden', pokaz);
+  btn.innerHTML = pokaz ? '🌐 oryginał · <u>pokaż tłumaczenie</u>' : '🌐 przetłumaczone · <u>pokaż oryginał</u>';
+}
+
+// Po otwarciu wątku z nieprzetłumaczonymi wiadomościami tłumaczymy sami — raz na wątek w tej karcie (Allegro oddaje
+// do 40 najnowszych do tłumaczenia, więc starsze mogłyby wołać o tłumaczenie w kółko).
+const obAutoTlum = new Set();
+function obTlumaczSam(d, rodzaj, id) {
+  const klucz = rodzaj + ':' + id;
+  if (!d.ai || !(d.do_tlumaczenia > 0) || obAutoTlum.has(klucz)) return;
+  obAutoTlum.add(klucz);
+  obZrozum(rodzaj, id);
 }
 
 // Podsumowanie wątku (AI) nad rozmową + przycisk tłumaczenia. Nieaktualne = od podsumowania doszły wiadomości.
@@ -373,6 +403,8 @@ function obPodsumowanieBox(d, rodzaj, id) {
 async function obZrozum(rodzaj, id) {
   const przycisk = el('ob-podsum')?.querySelector('[data-zrozum]');
   if (przycisk) { przycisk.disabled = true; przycisk.textContent = '🌐 Tłumaczę…'; }
+  const wynik = el('ob-podsum-wynik');
+  if (wynik && !wynik.textContent.trim()) wynik.innerHTML = '<p class="hint">Tłumaczę wiadomości i podsumowuję wątek (kilka sekund)…</p>';
   try {
     await api(`/api/obsluga/${rodzaj === 'sprawa' ? 'sprawy' : 'watki'}/${encodeURIComponent(id)}/zrozum`, { method: 'POST' });
     // Przerysowujemy cały widok — tłumaczenia lądują pod każdą wiadomością (o ile wciąż oglądamy ten sam wątek).
@@ -471,6 +503,7 @@ async function obPokazSprawe(id, { cicho = false } = {}) {
     el('ob-watek').innerHTML = obWidokSprawy(d);
     const rozmowa = el('ob-watek').querySelector('.ob-rozmowa');
     if (rozmowa && !cicho) rozmowa.scrollTop = rozmowa.scrollHeight;
+    obTlumaczSam(d, 'sprawa', id);
   } catch (e) {
     if (nr === obNrWatku) el('ob-watek').innerHTML = `<p class="hint ob-blad">${obEsc(e.message)}</p>`;
   }

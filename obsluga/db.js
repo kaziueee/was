@@ -231,6 +231,14 @@ for (const [k, typ] of [['triaz', 'TEXT'], ['triaz_odp', 'INTEGER'], ['triaz_pow
 const kolZam = db.prepare('PRAGMA table_info(zamowienia)').all().map((k) => k.name);
 for (const k of ['termin_wysylki', 'dostawa_od', 'dostawa_do']) if (!kolZam.includes(k)) db.exec(`ALTER TABLE zamowienia ADD COLUMN ${k} TEXT`);
 
+// 2026-11-29: tłumaczenia maili z platform robione przed czyszczeniem szablonów (obsluga/szablony-model.js) zawierały
+// przetłumaczone stopki i linki — kasujemy je raz; ekran przetłumaczy czystą treść przy następnym otwarciu.
+if (!db.prepare("SELECT 1 FROM stan WHERE klucz = 'tlumaczenia_szablony_v1'").get()) {
+  db.exec(`DELETE FROM tlumaczenia WHERE wiadomosc_id IN (SELECT m.id FROM wiadomosci m JOIN watki w ON w.id = m.watek_id
+    WHERE m.typ = 'EMAIL' AND w.kanal IN ('amazon', 'kaufland', 'empik', 'mediaexpert'));
+    INSERT OR IGNORE INTO stan (klucz, wartosc, czas) VALUES ('tlumaczenia_szablony_v1', '1', CURRENT_TIMESTAMP);`);
+}
+
 const stan = {
   get: (k) => db.prepare('SELECT wartosc FROM stan WHERE klucz = ?').get(k)?.wartosc ?? null,
   set: (k, v) => db.prepare(`INSERT INTO stan (klucz, wartosc, czas) VALUES (?, ?, CURRENT_TIMESTAMP)

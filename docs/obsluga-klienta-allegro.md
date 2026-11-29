@@ -191,6 +191,17 @@ z tagami — problem, reklamacja, oczekiwanie klienta, kategoria z ostatniego sz
 w jednym kształcie, priorytet: reklamacja do decyzji / Problem z zakupem / Kaufland / > 48 h = wysoki) i
 `GET /api/obsluga/liczniki`. „Oczekuje na klienta” = ostatnie słowo nasze, otwarte, ruch w 14 dni.
 
+**Triaż AI poczty (2026-11-29, po zgłoszeniu „Do obsługi to w większości spam”)** — `obsluga/triaz.js` +
+`triaz-model.js` (testy `test/obsluga-triaz.test.js`): po każdej synchronizacji poczty AI (effort low, ≤ 60 wątków na
+przebieg) ocenia wątki pocztowe czekające na odpowiedź: rodzaj klient / kontrahent / oferta / spam / powiadomienie,
+czy wymaga odpowiedzi, krótki powód. Do modelu: kanał, DOMENA nadawcy (nie adres), temat, do 3 ostatnich wiadomości.
+Oferty, spam, powiadomienia i „nie wymaga odpowiedzi” schodzą z „Do obsługi” do filtra „Odfiltrowane (AI)” (z powodem;
+nic nie ginie), nowa wiadomość klienta = ocena od nowa. Pułapka: `NOT (NULL OR NULL)` w SQL wycinało NIEOCENIONE wątki
+— stąd COALESCE w `ODFILTROWANY`. Priorytet poprawiony: „> 48 h = wysoki” robiło wysokim cały backlog; teraz wysoki =
+reklamacja do decyzji / Problem z zakupem / Kaufland / Amazon „nie dotarło, zwrot”, średni = czeka klient, niski =
+reszta; w „Do obsługi” najpierw priorytet, potem czas. Zaznaczanie wierszy + „Załatwione” hurtem
+(`POST /api/obsluga/zalatwione-hurt`). Media Expert (reply+…@marketplace.mediaexpert.pl) jako osobny kanał.
+
 **Próba poczty na SRV (2026-11-29, tylko odczyt, osobna baza, potem skasowana)** — 14 dni obu skrzynek: ~57 tys.
 maili w 52 s (koperty paczkami po 1000 — dłuższą listę UID-ów Zenbox odrzuca „Command failed”). info@ to ~45 tys.
 w 14 dni, z czego ~80% powiadomienia Allegro. Po poprawkach (kurierzy jako automaty, temat Fenomu z encjami HTML,

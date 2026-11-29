@@ -1828,3 +1828,9 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
 .ob-prio-wys { color: #9b2226; font-weight: bold; white-space: nowrap; } .ob-prio-sr { color: #b26a00; white-space: nowrap; } .ob-prio-nis { color: #999; white-space: nowrap; }
 .ob-wroc { margin-bottom: 0.5rem; display: flex; gap: 0.5rem; align-items: center; }
 @media (max-width: 1000px) { .ob-app { grid-template-columns: 1fr; } .ob-nav { position: static; } }
+
+.ob-ik-mediaexpert { background: #e2001a; }
+.ob-th-zazn, .ob-td-zazn { width: 1.6rem; padding-right: 0 !important; }
+.ob-tr-odfiltr { opacity: 0.6; }
+.ob-hurt.hidden { display: none; }
+.ob-hurt { display: flex; gap: 0.5rem; align-items: center; padding: 0.5rem 0.7rem; background: #fffaf0; border-bottom: 1px solid #e0c060; }

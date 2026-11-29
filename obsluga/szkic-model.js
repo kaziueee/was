@@ -20,7 +20,7 @@ const ROLA = { BUYER: 'klient', USER: 'klient', SELLER: 'my (sklep)', CONSULTANT
 const JEZYK_AMAZON = { DE: 'niemiecki', FR: 'francuski', IT: 'włoski', ES: 'hiszpański', NL: 'niderlandzki', PL: 'polski', SE: 'szwedzki', UK: 'angielski', BE: 'niderlandzki lub francuski' };
 const KANAL = {
   allegro: 'Allegro (Centrum Wiadomości)', amazon: 'Amazon (wiadomość kupującego przez Amazon)', kaufland: 'Kaufland (wiadomość klienta)',
-  empik: 'Empik (wiadomość klienta o zamówieniu)', emag: 'eMAG', sklep: 'formularz kontaktowy sklepu poszukiwaczefrajdy.pl', mail: 'e-mail',
+  empik: 'Empik (wiadomość klienta o zamówieniu)', mediaexpert: 'Media Expert (wiadomość klienta o zamówieniu)', emag: 'eMAG', sklep: 'formularz kontaktowy sklepu poszukiwaczefrajdy.pl', mail: 'e-mail',
 };
 const KATEGORIE = ['gdzie_paczka', 'zwrot', 'reklamacja', 'anulowanie_zmiana', 'faktura', 'pytanie_o_produkt', 'platnosc', 'zakonczone', 'inne'];
 
@@ -52,7 +52,7 @@ Typowe sytuacje
 Zasady kanałów
 - Amazon: odpowiedź idzie do kupującego przez system wiadomości Amazona. Bez linków spoza Amazona, bez próśb o opinię czy ocenę, bez reklamy i bez danych kontaktowych spoza Amazona. Uprzejmie i konkretnie.
 - Kaufland: w pierwszej odpowiedzi na zgłoszenie problemu zaproponuj rozwiązanie (np. prośba o zdjęcia, zwrot przez Kaufland) — inaczej Kaufland sam zwraca pieniądze na koszt sprzedawcy; decyzję finansową zostaw pracownikowi (potrzebuje).
-- Empik: odpowiedź idzie przez panel Empik; zasady jak wyżej.
+- Empik i Media Expert: odpowiedź idzie przez panel platformy; bez linków i kontaktów spoza platformy.
 - Sklep internetowy i zwykły e-mail: zwykła odpowiedź mailowa, możesz zostawić miejsce na podpis.
 - Mail od firmy (hurt, dostawca, kurier, windykacja) a nie od klienta: szkic krótki i rzeczowy, kategoria inne; wszystko, co dotyczy pieniędzy, umów i terminów, do potrzebuje.
 

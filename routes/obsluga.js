@@ -23,7 +23,7 @@ const szkice = require('../obsluga/szkic');
 const router = express.Router();
 
 const KONTA = { EKAJTEK: 'ekajtek', NATROPIE: 'NaTropie', INFO: 'info@', ZAKUPY: 'zakupy@' };
-const KANALY = new Set(['allegro', 'amazon', 'kaufland', 'empik', 'emag', 'sklep', 'mail']);
+const KANALY = new Set(['allegro', 'amazon', 'kaufland', 'empik', 'mediaexpert', 'emag', 'sklep', 'mail']);
 
 // Kiedy sprawa (reklamacja / dyskusja) naprawdę czeka. `sprawy.czeka` liczy synchronizacja z rozmowy (obsluga/model.js
 // stanSprawy), ale bez wieku: po uznaniu reklamacji klient często pisze ostatni („dziękuję”) i czat zostaje otwarty, więc
@@ -34,6 +34,12 @@ const SPRAWA_CZEKA_DNI = 14;
 // Wątek czeka, dopóki ktoś nie oznaczył go „załatwione” — a oznaczenie traci moc przy nowej wiadomości klienta
 // (ISO w obu kolumnach, więc porównanie napisów = porównanie czasu).
 const CZEKA_WATEK = `(w.czeka = 1 AND (w.zalatwione IS NULL OR w.ostatnia_od_klienta > w.zalatwione))`;
+// „Do obsługi” = czeka i triaż AI nie uznał go za ofertę / spam / powiadomienie / „nie wymaga odpowiedzi”
+// (obsluga/triaz-model.js POZA_OBSLUGA — ta sama lista). Odrzucone przez AI są w filtrze „odfiltrowane”.
+// COALESCE: wątek jeszcze nieoceniony (triaz NULL) NIE jest odfiltrowany — bez tego `NOT (NULL OR NULL)` = NULL
+// wycinało go z „Do obsługi” (złapane na danych testowych 2026-11-29).
+const ODFILTROWANY = `(COALESCE(w.triaz, '') IN ('oferta', 'spam', 'powiadomienie') OR COALESCE(w.triaz_odp, 1) = 0)`;
+const DO_OBSLUGI_WATEK = `(${CZEKA_WATEK} AND NOT ${ODFILTROWANY})`;
 const CZEKA_SPRAWA = `(s.czeka = 1 AND (s.status = 'CLAIM_SUBMITTED' OR julianday('now') - julianday(s.ostatnia) <= ${SPRAWA_CZEKA_DNI}))`;
 const LIMIT_MAX = 500;
 const json = (s, dom) => { try { return JSON.parse(s); } catch { return dom; } };
@@ -136,7 +142,8 @@ const OCZEKUJE_SPRAWA = `(NOT ${CZEKA_SPRAWA} AND s.ostatni_autor = 'SELLER' AND
 
 function warunkiFiltra(filtr) {
   // → { watki: SQL|null, sprawy: SQL|null } (null = ta część nie wchodzi do listy)
-  if (filtr === 'do_obslugi') return { watki: CZEKA_WATEK, sprawy: CZEKA_SPRAWA };
+  if (filtr === 'do_obslugi') return { watki: DO_OBSLUGI_WATEK, sprawy: CZEKA_SPRAWA };
+  if (filtr === 'odfiltrowane') return { watki: `${CZEKA_WATEK} AND ${ODFILTROWANY}`, sprawy: null };
   if (filtr === 'oczekuje') return { watki: OCZEKUJE_WATEK, sprawy: OCZEKUJE_SPRAWA };
   if (filtr === 'zalatwione') return { watki: `w.zalatwione IS NOT NULL AND NOT ${CZEKA_WATEK}`, sprawy: null };
   if (filtr === 'wszystkie') return { watki: '1', sprawy: '1' };
@@ -145,16 +152,21 @@ function warunkiFiltra(filtr) {
   if (filtr === 'allegro:reklamacje') return { watki: null, sprawy: '1' };
   const m = String(filtr || '').match(/^kanal:(\w+)$/);
   if (m && KANALY.has(m[1])) return { watki: `w.kanal = '${m[1]}'`, sprawy: m[1] === 'allegro' ? '1' : null };
-  return { watki: CZEKA_WATEK, sprawy: CZEKA_SPRAWA };
+  return { watki: DO_OBSLUGI_WATEK, sprawy: CZEKA_SPRAWA };
 }
 
 // Priorytet: wysoki = reklamacja do decyzji, „Problem z zakupem”, Kaufland (48 h na pierwszą odpowiedź) albo czeka > 48 h;
 // średni = czeka; niski = reszta.
+// Priorytet (poprawka po wdrożeniu poczty: „> 48 h = wysoki” robiło wysokim cały zaległy backlog, spam też):
+//   wysoki = reklamacja do decyzji, „Problem z zakupem”, Kaufland (48 h na pierwszą odpowiedź), Amazon „paczka nie
+//            dotarła / zwrot pieniędzy” (ryzyko A-to-z) — gdy czeka;
+//   średni = czeka klient / kontrahent; niski = reszta (w tym odfiltrowane przez AI). Czas czekania pokazuje „zaległy”.
 function priorytet(r) {
   if (!r.czeka) return 'niski';
-  const h = r.czeka_od ? (Date.now() - Date.parse(r.czeka_od)) / 3600e3 : 0;
+  if (r.triaz && !['klient', 'kontrahent'].includes(r.triaz)) return 'niski';
   if (r.rodzaj === 'sprawa' && r.status === 'CLAIM_SUBMITTED') return 'wysoki';
-  if (r.typ === 'POST_PURCHASE_ISSUE' || r.kanal === 'kaufland' || h > 48) return 'wysoki';
+  if (r.typ === 'POST_PURCHASE_ISSUE' || r.kanal === 'kaufland') return 'wysoki';
+  if (r.kanal === 'amazon' && /nicht angekommen|didn.t arrive|n.est pas arriv|non .arrivato|no ha llegado|niet aangekomen|nie dotar|refund|gutschrift|rembourse|rimborso|reembolso|terugbetal/i.test(r.tytul || '')) return 'wysoki';
   return 'sredni';
 }
 
@@ -181,11 +193,12 @@ router.get('/lista', (req, res) => {
     const rows = db.prepare(`
       SELECT w.id, w.konto, w.kanal, w.typ, w.podtyp, w.status, w.temat, w.rozmowca_login AS klient, w.zamowienie_id,
              w.ostatnia, w.ostatnia_od_klienta, w.ostatni_autor, w.zalatwione, w.zalatwione_przez, ${CZEKA_WATEK} AS czeka,
+             w.triaz, w.triaz_odp, w.triaz_powod,
              COALESCE(w.rynek, (SELECT z.rynek FROM zamowienia z WHERE z.konto = w.konto AND z.kupujacy_login = w.rozmowca_login ORDER BY z.kupiono DESC LIMIT 1)) AS rynek,
              (SELECT substr(x.tekst, 1, 140) FROM wiadomosci x WHERE x.watek_id = w.id AND x.autor_rola NOT IN ('CHATBOT', 'SYSTEM') ORDER BY x.czas DESC LIMIT 1) AS ostatni_tekst,
              (SELECT substr(x.tekst, 1, 90) FROM wiadomosci x WHERE x.watek_id = w.id AND x.autor_rola IN ('BUYER', 'USER') ORDER BY x.czas ASC LIMIT 1) AS pierwszy_tekst
         FROM watki w WHERE ${war.join(' AND ')}
-       ORDER BY ${CZEKA_WATEK} DESC, CASE WHEN ${CZEKA_WATEK} THEN w.ostatnia_od_klienta END ASC, w.ostatnia DESC LIMIT ?`).all(...par, limit);
+       ORDER BY ${DO_OBSLUGI_WATEK} DESC, ${CZEKA_WATEK} DESC, CASE WHEN ${CZEKA_WATEK} THEN w.ostatnia_od_klienta END ASC, w.ostatnia DESC LIMIT ?`).all(...par, limit);
     const sz = ostatnieSzkice('watek', rows.map((r) => r.id));
     for (const r of rows) {
       const s = sz.get(r.id);
@@ -195,6 +208,8 @@ router.get('/lista', (req, res) => {
         status: r.czeka ? 'do_obslugi' : r.zalatwione ? 'zalatwione' : r.status === 'CLOSED' ? 'zamkniety' : r.ostatni_autor === 'SELLER' ? 'oczekuje' : 'otwarty',
         czeka: r.czeka, czeka_od: r.ostatnia_od_klienta, ostatnia: r.ostatnia, ostatni_tekst: r.ostatni_tekst, ostatni_autor: r.ostatni_autor,
         kategoria: s?.kategoria || null, agent: r.zalatwione_przez || s?.kto || null,
+        triaz: r.triaz, triaz_odp: r.triaz_odp, triaz_powod: r.triaz_powod,
+        odfiltrowany: !!(r.triaz && (['oferta', 'spam', 'powiadomienie'].includes(r.triaz) || r.triaz_odp === 0)),
       });
     }
   }
@@ -226,14 +241,17 @@ router.get('/lista', (req, res) => {
   }
   for (const r of wiersze) r.priorytet = priorytet({ ...r, status: r.status_sprawy || r.status });
   // Kolejność: czekające (najdłużej czekające / najbliższy termin) na górze, potem najnowsze.
-  wiersze.sort((a, b) => (b.czeka - a.czeka) || (a.czeka ? String(a.termin_decyzji || a.czeka_od || '').localeCompare(String(b.termin_decyzji || b.czeka_od || '')) : String(b.ostatnia || '').localeCompare(String(a.ostatnia || ''))));
+  // Wiersz odfiltrowany przez AI liczy się przy sortowaniu jak nieczekający (nie wypycha prawdziwych spraw).
+  const czekaNaPrawde = (r) => (r.czeka && !r.odfiltrowany ? 1 : 0);
+  const RANGA = { wysoki: 2, sredni: 1, niski: 0 };
+  wiersze.sort((a, b) => (czekaNaPrawde(b) - czekaNaPrawde(a)) || ((RANGA[b.priorytet] || 0) - (RANGA[a.priorytet] || 0)) || (a.czeka ? String(a.termin_decyzji || a.czeka_od || '').localeCompare(String(b.termin_decyzji || b.czeka_od || '')) : String(b.ostatnia || '').localeCompare(String(a.ostatnia || ''))));
   res.json({ filtr, wiersze: wiersze.slice(0, limit) });
 });
 
 // Liczniki do lewej kolumny: ile czeka na nas w każdym filtrze (+ ogólne).
 router.get('/liczniki', (req, res) => {
   const ile = (sql, ...p) => db.prepare(sql).get(...p)?.n || 0;
-  const czekaW = (war = '1') => ile(`SELECT COUNT(*) n FROM watki w WHERE ${CZEKA_WATEK} AND ${war}`);
+  const czekaW = (war = '1') => ile(`SELECT COUNT(*) n FROM watki w WHERE ${DO_OBSLUGI_WATEK} AND ${war}`);
   const czekaS = () => ile(`SELECT COUNT(*) n FROM sprawy s WHERE ${CZEKA_SPRAWA}`);
   const kanaly = {};
   for (const k of KANALY) kanaly[k] = czekaW(`w.kanal = '${k}'`) + (k === 'allegro' ? czekaS() : 0);
@@ -241,6 +259,8 @@ router.get('/liczniki', (req, res) => {
     do_obslugi: czekaW() + czekaS(),
     oczekuje: ile(`SELECT COUNT(*) n FROM watki w WHERE ${OCZEKUJE_WATEK}`) + ile(`SELECT COUNT(*) n FROM sprawy s WHERE ${OCZEKUJE_SPRAWA}`),
     zalatwione: ile(`SELECT COUNT(*) n FROM watki w WHERE w.zalatwione IS NOT NULL AND NOT ${CZEKA_WATEK} AND julianday('now') - julianday(w.zalatwione) <= 30`),
+    odfiltrowane: ile(`SELECT COUNT(*) n FROM watki w WHERE ${CZEKA_WATEK} AND ${ODFILTROWANY}`),
+    do_triazu: ile(`SELECT COUNT(*) n FROM watki w WHERE w.kanal <> 'allegro' AND ${CZEKA_WATEK} AND w.triaz IS NULL`),
     wszystkie: ile('SELECT COUNT(*) n FROM watki') + ile('SELECT COUNT(*) n FROM sprawy'),
     kanaly,
     allegro: {
@@ -339,6 +359,20 @@ router.post('/watki/:id/zalatwione', express.json(), (req, res) => {
     szczegoly: { watek: w.id, konto: w.konto, login: w.rozmowca_login },
   });
   res.json({ ok: true, zalatwione: cofnij ? null : teraz, zalatwione_przez: cofnij ? null : kto });
+});
+
+// „Załatwione” hurtem (zaznaczone wiersze) — do sprzątania zaległości. To samo co pojedyncze: tylko w WMS, bez wysyłki.
+// Body: { watki: [id, …] } (najwyżej 500).
+router.post('/zalatwione-hurt', express.json(), (req, res) => {
+  const idy = (Array.isArray(req.body?.watki) ? req.body.watki : []).map(String).slice(0, 500);
+  if (!idy.length) return res.status(400).json({ blad: 'Nic nie zaznaczono' });
+  const kto = req.uzytkownik?.imie || null;
+  const teraz = new Date().toISOString();
+  const upd = db.prepare('UPDATE watki SET zalatwione = ?, zalatwione_przez = ? WHERE id = ?');
+  let n = 0;
+  for (const id of idy) n += upd.run(teraz, kto, id).changes;
+  require('../services/audyt').zapisz({ uzytkownik: kto, akcja: 'obsluga_zalatwione', po: { zalatwione: teraz }, szczegoly: { hurtem: n, watki: idy.slice(0, 50) } });
+  res.json({ ok: true, zalatwione: n });
 });
 
 // --- Reklamacje i dyskusje (/sale/issues) — osobny kanał niż Centrum Wiadomości: reklamacja bez wątku w CW byłaby

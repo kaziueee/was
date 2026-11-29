@@ -34,13 +34,14 @@ const OB_SPRAWA = {
 const OB_OCZEKIWANIE = { REFUND: 'zwrot pieniędzy', EXCHANGE: 'wymiana', REPAIR: 'naprawa', DIFFERENCE_REFUND: 'zwrot różnicy' };
 const OB_RYNEK = { 'allegro-pl': 'PL', 'allegro-cz': 'CZ', 'allegro-sk': 'SK', 'allegro-hu': 'HU',
   'amazon-DE': 'Amazon DE', 'amazon-FR': 'Amazon FR', 'amazon-IT': 'Amazon IT', 'amazon-ES': 'Amazon ES', 'amazon-NL': 'Amazon NL', 'amazon-PL': 'Amazon PL' };
-const OB_KANAL = { amazon: 'Amazon', kaufland: 'Kaufland', empik: 'Empik', emag: 'eMAG', sklep: 'sklep', mail: 'e-mail' };
+const OB_KANAL = { amazon: 'Amazon', kaufland: 'Kaufland', empik: 'Empik', mediaexpert: 'Media Expert', emag: 'eMAG', sklep: 'sklep', mail: 'e-mail' };
 // Gdzie się odpowiada (ekran tylko podpowiada — wysyła człowiek).
 const OB_GDZIE = {
   allegro: 'Odpowiadasz w panelu Allegro albo mailem na powiadomienie.',
   amazon: 'Odpowiadasz mailem na ten wątek (Odpowiedz w Thunderbirdzie — trafi do kupującego przez Amazon) albo w Seller Central.',
   kaufland: 'Odpowiadasz w panelu Kaufland (zgłoszenia) albo mailem na tę wiadomość.',
   empik: 'Odpowiadasz w panelu Empik (wiadomości do zamówienia).',
+  mediaexpert: 'Odpowiadasz w panelu Media Expert (wiadomości do zamówienia).',
   sklep: 'Odpowiadasz mailem na adres klienta z formularza.',
   mail: 'Odpowiadasz w Thunderbirdzie (Odpowiedz).',
 };
@@ -87,6 +88,7 @@ const OB_NAV = [
   { f: 'do_obslugi', t: 'Do obsługi', l: (d) => d.do_obslugi, mocny: true },
   { f: 'oczekuje', t: 'Oczekuje na klienta', l: (d) => d.oczekuje },
   { f: 'zalatwione', t: 'Załatwione (30 dni)', l: (d) => d.zalatwione },
+  { f: 'odfiltrowane', t: 'Odfiltrowane (AI)', l: (d) => d.odfiltrowane, dop: (d) => (d.do_triazu ? `AI ocenia jeszcze ${d.do_triazu}` : '') },
   { f: 'wszystkie', t: 'Wszystkie', l: (d) => d.wszystkie },
   { naglowek: 'Kanały', opis: 'liczba = czeka na nas' },
   { f: 'kanal:allegro', t: 'Allegro', k: 'allegro', l: (d) => d.kanaly.allegro },
@@ -96,11 +98,12 @@ const OB_NAV = [
   { f: 'kanal:amazon', t: 'Amazon', k: 'amazon', l: (d) => d.kanaly.amazon },
   { f: 'kanal:kaufland', t: 'Kaufland', k: 'kaufland', l: (d) => d.kanaly.kaufland },
   { f: 'kanal:empik', t: 'Empik', k: 'empik', l: (d) => d.kanaly.empik },
+  { f: 'kanal:mediaexpert', t: 'Media Expert', k: 'mediaexpert', l: (d) => d.kanaly.mediaexpert },
   { f: 'kanal:sklep', t: 'Sklep (formularz)', k: 'sklep', l: (d) => d.kanaly.sklep },
   { f: 'kanal:mail', t: 'E-mail', k: 'mail', l: (d) => d.kanaly.mail },
 ];
 const OB_IKONA = { allegro: ['A', 'ob-ik-allegro'], amazon: ['a', 'ob-ik-amazon'], kaufland: ['K', 'ob-ik-kaufland'], empik: ['E', 'ob-ik-empik'],
-  emag: ['e', 'ob-ik-emag'], sklep: ['S', 'ob-ik-sklep'], mail: ['@', 'ob-ik-mail'] };
+  emag: ['e', 'ob-ik-emag'], mediaexpert: ['M', 'ob-ik-mediaexpert'], sklep: ['S', 'ob-ik-sklep'], mail: ['@', 'ob-ik-mail'] };
 const obIkona = (k) => { const [z, c] = OB_IKONA[k] || ['?', '']; return `<span class="ob-ik ${c}">${z}</span>`; };
 
 async function obRysujNav() {
@@ -135,6 +138,15 @@ function obPodlacz() {
     obLista();
   });
   el('ob-lista').addEventListener('click', (e) => {
+    if (e.target.id === 'ob-hurt-zalatwione') { e.target.disabled = true; obHurtZalatwione(); return; }
+    if (e.target.id === 'ob-hurt-odznacz') { obZaznaczone.clear(); el('ob-lista').querySelectorAll('.ob-zazn, #ob-zazn-wszystkie').forEach((x) => { x.checked = false; }); obOdswiezHurt(); return; }
+    if (e.target.id === 'ob-zazn-wszystkie') {
+      el('ob-lista').querySelectorAll('.ob-zazn').forEach((x) => { x.checked = e.target.checked; if (e.target.checked) obZaznaczone.add(x.dataset.zazn); else obZaznaczone.delete(x.dataset.zazn); });
+      obOdswiezHurt(); return;
+    }
+    const z = e.target.closest('.ob-zazn');
+    if (z) { if (z.checked) obZaznaczone.add(z.dataset.zazn); else obZaznaczone.delete(z.dataset.zazn); obOdswiezHurt(); return; }
+    if (e.target.closest('.ob-td-zazn, #ob-hurt')) return;
     const w = e.target.closest('[data-watek]');
     if (w) return obOtworz('watek', w.dataset.watek);
     const s = e.target.closest('[data-sprawa]');
@@ -156,7 +168,7 @@ function obPodlacz() {
   obTimer = setInterval(() => {
     if (document.hidden || el('panel-obsluga').classList.contains('hidden')) return;
     obRysujNav();
-    if (!el('ob-widok-lista').classList.contains('hidden')) obLista({ cicho: true });
+    if (!el('ob-widok-lista').classList.contains('hidden') && !obZaznaczone.size) obLista({ cicho: true });
   }, 60_000);
 }
 
@@ -180,6 +192,24 @@ function obPokazListe() {
   }
 }
 
+const OB_TRIAZ = { klient: 'klient', kontrahent: 'kontrahent', oferta: 'oferta / reklama', spam: 'spam', powiadomienie: 'powiadomienie' };
+const obZaznaczone = new Set();
+function obOdswiezHurt() {
+  const bar = el('ob-hurt');
+  if (!bar) return;
+  bar.classList.toggle('hidden', !obZaznaczone.size);
+  el('ob-hurt-ile').textContent = `Zaznaczone: ${obZaznaczone.size}`;
+}
+async function obHurtZalatwione() {
+  const idy = [...obZaznaczone];
+  if (!idy.length) return;
+  try {
+    const d = await api('/api/obsluga/zalatwione-hurt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ watki: idy }) });
+    if (typeof pokazKomunikat === 'function') pokazKomunikat(`Oznaczono jako załatwione: ${d.zalatwione}`, 'ok');
+  } catch (e) { if (typeof pokazKomunikat === 'function') pokazKomunikat(e.message, 'blad'); }
+  await Promise.all([obRysujNav(), obLista({ cicho: true })]);
+}
+
 const OB_STATUS = {
   do_obslugi: ['Do obsługi', 'badge-warn'], do_decyzji: ['Do decyzji', 'badge-err'], oczekuje: ['Oczekuje na klienta', 'badge-info'],
   zalatwione: ['Załatwione', 'badge-ok'], zamkniety: ['Zamknięty', 'badge-neutral'], otwarty: ['Otwarty', 'badge-neutral'],
@@ -199,7 +229,13 @@ async function obLista({ cicho = false } = {}) {
       el('ob-lista').innerHTML = `<p class="hint">${obFiltr === 'do_obslugi' ? 'Nic nie czeka na odpowiedź. 🎉' : 'Brak wątków w tym filtrze.'}</p>`;
       return;
     }
-    el('ob-lista').innerHTML = `<table class="ob-tab"><thead><tr>
+    obZaznaczone.clear();
+    el('ob-lista').innerHTML = `<div class="ob-hurt hidden" id="ob-hurt"><span id="ob-hurt-ile"></span>
+        <button type="button" class="btn btn-small btn-primary" id="ob-hurt-zalatwione">✓ Załatwione</button>
+        <button type="button" class="btn btn-small" id="ob-hurt-odznacz">Odznacz</button>
+        <span class="ob-szary ob-maly">bez wysyłania czegokolwiek; wątek wróci, gdy klient znowu napisze</span></div>
+      <table class="ob-tab"><thead><tr>
+        <th class="ob-th-zazn"><input type="checkbox" id="ob-zazn-wszystkie" title="Zaznacz wszystkie wątki na liście"></th>
         <th>Klient</th><th>Tytuł</th><th>Priorytet</th><th>Status</th><th>Obsługuje</th><th>Ostatnia wiadomość</th>
       </tr></thead><tbody>${d.wiersze.map(obWierszTabeli).join('')}</tbody></table>`;
   } catch (e) {
@@ -220,6 +256,9 @@ function obWierszTabeli(r) {
   if (r.rodzaj === 'sprawa') tagi.push(`<span class="badge badge-err">${r.typ === 'DISPUTE' ? 'dyskusja' : 'reklamacja'}</span>`);
   for (const o of r.oczekiwania || []) tagi.push(`<span class="badge badge-neutral">chce: ${obEsc(OB_OCZEKIWANIE[o] || o)}</span>`);
   if (r.kategoria) tagi.push(`<span class="badge badge-info">${obEsc(OB_KATEGORIA[r.kategoria] || r.kategoria)}</span>`);
+  if (r.triaz && r.triaz !== 'klient') tagi.push(`<span class="badge ${r.odfiltrowany ? 'badge-neutral' : 'badge-info'}" title="${obEsc(r.triaz_powod || '')}">AI: ${obEsc(OB_TRIAZ[r.triaz] || r.triaz)}</span>`);
+  if (r.triaz_odp === 0 && r.triaz === 'klient') tagi.push(`<span class="badge badge-neutral" title="${obEsc(r.triaz_powod || '')}">AI: nie wymaga odpowiedzi</span>`);
+  if (r.odfiltrowany && r.triaz_powod) tagi.push(`<span class="ob-szary ob-maly">${obEsc(r.triaz_powod)}</span>`);
   if (r.zamowienie) tagi.push(`<span class="ob-szary ob-maly">zam. ${obEsc(r.zamowienie)}</span>`);
   const st = OB_STATUS[r.status] || [r.status, 'badge-neutral'];
   const pr = OB_PRIORYTET[r.priorytet] || OB_PRIORYTET.niski;
@@ -227,7 +266,9 @@ function obWierszTabeli(r) {
   const zalegly = r.czeka && godz > 24 ? `<span class="ob-czeka">zaległy +${obIleTemu(r.czeka_od)}</span>` : r.czeka ? `<span class="ob-czeka-lekko">czeka ${obIleTemu(r.czeka_od)}</span>` : '';
   const termin = r.termin_decyzji ? `<div class="ob-czeka ob-maly">decyzja do ${obCzas(r.termin_decyzji)}</div>` : '';
   const rynek = obRynekKrotko(r.rynek);
-  return `<tr class="ob-tr${r.czeka ? ' ob-tr-czeka' : ''}" ${atr}>
+  const zazn = r.rodzaj === 'watek' ? `<input type="checkbox" class="ob-zazn" data-zazn="${obEsc(r.id)}">` : '';
+  return `<tr class="ob-tr${r.czeka && !r.odfiltrowany ? ' ob-tr-czeka' : ''}${r.odfiltrowany ? ' ob-tr-odfiltr' : ''}" ${atr}>
+    <td class="ob-td-zazn">${zazn}</td>
     <td class="ob-td-klient">${obIkona(r.kanal)}<div><div class="ob-klient">${obEsc(r.klient || '(bez loginu)')}</div>
       <div class="ob-szary ob-maly">${obEsc(r.konto_nazwa || '')}${rynek ? ` · <span class="ob-rynek">${obEsc(rynek)}</span>` : ''}</div></div></td>
     <td class="ob-td-tytul"><div class="ob-tytul">${obEsc(r.tytul || '(bez tytułu)')}</div><div class="ob-tagi">${tagi.join(' ')}</div></td>

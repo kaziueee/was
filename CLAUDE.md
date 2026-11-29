@@ -342,6 +342,8 @@ statusem przewoźnika). Nie wysyła, **nie oznacza wątków jako przeczytane**; 
 - **Zamówienia Amazon** przy wątkach (`obsluga/amazon-zamowienia.js`, SP-API Orders, tylko odczyt, BEZ adresu
   i danych kupującego). **Układ ekranu jak Responso**: filtry z licznikami po lewej, tabela (`/api/obsluga/lista`,
   `/liczniki`) po prawej, szczegóły po kliknięciu.
+- **Triaż AI poczty** (`obsluga/triaz.js`): oferty / spam / powiadomienia / „nie wymaga” → filtr „Odfiltrowane (AI)”,
+  nie „Do obsługi”. Do modelu domena nadawcy, nie adres. `OBSLUGA_TRIAZ=0` wyłącza. Zaznaczanie + „Załatwione” hurtem.
 - Dalej: zgłoszenia Kaufland przez API, ręczna wysyłka z ekranu.
 
 ## Erli: kopie ofert Allegro (2026-11-26)

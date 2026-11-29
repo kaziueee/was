@@ -92,6 +92,11 @@ function klasyfikuj({ od, do: doListy = [], temat = '', naglowki = {} }) {
     return wynik('empik', true, 'powiadomienie Empik');
   }
   if (/(^|\.)emag\.(ro|bg|hu|pl)$/.test(d)) return wynik('emag', true, 'powiadomienie eMAG');
+  // Media Expert (Mirakl, jak Empik): klient pisze przez reply+…@marketplace.mediaexpert.pl
+  if (/(^|\.)mediaexpert\.pl$/.test(d)) {
+    if (/^reply\+/.test(a) || /wiadomo/i.test(t)) return wynik('mediaexpert', false, 'wiadomość klienta Media Expert', { zamowienie_nr: (t.match(/zamówienia\s+([\w-]+)/i) || [])[1] || null });
+    return wynik('mediaexpert', true, 'powiadomienie Media Expert');
+  }
 
   // Ogólne automaty: nagłówki list/auto-odpowiedzi i typowe adresy techniczne
   if (h['auto-submitted'] && !/^no$/i.test(h['auto-submitted'])) return wynik('mail', true, 'Auto-Submitted');
@@ -111,7 +116,7 @@ function kluczKanalu(k, { od, do: doListy = [], tekst = '' }) {
     return `amazon:${adres(kupujacy)}${k.zamowienie_nr ? ':' + k.zamowienie_nr : ''}`;
   }
   if (k.kanal === 'kaufland' && k.zamowienie_nr) return `kaufland:${k.zamowienie_nr}`;
-  if (k.kanal === 'empik' && k.zamowienie_nr) return `empik:${k.zamowienie_nr}`;
+  if ((k.kanal === 'empik' || k.kanal === 'mediaexpert') && k.zamowienie_nr) return `${k.kanal}:${k.zamowienie_nr}`;
   if (k.kanal === 'sklep') {
     const email = (String(tekst).match(/Email:\s*([^\s<>]+@[^\s<>]+)/i) || [])[1];
     return email ? `sklep:${adres(email)}` : null;
@@ -170,6 +175,6 @@ function watekPoczty(id, { konto, kanal, rynek, temat, klient, zamowienie_nr, cz
   };
 }
 
-const KANAL_NAZWA = { amazon: 'Amazon', kaufland: 'Kaufland', empik: 'Empik', emag: 'eMAG', sklep: 'sklep', mail: 'e-mail', allegro: 'Allegro' };
+const KANAL_NAZWA = { amazon: 'Amazon', kaufland: 'Kaufland', empik: 'Empik', mediaexpert: 'Media Expert', emag: 'eMAG', sklep: 'sklep', mail: 'e-mail', allegro: 'Allegro' };
 
 module.exports = { NASZA_DOMENA, JEZYK_RYNKU, KANAL_NAZWA, klasyfikuj, kluczKanalu, adresKlienta, oczyscTresc, trescFormularza, htmlNaTekst, dekodujEncje, watekPoczty, rynekAmazon, nasz };

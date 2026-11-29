@@ -166,6 +166,8 @@ function przeliczWatek(id) {
 async function synchronizujPoczte({ log = console.error } = {}) {
   const k = konfiguracja();
   if (!k) return [];
+  // Wątki Media Expert sprzed wydzielenia kanału (2026-11-29) były zapisane jako „mail” — przepinamy (idempotentne).
+  db.prepare("UPDATE watki SET kanal = 'mediaexpert' WHERE kanal = 'mail' AND rozmowca_login LIKE '%@marketplace.mediaexpert.pl'").run();
   const { ImapFlow } = require('imapflow');
   const wynik = [];
   for (const s of k.skrzynki) {
@@ -189,6 +191,11 @@ async function synchronizujPoczte({ log = console.error } = {}) {
     const a = await require('./amazon-zamowienia').odswiezZamowieniaAmazon({ log });
     wynik.push({ skrzynka: 'AMAZON-zamowienia', ...a });
   } catch (e) { log(`[obsluga] Amazon zamówienia: ${e.message}`); }
+  // Triaż AI nowych wątków (spam / oferty / powiadomienia → „Odfiltrowane”). Tylko etykieta w bazie.
+  try {
+    const t = await require('./triaz').triazPoczty({ log });
+    wynik.push({ skrzynka: 'TRIAZ', ...t });
+  } catch (e) { log(`[obsluga] triaż: ${e.message}`); }
   stan.set('poczta_ostatni', JSON.stringify({ czas: new Date().toISOString(), wynik }));
   return wynik;
 }

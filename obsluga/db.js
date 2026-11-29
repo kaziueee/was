@@ -206,6 +206,11 @@ if (!kolWatkow.includes('zalatwione_przez')) db.exec('ALTER TABLE watki ADD COLU
 if (!kolWatkow.includes('kanal')) db.exec("ALTER TABLE watki ADD COLUMN kanal TEXT NOT NULL DEFAULT 'allegro'");
 if (!kolWatkow.includes('rynek')) db.exec('ALTER TABLE watki ADD COLUMN rynek TEXT');
 if (!kolWatkow.includes('temat')) db.exec('ALTER TABLE watki ADD COLUMN temat TEXT');
+// Triaż AI wątków pocztowych (obsluga/triaz.js): rodzaj (klient / kontrahent / oferta / spam / powiadomienie),
+// czy wymaga odpowiedzi, krótki powód i kiedy oceniono (nowa wiadomość klienta po tej chwili = ocena od nowa).
+for (const [k, typ] of [['triaz', 'TEXT'], ['triaz_odp', 'INTEGER'], ['triaz_powod', 'TEXT'], ['triaz_czas', 'TEXT']]) {
+  if (!kolWatkow.includes(k)) db.exec(`ALTER TABLE watki ADD COLUMN ${k} ${typ}`);
+}
 
 // Zamówienia Amazon (obsluga/amazon-zamowienia.js): termin wysyłki i okno dostawy z SP-API.
 const kolZam = db.prepare('PRAGMA table_info(zamowienia)').all().map((k) => k.name);

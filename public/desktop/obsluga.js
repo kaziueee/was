@@ -5,6 +5,7 @@
 // Projekt: docs/obsluga-klienta-allegro.md. Plik ładuje się PRZED app.js i używa jego `el`/`api` dopiero przy wywołaniu;
 // app.js woła odswiezObsluge() przy pierwszym wejściu na #obsluga.
 
+let obSort = (() => { try { return localStorage.getItem('ob-sort') || 'priorytet'; } catch { return 'priorytet'; } })();
 let obFiltr = 'do_obslugi', obKonto = '', obSzukaj = '', obWybrany = null, obWybranaSprawa = null, obNr = 0, obNrWatku = 0, obTimer = null, obLiczniki = null;
 
 const OB_PODTYP = {
@@ -124,6 +125,8 @@ function obPodlacz() {
   if (obPodlacz.zrobione) return;
   obPodlacz.zrobione = true;
   el('ob-konto').addEventListener('change', (e) => { obKonto = e.target.value; obLista(); });
+  el('ob-sort').value = obSort;
+  el('ob-sort').addEventListener('change', (e) => obUstawSort(e.target.value));
   let t = null;
   el('ob-szukaj').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { obSzukaj = e.target.value.trim(); obLista(); }, 300); });
   el('ob-odswiez').addEventListener('click', () => odswiezObsluge());
@@ -138,6 +141,7 @@ function obPodlacz() {
     obLista();
   });
   el('ob-lista').addEventListener('click', (e) => {
+    if (e.target.closest('[data-sort-czas]')) { obUstawSort(obSort === 'najnowsze' ? 'najstarsze' : 'najnowsze'); return; }
     if (e.target.id === 'ob-hurt-zalatwione') { e.target.disabled = true; obHurtZalatwione(); return; }
     if (e.target.id === 'ob-hurt-odznacz') { obZaznaczone.clear(); el('ob-lista').querySelectorAll('.ob-zazn, #ob-zazn-wszystkie').forEach((x) => { x.checked = false; }); obOdswiezHurt(); return; }
     if (e.target.id === 'ob-zazn-wszystkie') {
@@ -220,10 +224,18 @@ const OB_STATUS = {
 };
 const OB_PRIORYTET = { wysoki: ['▲ wysoki', 'ob-prio-wys'], sredni: ['● średni', 'ob-prio-sr'], niski: ['○ niski', 'ob-prio-nis'] };
 
+// Kolejność listy (pamiętana w tej przeglądarce). Klik w nagłówek „Ostatnia wiadomość” przełącza najnowsze ↔ najstarsze.
+function obUstawSort(v) {
+  obSort = ['najnowsze', 'najstarsze'].includes(v) ? v : 'priorytet';
+  try { localStorage.setItem('ob-sort', obSort); } catch { /* tryb prywatny */ }
+  if (el('ob-sort')) el('ob-sort').value = obSort;
+  obLista();
+}
+
 async function obLista({ cicho = false } = {}) {
   const nr = ++obNr;
   if (!cicho) el('ob-lista').innerHTML = '<p class="hint">Wczytuję…</p>';
-  const q = new URLSearchParams({ filtr: obFiltr, limit: 300 });
+  const q = new URLSearchParams({ filtr: obFiltr, limit: 300, sort: obSort });
   if (obKonto) q.set('konto', obKonto);
   if (obSzukaj) q.set('szukaj', obSzukaj);
   try {
@@ -240,7 +252,7 @@ async function obLista({ cicho = false } = {}) {
         <span class="ob-szary ob-maly">bez wysyłania czegokolwiek; wątek wróci, gdy klient znowu napisze</span></div>
       <table class="ob-tab"><thead><tr>
         <th class="ob-th-zazn"><input type="checkbox" id="ob-zazn-wszystkie" title="Zaznacz wszystkie wątki na liście"></th>
-        <th>Klient</th><th>Tytuł</th><th>Priorytet</th><th>Status</th><th>Obsługuje</th><th>Ostatnia wiadomość</th>
+        <th>Klient</th><th>Tytuł</th><th>Priorytet</th><th>Status</th><th>Obsługuje</th><th class="ob-th-sort" data-sort-czas title="Sortuj po dacie (najnowsze / najstarsze)">Ostatnia wiadomość ${obSort === 'najnowsze' ? '▼' : obSort === 'najstarsze' ? '▲' : '⇅'}</th>
       </tr></thead><tbody>${d.wiersze.map(obWierszTabeli).join('')}</tbody></table>`;
   } catch (e) {
     if (nr === obNr) el('ob-lista').innerHTML = `<p class="hint ob-blad">${obEsc(e.message)}</p>`;
@@ -280,7 +292,7 @@ function obWierszTabeli(r) {
     <td>${obBadge(st)}${termin}</td>
     <td class="ob-szary">${obEsc(r.agent || '—')}</td>
     <td class="ob-td-ost"><div class="ob-ost-tekst">${r.ostatni_autor === 'SELLER' ? '<span class="ob-szary">my: </span>' : ''}${obEsc(r.ostatni_tekst || '')}</div>
-      <div class="ob-maly">${zalegly || `<span class="ob-szary">${obCzas(r.ostatnia)}</span>`}</div></td>
+      <div class="ob-maly">${obSort !== 'priorytet' ? `<span class="ob-szary">${obCzas(r.wplynela || r.ostatnia)}</span> ${zalegly}` : zalegly || `<span class="ob-szary">${obCzas(r.ostatnia)}</span>`}</div></td>
   </tr>`;
 }
 

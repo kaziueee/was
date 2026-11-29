@@ -348,7 +348,8 @@ statusem przewoźnika). Nie wysyła, **nie oznacza wątków jako przeczytane**; 
   ODCZYCIE — w bazie zostaje pełny mail): Amazon = tekst między „Message:” a „End message” (każdy język), bez ankiety,
   linków Seller Central i stopki; Kaufland = oryginał klienta; Empik / Media Expert = temat + treść, produkty osobno.
   Przetłumaczona wiadomość pokazuje polski jako główny tekst z „pokaż oryginał”; wątek bez tłumaczeń tłumaczy się sam
-  po otwarciu (raz na wątek w karcie, `do_tlumaczenia` z API).
+  po otwarciu (raz na wątek w karcie, `do_tlumaczenia` z API). Lista: kolejność „wg priorytetu” / „najnowsze” /
+  „najstarsze” (`/lista?sort=`, po ostatniej wiadomości klienta; klik w nagłówek „Ostatnia wiadomość”).
 - Dalej: zgłoszenia Kaufland przez API, ręczna wysyłka z ekranu.
 
 ## Erli: kopie ofert Allegro (2026-11-26)

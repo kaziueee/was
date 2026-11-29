@@ -184,6 +184,10 @@ router.get('/lista', (req, res) => {
   const w = warunkiFiltra(filtr);
   const szukaj = String(req.query.szukaj || '').trim();
   const limit = Math.min(LIMIT_MAX, Math.max(1, Number(req.query.limit) || 300));
+  // sort: priorytet (domyślnie: czekające, priorytet, najdłużej czekające) | najnowsze | najstarsze — po chwili, w której
+  // klient napisał ostatnio (bez jego wiadomości: ostatnia w ogóle), czyli „co właśnie weszło”.
+  const sort = ['najnowsze', 'najstarsze'].includes(req.query.sort) ? req.query.sort : 'priorytet';
+  const kier = sort === 'najstarsze' ? 'ASC' : 'DESC';
   const wiersze = [];
   if (w.watki) {
     const war = [w.watki]; const par = [];
@@ -197,10 +201,11 @@ router.get('/lista', (req, res) => {
              w.ostatnia, w.ostatnia_od_klienta, w.ostatni_autor, w.zalatwione, w.zalatwione_przez, ${CZEKA_WATEK} AS czeka,
              w.triaz, w.triaz_odp, w.triaz_powod,
              COALESCE(w.rynek, (SELECT z.rynek FROM zamowienia z WHERE z.konto = w.konto AND z.kupujacy_login = w.rozmowca_login ORDER BY z.kupiono DESC LIMIT 1)) AS rynek,
-             (SELECT substr(x.tekst, 1, 140) FROM wiadomosci x WHERE x.watek_id = w.id AND x.autor_rola NOT IN ('CHATBOT', 'SYSTEM') ORDER BY x.czas DESC LIMIT 1) AS ostatni_tekst,
+             (SELECT substr(x.tekst, 1, 6000) FROM wiadomosci x WHERE x.watek_id = w.id AND x.autor_rola NOT IN ('CHATBOT', 'SYSTEM') ORDER BY x.czas DESC LIMIT 1) AS ostatni_tekst,
              (SELECT substr(x.tekst, 1, 90) FROM wiadomosci x WHERE x.watek_id = w.id AND x.autor_rola IN ('BUYER', 'USER') ORDER BY x.czas ASC LIMIT 1) AS pierwszy_tekst
         FROM watki w WHERE ${war.join(' AND ')}
-       ORDER BY ${DO_OBSLUGI_WATEK} DESC, ${CZEKA_WATEK} DESC, CASE WHEN ${CZEKA_WATEK} THEN w.ostatnia_od_klienta END ASC, w.ostatnia DESC LIMIT ?`).all(...par, limit);
+       ORDER BY ${sort === 'priorytet' ? `${DO_OBSLUGI_WATEK} DESC, ${CZEKA_WATEK} DESC, CASE WHEN ${CZEKA_WATEK} THEN w.ostatnia_od_klienta END ASC, w.ostatnia DESC`
+         : `COALESCE(w.ostatnia_od_klienta, w.ostatnia) ${kier}`} LIMIT ?`).all(...par, limit);
     const sz = ostatnieSzkice('watek', rows.map((r) => r.id));
     for (const r of rows) {
       const s = sz.get(r.id);
@@ -208,7 +213,9 @@ router.get('/lista', (req, res) => {
         rodzaj: 'watek', id: r.id, konto: r.konto, konto_nazwa: KONTA[r.konto] || r.konto, kanal: r.kanal || 'allegro', typ: r.typ, podtyp: r.podtyp,
         rynek: r.rynek, klient: r.klient, tytul: r.temat || r.pierwszy_tekst || '', zamowienie: r.kanal !== 'allegro' ? r.zamowienie_id : null,
         status: r.czeka ? 'do_obslugi' : r.zalatwione ? 'zalatwione' : r.status === 'CLOSED' ? 'zamkniety' : r.ostatni_autor === 'SELLER' ? 'oczekuje' : 'otwarty',
-        czeka: r.czeka, czeka_od: r.ostatnia_od_klienta, ostatnia: r.ostatnia, ostatni_tekst: r.ostatni_tekst, ostatni_autor: r.ostatni_autor,
+        czeka: r.czeka, czeka_od: r.ostatnia_od_klienta, ostatnia: r.ostatnia, wplynela: r.ostatnia_od_klienta || r.ostatnia,
+        // Podgląd: bez szablonu platformy (inaczej każdy wiersz Amazona zaczynał się od „You have received a message”).
+        ostatni_tekst: trescPlatformy(r.kanal, r.ostatni_tekst).tekst.replace(/\s+/g, ' ').slice(0, 140), ostatni_autor: r.ostatni_autor,
         kategoria: s?.kategoria || null, agent: r.zalatwione_przez || s?.kto || null,
         triaz: r.triaz, triaz_odp: r.triaz_odp, triaz_powod: r.triaz_powod,
         odfiltrowany: !!(r.triaz && (['oferta', 'spam', 'powiadomienie'].includes(r.triaz) || r.triaz_odp === 0)),
@@ -227,7 +234,7 @@ router.get('/lista', (req, res) => {
              s.powod_opis, ${CZEKA_SPRAWA} AS czeka, (SELECT z.rynek FROM zamowienia z WHERE z.id = s.zamowienie_id) AS rynek,
              (SELECT substr(x.tekst, 1, 140) FROM sprawy_wiadomosci x WHERE x.sprawa_id = s.id AND x.autor_rola <> 'SYSTEM' ORDER BY x.czas DESC LIMIT 1) AS ostatni_tekst
         FROM sprawy s WHERE ${war.join(' AND ')}
-       ORDER BY ${CZEKA_SPRAWA} DESC, (s.status = 'CLAIM_SUBMITTED') DESC, s.termin_decyzji ASC, s.ostatnia DESC LIMIT ?`).all(...par, limit);
+       ORDER BY ${sort === 'priorytet' ? `${CZEKA_SPRAWA} DESC, (s.status = 'CLAIM_SUBMITTED') DESC, s.termin_decyzji ASC, s.ostatnia DESC` : `s.ostatnia ${kier}`} LIMIT ?`).all(...par, limit);
     const sz = ostatnieSzkice('sprawa', rows.map((r) => r.id));
     for (const r of rows) {
       const s = sz.get(r.id);
@@ -236,7 +243,7 @@ router.get('/lista', (req, res) => {
         rynek: r.rynek, klient: r.klient, tytul: `${r.typ === 'DISPUTE' ? 'Dyskusja' : 'Reklamacja'} ${r.numer || ''}${r.powod_opis ? ' — ' + String(r.powod_opis).slice(0, 80) : ''}`,
         oczekiwania: json(r.oczekiwania, []), termin_decyzji: r.status === 'CLAIM_SUBMITTED' ? r.termin_decyzji : null, status_sprawy: r.status,
         status: r.status === 'CLAIM_SUBMITTED' ? 'do_decyzji' : r.czeka ? 'do_obslugi' : r.ostatni_autor === 'SELLER' ? 'oczekuje' : 'zamkniety',
-        czeka: r.czeka, czeka_od: r.czeka ? r.ostatnia : null, ostatnia: r.ostatnia, ostatni_tekst: r.ostatni_tekst, ostatni_autor: r.ostatni_autor,
+        czeka: r.czeka, czeka_od: r.czeka ? r.ostatnia : null, ostatnia: r.ostatnia, wplynela: r.ostatnia, ostatni_tekst: r.ostatni_tekst, ostatni_autor: r.ostatni_autor,
         kategoria: s?.kategoria || null, agent: s?.kto || null,
       });
     }
@@ -246,8 +253,10 @@ router.get('/lista', (req, res) => {
   // Wiersz odfiltrowany przez AI liczy się przy sortowaniu jak nieczekający (nie wypycha prawdziwych spraw).
   const czekaNaPrawde = (r) => (r.czeka && !r.odfiltrowany ? 1 : 0);
   const RANGA = { wysoki: 2, sredni: 1, niski: 0 };
-  wiersze.sort((a, b) => (czekaNaPrawde(b) - czekaNaPrawde(a)) || ((RANGA[b.priorytet] || 0) - (RANGA[a.priorytet] || 0)) || (a.czeka ? String(a.termin_decyzji || a.czeka_od || '').localeCompare(String(b.termin_decyzji || b.czeka_od || '')) : String(b.ostatnia || '').localeCompare(String(a.ostatnia || ''))));
-  res.json({ filtr, wiersze: wiersze.slice(0, limit) });
+  const t = (x) => Date.parse(String(x || '').replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(x || '')) ? '' : 'Z')) || 0;
+  if (sort !== 'priorytet') wiersze.sort((a, b) => (sort === 'najstarsze' ? 1 : -1) * (t(a.wplynela) - t(b.wplynela)));
+  else wiersze.sort((a, b) => (czekaNaPrawde(b) - czekaNaPrawde(a)) || ((RANGA[b.priorytet] || 0) - (RANGA[a.priorytet] || 0)) || (a.czeka ? String(a.termin_decyzji || a.czeka_od || '').localeCompare(String(b.termin_decyzji || b.czeka_od || '')) : String(b.ostatnia || '').localeCompare(String(a.ostatnia || ''))));
+  res.json({ filtr, sort, wiersze: wiersze.slice(0, limit) });
 });
 
 // Liczniki do lewej kolumny: ile czeka na nas w każdym filtrze (+ ogólne).

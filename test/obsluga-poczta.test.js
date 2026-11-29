@@ -85,3 +85,18 @@ test('Formularz sklepu: zostaje samo pytanie, bez e-maila i telefonu klienta', (
   assert.strictEqual(w, 'Czy lalka jest na stanie?');
   assert.ok(!w.includes('anna@example.com') && !w.includes('600100200'));
 });
+
+// Strażnik zasady usera (2026-11-29): odczyt poczty NIE MA wpływu na skrzynki na serwerze (Zenbox) — żadnych flag
+// „przeczytane”, przeniesień, kasowania ani dopisywania. Skrzynki otwieramy przez EXAMINE (readOnly), treść
+// pobieramy przez BODY.PEEK (imapflow robi to sam przy `source`). Ten test pilnuje, żeby nikt tego nie zmienił.
+test('synchronizacja poczty: tylko odczyt — żadnych metod zmieniających skrzynkę, każda blokada readOnly', () => {
+  const fs = require('fs');
+  const zrodlo = fs.readFileSync(require.resolve('../obsluga/sync-poczta.js'), 'utf8');
+  for (const zakazane of ['messageFlagsAdd', 'messageFlagsSet', 'messageFlagsRemove', 'setFlagColor', 'messageMove', 'messageCopy',
+    'messageDelete', 'append(', 'mailboxCreate', 'mailboxDelete', 'mailboxRename', 'mailboxSubscribe', 'mailboxOpen(', 'idle(']) {
+    assert.ok(!zrodlo.includes(zakazane), `zakazane w sync-poczta.js: ${zakazane}`);
+  }
+  const blokady = zrodlo.match(/getMailboxLock\([^)]*\)/g) || [];
+  assert.ok(blokady.length >= 1, 'jest blokada skrzynki');
+  for (const b of blokady) assert.match(b, /readOnly:\s*true/, `blokada bez readOnly: ${b}`);
+});

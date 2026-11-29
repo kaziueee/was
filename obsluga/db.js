@@ -1,0 +1,143 @@
+'use strict';
+
+// Baza obsługi klienta — OSOBNY plik `db/obsluga.db` (OBSLUGA_DB nadpisuje). Trzyma treść wiadomości klientów,
+// więc nie miesza się z wms.db (stany) ani pricing.db (ceny): da się ją objąć własną retencją i własnym dostępem.
+// Pisze worker WMS-Pricing (synchronizacja, obsluga/sync-allegro.js) i skrypt ręczny; WMS czyta do ekranu.
+// Projekt: docs/obsluga-klienta-allegro.md.
+//
+// Tabele:
+//   watki       — wątki Centrum Wiadomości (COMMON / POST_PURCHASE_ISSUE) + kto ma ruch (`czeka`)
+//   wiadomosci  — wiadomości (Allegro oddaje 20 najnowszych na wątek — zbieramy je przy każdej zmianie)
+//   sprawy      — dyskusje i reklamacje z /sale/issues (z terminem decyzji)
+//   zamowienia  — zamówienia rozmówców: tylko pola potrzebne do odpowiedzi (bez adresu, imienia, telefonu)
+//   przesylki   — numer przesyłki + ostatni status przewoźnika
+//   stan        — znaczniki synchronizacji
+
+const path = require('path');
+const { DatabaseSync } = require('node:sqlite');
+
+const DB_PATH = process.env.OBSLUGA_DB || path.join(__dirname, '..', 'db', 'obsluga.db');
+
+const db = new DatabaseSync(DB_PATH);
+db.exec('PRAGMA busy_timeout = 15000');   // przed WAL — patrz pricing/db.js
+db.exec('PRAGMA journal_mode = WAL');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS watki (
+  id              TEXT PRIMARY KEY,     -- id wątku Allegro
+  konto           TEXT NOT NULL,        -- EKAJTEK | NATROPIE
+  typ             TEXT,                 -- COMMON | POST_PURCHASE_ISSUE
+  podtyp          TEXT,                 -- PACKAGE_DELAYED, PACKAGE_LOST, … (Problem z zakupem)
+  status          TEXT,                 -- OPEN | CLOSED
+  przeczytany     INTEGER,              -- flaga „przeczytane w panelu” Allegro (NIE „odpowiedziane”)
+  utworzony       TEXT,
+  ostatnia        TEXT,                 -- lastMessageDateTime (UTC ISO)
+  rozmowca_login  TEXT,
+  rozmowca_rola   TEXT,                 -- BUYER | USER
+  zamowienie_id   TEXT,                 -- z wątku (Problem z zakupem) albo z wiadomości
+  czeka           INTEGER NOT NULL DEFAULT 0,   -- 1 = ostatnia ludzka wiadomość od klienta / obsługi Allegro
+  ostatni_autor   TEXT,
+  ostatnia_od_klienta TEXT,
+  wiadomosci_pobrano TEXT,              -- kiedy ostatnio dociągnięte wiadomości
+  pobrano         TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_watki_konto_ost ON watki(konto, ostatnia);
+CREATE INDEX IF NOT EXISTS idx_watki_czeka ON watki(czeka, ostatnia_od_klienta);
+CREATE INDEX IF NOT EXISTS idx_watki_login ON watki(konto, rozmowca_login);
+
+CREATE TABLE IF NOT EXISTS wiadomosci (
+  id            TEXT PRIMARY KEY,
+  watek_id      TEXT NOT NULL,
+  konto         TEXT NOT NULL,
+  czas          TEXT,
+  typ           TEXT,                   -- MESSAGE_CENTER | MAIL (odpowiedź mailem przez allegromail) | ASK_QUESTION
+  status        TEXT,
+  autor_login   TEXT,
+  autor_rola    TEXT,                   -- BUYER | SELLER | CONSULTANT | CHATBOT | SYSTEM
+  tekst         TEXT NOT NULL DEFAULT '',
+  temat         TEXT,
+  oferta_id     TEXT,
+  zamowienie_id TEXT,
+  zalaczniki    TEXT NOT NULL DEFAULT '[]',   -- JSON [{id, nazwa, typ, rozmiar}] — same metadane, pliki na żądanie
+  ma_dodatkowe  INTEGER NOT NULL DEFAULT 0,
+  pobrano       TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_wiad_watek ON wiadomosci(watek_id, czas);
+
+CREATE TABLE IF NOT EXISTS sprawy (
+  id              TEXT PRIMARY KEY,
+  konto           TEXT NOT NULL,
+  typ             TEXT,                 -- CLAIM (reklamacja) | DISPUTE (dyskusja)
+  numer           TEXT,
+  temat           TEXT,
+  status          TEXT,                 -- CLAIM_SUBMITTED / _ACCEPTED / _REJECTED, DISPUTE_…
+  termin_statusu  TEXT,
+  termin_decyzji  TEXT,                 -- decisionDueDate — „pilne” na ekranie
+  czat_aktywny    INTEGER NOT NULL DEFAULT 0,
+  zwrot_wymagany  INTEGER,
+  otwarto         TEXT,
+  zamowienie_id   TEXT,
+  kupujacy_login  TEXT,
+  oferta_id       TEXT,
+  ilosc           INTEGER,
+  powod           TEXT,
+  powod_opis      TEXT,
+  oczekiwania     TEXT NOT NULL DEFAULT '[]',
+  wiadomosci      INTEGER NOT NULL DEFAULT 0,
+  ostatnia        TEXT,
+  pobrano         TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_sprawy_status ON sprawy(konto, status, termin_decyzji);
+
+CREATE TABLE IF NOT EXISTS zamowienia (
+  id              TEXT PRIMARY KEY,     -- checkout form id
+  konto           TEXT NOT NULL,
+  kupujacy_login  TEXT,
+  status          TEXT,
+  realizacja      TEXT,                 -- fulfillment.status (NEW, PROCESSING, SENT, …)
+  rynek           TEXT,                 -- allegro-pl / -cz / -sk / -hu → język odpowiedzi
+  dostawa         TEXT,
+  kwota           REAL,
+  waluta          TEXT,
+  kupiono         TEXT,
+  zmieniono       TEXT,
+  pozycje         TEXT NOT NULL DEFAULT '[]',
+  pobrano         TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_zam_login ON zamowienia(konto, kupujacy_login, kupiono);
+
+CREATE TABLE IF NOT EXISTS przesylki (
+  zamowienie_id   TEXT NOT NULL,
+  numer           TEXT NOT NULL,        -- waybill
+  przewoznik      TEXT,                 -- carrierId (ALLEGRO, INPOST, DHL, PACKETA, …)
+  status          TEXT,                 -- ostatni status śledzenia
+  status_czas     TEXT,
+  status_opis     TEXT,
+  sprawdzono      TEXT,
+  PRIMARY KEY (zamowienie_id, numer)
+);
+
+CREATE TABLE IF NOT EXISTS stan (
+  klucz   TEXT PRIMARY KEY,
+  wartosc TEXT,
+  czas    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+`);
+
+const stan = {
+  get: (k) => db.prepare('SELECT wartosc FROM stan WHERE klucz = ?').get(k)?.wartosc ?? null,
+  set: (k, v) => db.prepare(`INSERT INTO stan (klucz, wartosc, czas) VALUES (?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT (klucz) DO UPDATE SET wartosc = excluded.wartosc, czas = CURRENT_TIMESTAMP`).run(k, v == null ? null : String(v)),
+};
+
+// Upsert wiersza z obiektu (kolumny = klucze obiektu; `pobrano` zawsze teraz).
+function zapisz(tabela, wiersz, klucz = ['id']) {
+  const kol = Object.keys(wiersz);
+  const aktual = kol.filter((k) => !klucz.includes(k)).map((k) => `${k} = excluded.${k}`);
+  const maPobrano = ['watki', 'wiadomosci', 'sprawy', 'zamowienia'].includes(tabela);
+  const sql = `INSERT INTO ${tabela} (${kol.join(', ')}) VALUES (${kol.map(() => '?').join(', ')})
+    ON CONFLICT (${klucz.join(', ')}) DO UPDATE SET ${[...aktual, ...(maPobrano ? ['pobrano = CURRENT_TIMESTAMP'] : [])].join(', ')}`;
+  db.prepare(sql).run(...kol.map((k) => wiersz[k]));
+}
+
+module.exports = { db, DB_PATH, stan, zapisz };

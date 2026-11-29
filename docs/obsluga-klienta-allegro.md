@@ -96,6 +96,26 @@ Skrypt jednorazowy na SRV (nie w repo): wyłącznie odczyt, bez `PUT …/read`, 
 
 `read` to flaga „przeczytane w panelu", nie „odpowiedziane" — wątki obsłużone mailem zostają nieprzeczytane. „Czeka na nas" liczymy sami: ostatnia wiadomość w wątku od `BUYER`/`USER`/`CONSULTANT`.
 
+## Zbudowane: synchronizacja (krok b, 2026-11-29)
+
+- `obsluga/db.js` — `db/obsluga.db` (`OBSLUGA_DB`): `watki`, `wiadomosci`, `sprawy`, `zamowienia`, `przesylki`, `stan`.
+- `obsluga/model.js` — czysta logika (testy `test/obsluga-model.test.js`): kto ma ruch (`czeka`), mapowanie API →
+  wiersze, minimalizacja danych zamówienia (sam login, bez imienia / adresu / telefonu / e-maila), kiedy śledzić.
+- `obsluga/sync-allegro.js` — przebieg na konto; worker WMS-Pricing co `OBSLUGA_MIN` (2) poza kolejką
+  (`OBSLUGA_ALLEGRO=0` wyłącza), ręcznie `node obsluga/sync-allegro.js [EKAJTEK|NATROPIE]`. Pierwszy raz
+  `OBSLUGA_DNI_START` (60) dni wstecz.
+- `pricing/allegro.js` `zapytanie(…, { accept })` — wersja zasobu (`allegro.BETA` dla /messaging i /sale/issues).
+- **Tylko odczyt.** Nic nie wysyła, nie woła `PUT …/read`.
+- Kontekst (zamówienia + przesyłki) tylko dla rozmówców z wątkiem czekającym albo z ruchem w 14 dni i z otwartych
+  spraw, najwyżej 60 loginów na przebieg, login najwyżej co 30 min; przesyłki dociągane przy zmianie zamówienia,
+  śledzenie co 30 min do statusu DELIVERED/RETURNED.
+
+**Próba na SRV (2026-11-29, osobna baza próbna, potem skasowana):** pierwszy przebieg 51 s — ekajtek 350 wątków
+(1722 wiadomości, 100 spraw), NaTropie 39 (201, 20); 138 zamówień, 161 przesyłek ze statusem (ALLEGRO, INPOST,
+PACKETA, DPD, DHL, POCZTA_POLSKA). Kolejne przebiegi 6–13 s. **Czeka na nas: 21 + 2 wątki, od 13 do 145 h**
+(w tym zwykłe „dziękuję" — to rozróżni dopiero klasyfikacja AI). 3 wątki ekajtek mają ≥ 20 wiadomości (ucięte
+przy pierwszym pobraniu). Autorzy wiadomości: odpowiedzi SELLER pół na pół MESSAGE_CENTER / MAIL.
+
 ## Architektura
 
 ```

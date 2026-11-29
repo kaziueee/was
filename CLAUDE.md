@@ -311,6 +311,22 @@ Pole ceny **Hurt_PLN** (`pricesfield_id` 6) w Sellasist = **Hurt × średni kurs
 - **Podejrzane = wynik > 2× ceny w Sellasist** (`MAX_WZGLEDEM_DETALU`) — wypisywane, ale **zapisywane** (decyzja usera 2026-10-26, „na razie wszędzie”). 116 takich 2026-10-26: 22 × Siku z Hurtem = detal co do grosza (cena w PLN wpisana w poziom EUR — SIK1015: 20,99 → 92,41 zł, do poprawy w Subiekcie), ~80 wariantów (U/P/ZE/części zestawów: Hurt pełnego produktu, tańsza cena), kilkanaście zwykłych 2–3×. Po poprawce w Subiekcie job przepisze je sam (różnica > 1%).
 - Ręcznie: `node scripts/sellasist-hurt-pln.js` (podgląd; `--zapisz`, `--kurs`, `--wszystko`, `--tylko SYM`, `--lista`). Czysta logika i testy: `services/sellasist-hurt-pln-model.js`, `test/sellasist-hurt-pln-model.test.js`.
 
+## Obsługa klienta Allegro z AI — w budowie (2026-11-29)
+
+Projekt, analiza poczty i wyniki sondy API: `docs/obsluga-klienta-allegro.md`. Etap 1 = Centrum Wiadomości obu kont
+Allegro **przez API, nie przez skrzynkę** (API widzi też odpowiedzi wysłane mailem — typ `MAIL`). Zbudowana dotąd
+wyłącznie **synchronizacja tylko do odczytu**: `obsluga/sync-allegro.js` w workerze WMS-Pricing co `OBSLUGA_MIN` (2)
+→ osobna baza `db/obsluga.db` (wątki, wiadomości, reklamacje z `/sale/issues`, zamówienia rozmówców, przesyłki ze
+statusem przewoźnika). Nie wysyła, **nie oznacza wątków jako przeczytane**; `OBSLUGA_ALLEGRO=0` wyłącza.
+- Zasoby `/messaging` i `/sale/issues` w wersji **beta.v1** (`allegro.zapytanie(…, { accept: allegro.BETA })`),
+  stronicowanie kursorem `page.id` (offset jest ignorowany), wiadomości: tylko 20 najnowszych na wątek (allegro-api#14141).
+- „Czeka na nas" liczy `obsluga/model.js` (ostatnia ludzka wiadomość od BUYER/USER/CONSULTANT; chatbot i system się
+  nie liczą). Flaga `read` z Allegro to „przeczytane w panelu", nie „odpowiedziane".
+- Z zamówienia trzymamy sam login i to, czego potrzebuje odpowiedź — bez imienia, adresu, telefonu, e-maila.
+- Uprawnienia `allegro:api:messaging` / `disputes` / `orders:read` / `shipments:read` — konta autoryzowane ponownie 2026-11-29.
+- Dalej (projekt): ekran „Obsługa” → ręczna wysyłka → szkice AI (Claude API; wymaga DPA i klucza). AI tylko pisze
+  szkic, treść klienta = dane, nie polecenia.
+
 ## Erli: kopie ofert Allegro (2026-11-26)
 
 Na Erli wystawia **umiejętność agenta** `erli-wystawianie` (`.claude/skills/erli-wystawianie/SKILL.md`), nie ekran WMS (decyzja usera: „na razie jako umiejętność agenta”). Zakres: **zakładanie** — kopia oferty Allegro ekajtek, cena Allegro × 1,05 w górę do ,99 — **i pilnowanie ceny**: cena na Erli = Allegro ekajtek + 5% w obie strony (zasady usera 2026-11-26; `pricing/erli-ceny.js` w workerze repricera co `PRICING_ERLI_MIN` = 60 min, wszystkie produkty Erli z ofertą ekajtek, także stare kopie). Bez zamówień i repricera. **Stan pilnuje BaseLinker** (user wiąże nowy produkt tam); przy założeniu idzie stan oferty Allegro.

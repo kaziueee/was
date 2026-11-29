@@ -806,6 +806,26 @@ if (require.main === module) {
       setTimeout(billing, 30_000);
       setInterval(billing, BILLING_MS);
     }
+    // Obsługa klienta Allegro (obsluga/sync-allegro.js → db/obsluga.db): wątki Centrum Wiadomości, reklamacje,
+    // zamówienia rozmówców i śledzenie przesyłek. POZA kolejką jak billing — sam odczyt API i własna baza; nic nie
+    // wysyła i nie oznacza wątków jako przeczytane. OBSLUGA_ALLEGRO=0 wyłącza. Projekt: docs/obsluga-klienta-allegro.md.
+    if (PLATFORMY.has('allegro') && process.env.OBSLUGA_ALLEGRO !== '0') {
+      const { synchronizuj: synchronizujObsluge } = require('../obsluga/sync-allegro');
+      const OBSLUGA_MS = interwalMsZMinut(process.env.OBSLUGA_MIN, 2, 'OBSLUGA_MIN');
+      let obslugaTrwa = false;
+      const obsluga = async () => {
+        if (obslugaTrwa) return;
+        obslugaTrwa = true;
+        try {
+          const w = await synchronizujObsluge({ log: (s) => console.error(new Date().toISOString(), s) });
+          const zmiany = w.reduce((n, x) => n + (x.zmienione || 0), 0);
+          if (zmiany || w.some((x) => x.blad || x.bledy)) console.log(new Date().toISOString(), '[pricing] obsługa Allegro:', JSON.stringify(w));
+        } catch (e) { console.error(new Date().toISOString(), '[pricing] obsługa Allegro:', e.message); }
+        finally { obslugaTrwa = false; }
+      };
+      setTimeout(obsluga, 60_000);
+      setInterval(obsluga, OBSLUGA_MS);
+    }
     // Erli: cena = Allegro ekajtek + 5% w obie strony (pricing/erli-ceny.js, zasada usera 2026-11-26) — POZA kolejką,
     // jak billing: czyta listę produktów Erli (~50 zapytań) i ceny Allegro z bazy, zmienia tylko rozjechane.
     // Hamulec PRICING_ZAPIS ≠ 1 = tylko log, bez zmian. Bez ERLI_API_KEY albo z PRICING_ERLI_CENY=0 — wyłączone.

@@ -44,6 +44,7 @@ const KONTA = {
 const API = 'https://api.allegro.pl';
 const AUTH = 'https://allegro.pl/auth/oauth';
 const MEDIA = 'application/vnd.allegro.public.v1+json';
+const BETA = 'application/vnd.allegro.beta.v1+json';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const zaokr = (x) => Math.round(x * 100) / 100;
 const iso = (ms) => new Date(ms).toISOString();
@@ -159,7 +160,8 @@ const opisBledu = (j) => (j && Array.isArray(j.errors) ? j.errors.map((e) => e.u
 
 // → { status, j, h } dla 2xx/3xx; wyjątek dla błędów (z opisem Allegro). 401 = jedno wymuszone
 // odświeżenie tokenu i ponowienie (token mógł zostać unieważniony przed czasem).
-async function zapytanie(konto, sciezka, { metoda = 'GET', query = null, body, proby = 3, timeoutMs = 60_000 } = {}) {
+// `accept`: inna wersja zasobu niż public.v1 — np. BETA dla /messaging i /sale/issues (obsługa klienta, obsluga/).
+async function zapytanie(konto, sciezka, { metoda = 'GET', query = null, body, proby = 3, timeoutMs = 60_000, accept = MEDIA } = {}) {
   const qs = query ? '?' + new URLSearchParams(Object.entries(query).flatMap(([k, v]) =>
     (Array.isArray(v) ? v : [v]).filter((x) => x != null && x !== '').map((x) => [k, String(x)]))).toString() : '';
   let odswiezony = false;
@@ -171,8 +173,8 @@ async function zapytanie(konto, sciezka, { metoda = 'GET', query = null, body, p
       // workera z blokadą „trwa” do restartu). Timeout = błąd sieci = ponowienie niżej.
       r = await fetch(`${API}${sciezka}${qs}`, {
         method: metoda,
-        headers: { Authorization: `Bearer ${token}`, Accept: MEDIA, 'Accept-Language': 'pl-PL', 'User-Agent': USER_AGENT(),
-          ...(body !== undefined ? { 'Content-Type': MEDIA } : {}) },
+        headers: { Authorization: `Bearer ${token}`, Accept: accept, 'Accept-Language': 'pl-PL', 'User-Agent': USER_AGENT(),
+          ...(body !== undefined ? { 'Content-Type': accept } : {}) },
         body: body !== undefined ? JSON.stringify(body) : undefined,
         redirect: 'manual',           // 303 z /operations = „gotowe” — chcemy go zobaczyć, nie iść za nim
         signal: AbortSignal.timeout(timeoutMs),
@@ -419,6 +421,6 @@ async function prowizjaOferty(surowa) {
 const linkiOferty = (id) => (id ? { produkt: `https://allegro.pl/oferta/${encodeURIComponent(id)}` } : null);
 
 module.exports = {
-  KONTA, USER_AGENT, skonfigurowany, kontaAutoryzowane, tokenDostepu, zapiszTokeny, postAuth, tokenWazny, czekajMs,
+  KONTA, MEDIA, BETA, USER_AGENT, skonfigurowany, kontaAutoryzowane, tokenDostepu, zapiszTokeny, postAuth, tokenWazny, czekajMs,
   api, zapytanie, wszystkieOferty, ofertaPoId, ustawCeneZagr, regulyRynku, przywrocRegule, login, trescTokenu, zapytaniePodgladu, stawkaZPodgladu, prowizjaOferty, doOferty, kluczeOfert, skuGt, zOferty, zmianaCeny, ustawCene, linkiOferty,
 };

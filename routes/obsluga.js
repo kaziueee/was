@@ -1,19 +1,22 @@
 'use strict';
 
 // Ekran „Obsługa” (desktop) — odczyt db/obsluga.db, którą pisze synchronizacja w workerze WMS-Pricing
-// (obsluga/sync-allegro.js). Ta trasa nie wysyła wiadomości i nie dotyka Allegro; jedyny zapis to lokalne „załatwione”.
+// (obsluga/sync-allegro.js). Ta trasa nie wysyła wiadomości i nie dotyka Allegro; zapisuje tylko lokalne „załatwione”
+// i szkice AI (obsluga/szkic.js — Claude API dostaje treść rozmowy bez loginu, numeru zamówienia i danych adresowych).
 // Dostęp: admin + biuro (app.js, auth.wymagajRoli) — także na odczyt, bo to dane osobowe klientów.
 // Projekt: docs/obsluga-klienta-allegro.md.
 //
 //   GET /api/obsluga/podsumowanie   — liczniki per konto + czas ostatniej synchronizacji
 //   GET /api/obsluga/watki          — lista (?konto=&widok=czeka|problem|zalatwione|wszystkie&szukaj=&limit=)
-//   POST /api/obsluga/watki/:id/zalatwione — ręczne „załatwione” bez wysyłki ({cofnij:true} zdejmuje); JEDYNY zapis tej trasy
+//   POST /api/obsluga/watki/:id/zalatwione — ręczne „załatwione” bez wysyłki ({cofnij:true} zdejmuje)
+//   POST /api/obsluga/watki/:id/szkic, /sprawy/:id/szkic — szkic odpowiedzi AI ({wskazowka}); tylko tekst do skopiowania
 //   GET /api/obsluga/watki/:id      — wątek: wiadomości, zamówienia rozmówcy z przesyłkami, sprawy, towar ze stanem
 //   GET /api/obsluga/sprawy         — reklamacje i dyskusje (?konto=&widok=otwarte|wszystkie&szukaj=)
 //   GET /api/obsluga/sprawy/:id     — sprawa: rozmowa, zamówienie z przesyłką, towar, wątki tego klienta
 
 const express = require('express');
 const { db, stan } = require('../obsluga/db');
+const szkice = require('../obsluga/szkic');
 
 const router = express.Router();
 
@@ -113,9 +116,9 @@ async function towaryDlaOfert(konto, ofertyIdy) {
   return { towary, gt_ok: gtOk };
 }
 
-router.get('/watki/:id', async (req, res) => {
-  const w = db.prepare(`SELECT w.*, ${CZEKA_WATEK} AS czeka FROM watki w WHERE w.id = ?`).get(req.params.id);
-  if (!w) return res.status(404).json({ blad: 'Nie ma takiego wątku (może jeszcze się nie zsynchronizował)' });
+async function zbierzWatek(id) {
+  const w = db.prepare(`SELECT w.*, ${CZEKA_WATEK} AS czeka FROM watki w WHERE w.id = ?`).get(id);
+  if (!w) return null;
   const wiadomosci = db.prepare(`SELECT id, czas, typ, autor_login, autor_rola, tekst, temat, oferta_id, zamowienie_id, zalaczniki, ma_dodatkowe
       FROM wiadomosci WHERE watek_id = ? ORDER BY czas ASC`).all(w.id)
     .map((m) => ({ ...m, zalaczniki: json(m.zalaczniki, []) }));
@@ -131,12 +134,40 @@ router.get('/watki/:id', async (req, res) => {
     .all(w.konto, w.rozmowca_login).map((s) => ({ ...s, oczekiwania: json(s.oczekiwania, []) })) : [];
   const oferty = [...zam.flatMap((z) => z.pozycje.map((p) => p.oferta_id)), ...wiadomosci.map((m) => m.oferta_id)];
   const { towary, gt_ok } = await towaryDlaOfert(w.konto, oferty);
-  res.json({
+  return {
     watek: { ...w, konto_nazwa: KONTA[w.konto] || w.konto },
     wiadomosci, zamowienia: zam, sprawy, towary, gt_ok,
     kontekst_pobrano: w.rozmowca_login ? stan.get(`kontekst_${w.konto}_${w.rozmowca_login}`) : null,
-  });
+  };
+}
+
+router.get('/watki/:id', async (req, res) => {
+  const d = await zbierzWatek(req.params.id);
+  if (!d) return res.status(404).json({ blad: 'Nie ma takiego wątku (może jeszcze się nie zsynchronizował)' });
+  res.json({ ...d, szkic: szkice.ostatniSzkic('watek', d.watek.id), ai: !!process.env.ANTHROPIC_API_KEY });
 });
+
+// Szkic odpowiedzi AI dla wątku (obsluga/szkic.js). Nic nie wysyła — zwraca tekst do skopiowania.
+// Body: { wskazowka?: string } — wskazówka pracownika dla AI.
+router.post('/watki/:id/szkic', express.json(), async (req, res) => {
+  const d = await zbierzWatek(req.params.id);
+  if (!d) return res.status(404).json({ blad: 'Nie ma takiego wątku' });
+  await odpowiedzSzkicem(req, res, { rodzaj: 'watek', id: d.watek.id, konto: d.watek.konto, watek: d.watek,
+    wiadomosci: d.wiadomosci, zamowienia: d.zamowienia, towary: d.towary });
+});
+
+async function odpowiedzSzkicem(req, res, kontekst) {
+  const wskazowka = String(req.body?.wskazowka || '').slice(0, 1000);
+  const kto = req.uzytkownik?.imie || null;
+  try {
+    const s = await szkice.przygotujSzkic(kontekst, { wskazowka, kto });
+    require('../services/audyt').zapisz({ uzytkownik: kto, akcja: 'obsluga_szkic',
+      szczegoly: { obiekt: kontekst.rodzaj, id: kontekst.id, konto: kontekst.konto, kategoria: s.kategoria, model: s.model, koszt_usd: s.koszt_usd } });
+    res.json({ ok: true, szkic: s });
+  } catch (e) {
+    res.status(e.status || 502).json({ blad: e.message });
+  }
+}
 
 // „Załatwione” — zdejmuje wątek z „Czeka na nas” bez wysyłania czegokolwiek klientowi (np. samo „dziękuję”).
 // Zapis tylko w db/obsluga.db + Log zmian. Nowa wiadomość klienta przywraca wątek sama (CZEKA_WATEK).
@@ -184,9 +215,9 @@ router.get('/sprawy', (req, res) => {
   res.json({ sprawy: wiersze.map((x) => ({ ...x, oczekiwania: json(x.oczekiwania, []), konto_nazwa: KONTA[x.konto] || x.konto })), limit });
 });
 
-router.get('/sprawy/:id', async (req, res) => {
-  const s = db.prepare(`SELECT s.*, ${CZEKA_SPRAWA} AS czeka FROM sprawy s WHERE s.id = ?`).get(req.params.id);
-  if (!s) return res.status(404).json({ blad: 'Nie ma takiej sprawy (może jeszcze się nie zsynchronizowała)' });
+async function zbierzSprawe(id) {
+  const s = db.prepare(`SELECT s.*, ${CZEKA_SPRAWA} AS czeka FROM sprawy s WHERE s.id = ?`).get(id);
+  if (!s) return null;
   const wiadomosci = db.prepare(`SELECT id, czas, autor_login, autor_rola, tekst, zalaczniki FROM sprawy_wiadomosci
       WHERE sprawa_id = ? ORDER BY czas ASC`).all(s.id).map((m) => ({ ...m, zalaczniki: json(m.zalaczniki, []) }));
   const z = s.zamowienie_id ? db.prepare('SELECT * FROM zamowienia WHERE id = ?').get(s.zamowienie_id) : null;
@@ -195,7 +226,20 @@ router.get('/sprawy/:id', async (req, res) => {
   const { towary, gt_ok } = await towaryDlaOfert(s.konto, oferty);
   const watki = s.kupujacy_login ? db.prepare(`SELECT w.id, w.typ, w.podtyp, ${CZEKA_WATEK} AS czeka, w.ostatnia FROM watki w WHERE w.konto = ? AND w.rozmowca_login = ?
       ORDER BY w.ostatnia DESC LIMIT 5`).all(s.konto, s.kupujacy_login) : [];
-  res.json({ sprawa: { ...s, oczekiwania: json(s.oczekiwania, []), konto_nazwa: KONTA[s.konto] || s.konto }, wiadomosci, zamowienia, towary, gt_ok, watki });
+  return { sprawa: { ...s, oczekiwania: json(s.oczekiwania, []), konto_nazwa: KONTA[s.konto] || s.konto }, wiadomosci, zamowienia, towary, gt_ok, watki };
+}
+
+router.get('/sprawy/:id', async (req, res) => {
+  const d = await zbierzSprawe(req.params.id);
+  if (!d) return res.status(404).json({ blad: 'Nie ma takiej sprawy (może jeszcze się nie zsynchronizowała)' });
+  res.json({ ...d, szkic: szkice.ostatniSzkic('sprawa', d.sprawa.id), ai: !!process.env.ANTHROPIC_API_KEY });
+});
+
+router.post('/sprawy/:id/szkic', express.json(), async (req, res) => {
+  const d = await zbierzSprawe(req.params.id);
+  if (!d) return res.status(404).json({ blad: 'Nie ma takiej sprawy' });
+  await odpowiedzSzkicem(req, res, { rodzaj: 'sprawa', id: d.sprawa.id, konto: d.sprawa.konto, sprawa: d.sprawa,
+    wiadomosci: d.wiadomosci, zamowienia: d.zamowienia, towary: d.towary });
 });
 
 module.exports = router;

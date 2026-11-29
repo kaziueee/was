@@ -13,6 +13,7 @@
 //   sprawy_wiadomosci — rozmowa w sprawie (/sale/issues/{id}/chat)
 //   zamowienia  — zamówienia rozmówców: tylko pola potrzebne do odpowiedzi (bez adresu, imienia, telefonu)
 //   przesylki   — numer przesyłki + ostatni status przewoźnika
+//   szkice      — szkice odpowiedzi AI (każda próba, z kosztem i błędem)
 //   stan        — znaczniki synchronizacji
 
 const path = require('path');
@@ -132,6 +133,31 @@ CREATE TABLE IF NOT EXISTS przesylki (
   sprawdzono      TEXT,
   PRIMARY KEY (zamowienie_id, numer)
 );
+
+-- Szkice odpowiedzi AI (obsluga/szkic.js): każda próba, także nieudana (blad), z kosztem — do oceny jakości
+-- i do decyzji, które kategorie nadają się kiedyś do automatu.
+CREATE TABLE IF NOT EXISTS szkice (
+  id          INTEGER PRIMARY KEY,
+  obiekt      TEXT NOT NULL,            -- watek | sprawa
+  obiekt_id   TEXT NOT NULL,
+  konto       TEXT,
+  czas        TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  kto         TEXT,                     -- kto kliknął „Przygotuj szkic”
+  model       TEXT,
+  wskazowka   TEXT,                     -- wskazówka pracownika dla AI
+  kategoria   TEXT,
+  jezyk       TEXT,
+  szkic       TEXT,
+  szkic_pl    TEXT,
+  potrzebuje  TEXT,                     -- JSON [..] — co pracownik musi ustalić przed wysłaniem
+  pewnosc     TEXT,
+  tokeny_we   INTEGER,
+  tokeny_wy   INTEGER,
+  koszt_usd   REAL,
+  ms          INTEGER,
+  blad        TEXT                      -- NULL = szkic powstał
+);
+CREATE INDEX IF NOT EXISTS idx_szkice_obiekt ON szkice(obiekt, obiekt_id, id);
 
 CREATE TABLE IF NOT EXISTS stan (
   klucz   TEXT PRIMARY KEY,

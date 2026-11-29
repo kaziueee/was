@@ -332,8 +332,10 @@ statusem przewoźnika). Nie wysyła, **nie oznacza wątków jako przeczytane**; 
   stronicuje offsetem, nie kursorem.
   Przycisk **„Załatwione”** (np. samo „dziękuję”) zdejmuje wątek z „Czeka na nas” bez wysyłki — jedyny zapis tej
   trasy (`watki.zalatwione` + Log zmian); traci moc przy nowej wiadomości klienta.
-- Dalej (projekt): ręczna wysyłka z ekranu → szkice AI (Claude API; wymaga DPA i klucza). AI tylko pisze
-  szkic, treść klienta = dane, nie polecenia.
+- **Szkice AI** (`obsluga/szkic.js` + `szkic-model.js`, SDK `@anthropic-ai/sdk`, `claude-opus-5-5`): przycisk przy wątku
+  i reklamacji, szkic w języku klienta + PL do skopiowania; wysyła człowiek. Do modelu bez loginu, numeru zamówienia
+  i adresu; model bez narzędzi; każda próba w `szkice` z kosztem. Klucz `ANTHROPIC_API_KEY` w `.env.dpapi`.
+- Dalej: pozostałe kanały (Amazon, Kaufland, eMAG, sklep, maile) i ręczna wysyłka z ekranu.
 
 ## Erli: kopie ofert Allegro (2026-11-26)
 

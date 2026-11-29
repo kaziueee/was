@@ -87,6 +87,10 @@ function obPodlacz() {
     if (s) obPokazSprawe(s.dataset.sprawa);
   });
   el('ob-watek').addEventListener('click', (e) => {
+    const sz = e.target.closest('[data-szkic]');
+    if (sz) { obPrzygotujSzkic(sz.dataset.szkic, sz.dataset.id); return; }
+    const kop = e.target.closest('[data-kopiuj]');
+    if (kop) { obKopiuj(kop); return; }
     const w = e.target.closest('[data-idz-watek]');
     if (w) { e.preventDefault(); obPokazWatek(w.dataset.idzWatek); return; }
     const z = e.target.closest('[data-zalatwione]');
@@ -182,7 +186,7 @@ function obWidokWatku(d) {
   const ucieta = d.wiadomosci.length >= 20
     ? '<p class="hint">Allegro oddaje 20 ostatnich wiadomości wątku — starsze mogą tu nie być widoczne. Całość: panel Allegro.</p>' : '';
   const rozmowa = `<div class="ob-rozmowa">${ucieta}${d.wiadomosci.map(obWiadomosc).join('') || '<p class="hint">Brak wiadomości.</p>'}</div>`;
-  return `${naglowek}<div class="ob-watek-uklad">${rozmowa}<div class="ob-kontekst">${obKontekst(d)}</div></div>`;
+  return `${naglowek}<div class="ob-watek-uklad"><div>${rozmowa}${obSzkicBox(d, 'watek', w.id)}</div><div class="ob-kontekst">${obKontekst(d)}</div></div>`;
 }
 
 // „Załatwione” = zdejmij z „Czeka na nas” bez wysyłki (np. samo „dziękuję”). Wraca przy nowej wiadomości klienta.
@@ -329,5 +333,77 @@ function obWidokSprawy(d) {
   const watki = d.watki.length ? `<div class="ob-karta"><b>Wątki tego klienta</b>${d.watki.map((w) =>
     `<div><a href="#obsluga" data-idz-watek="${obEsc(w.id)}">${w.typ === 'POST_PURCHASE_ISSUE' ? 'Problem z zakupem' : 'wiadomość'} · ${obCzas(w.ostatnia)}</a>${w.czeka ? ' <span class="ob-czeka">czeka</span>' : ''}</div>`).join('')}</div>` : '';
   const kontekst = obKontekst({ ...d, sprawy: [], watek: { rozmowca_rola: 'BUYER', zamowienie_id: s.zamowienie_id }, kontekst_pobrano: null });
-  return `${naglowek}<div class="ob-watek-uklad"><div>${opis}${rozmowa}</div><div class="ob-kontekst">${watki}${kontekst}</div></div>`;
+  return `${naglowek}<div class="ob-watek-uklad"><div>${opis}${rozmowa}${obSzkicBox(d, 'sprawa', s.id)}</div><div class="ob-kontekst">${watki}${kontekst}</div></div>`;
+}
+
+// --- Szkic odpowiedzi AI (obsluga/szkic.js) -------------------------------------------------------------------------
+// Tylko tekst do skopiowania: odpowiedź wysyła człowiek w panelu Allegro (albo mailem).
+
+const OB_KATEGORIA = {
+  gdzie_paczka: 'gdzie paczka', zwrot: 'zwrot', reklamacja: 'reklamacja', anulowanie_zmiana: 'anulowanie / zmiana',
+  faktura: 'faktura', pytanie_o_produkt: 'pytanie o produkt', platnosc: 'płatność', zakonczone: 'zakończone przez klienta', inne: 'inne',
+};
+
+function obSzkicBox(d, rodzaj, id) {
+  if (!d.ai) {
+    return '<div class="ob-szkic"><p class="hint">Szkice AI: brak klucza Claude API na serwerze.</p></div>';
+  }
+  return `<div class="ob-szkic" id="ob-szkic">
+    <div class="ob-szkic-gora"><b>Szkic odpowiedzi (AI)</b>
+      <input type="text" id="ob-wskazowka" placeholder="Wskazówka dla AI (opcjonalnie), np. zaproponuj wysłanie ponownie" maxlength="500">
+      <button type="button" class="btn btn-small btn-primary" data-szkic="${rodzaj}" data-id="${obEsc(id)}">✨ Przygotuj szkic</button>
+    </div>
+    <div id="ob-szkic-wynik">${d.szkic ? obWynikSzkicu(d.szkic) : ''}</div>
+  </div>`;
+}
+
+function obWynikSzkicu(s) {
+  const potrz = (s.potrzebuje || []).length
+    ? `<div class="ob-potrzebuje"><b>Przed wysłaniem ustal:</b><ul>${s.potrzebuje.map((p) => `<li>${obEsc(p)}</li>`).join('')}</ul></div>` : '';
+  const pew = { wysoka: 'badge-ok', srednia: 'badge-warn', niska: 'badge-err' }[s.pewnosc] || 'badge-neutral';
+  const inny = s.jezyk && s.jezyk !== 'pl';
+  return `<div class="ob-szkic-meta">
+      <span class="badge badge-info">${obEsc(OB_KATEGORIA[s.kategoria] || s.kategoria || '')}</span>
+      <span class="badge ${pew}">pewność: ${obEsc(s.pewnosc || '?')}</span>
+      <span class="ob-szary ob-maly">${obEsc(s.model || '')}${s.czas ? ` · ${obEsc(formatDatetime(s.czas))}` : ''}${s.kto ? ` · ${obEsc(s.kto)}` : ''}</span>
+    </div>
+    ${potrz}
+    <label class="ob-maly">Do wysłania${inny ? ` (${obEsc(s.jezyk)})` : ''} — możesz poprawić przed skopiowaniem:</label>
+    <textarea class="ob-szkic-tekst" id="ob-szkic-tekst" rows="6">${obEsc(s.szkic)}</textarea>
+    <div class="ob-szkic-przyciski"><button type="button" class="btn btn-small" data-kopiuj="ob-szkic-tekst">📋 Kopiuj</button>
+      <span class="ob-szary ob-maly">Szkic AI — przeczytaj przed wysłaniem. Wysyłasz w panelu Allegro.</span></div>
+    ${inny ? `<details class="ob-szkic-pl" open><summary>Po polsku (dla Ciebie)</summary><div class="ob-wiad-tekst">${obEsc(s.szkic_pl)}</div></details>` : ''}`;
+}
+
+async function obPrzygotujSzkic(rodzaj, id) {
+  const wynik = el('ob-szkic-wynik');
+  const przycisk = el('ob-szkic').querySelector('[data-szkic]');
+  przycisk.disabled = true;
+  wynik.innerHTML = '<p class="hint">AI pisze szkic… (kilka–kilkanaście sekund)</p>';
+  try {
+    const d = await api(`/api/obsluga/${rodzaj === 'sprawa' ? 'sprawy' : 'watki'}/${encodeURIComponent(id)}/szkic`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ wskazowka: el('ob-wskazowka').value || '' }),
+    });
+    // Odpowiedź może przyjść, gdy ktoś już przełączył się na inny wątek — wtedy nie nadpisujemy cudzego widoku.
+    if (!el('ob-szkic') || el('ob-szkic').querySelector('[data-szkic]')?.dataset.id !== id) return;
+    el('ob-szkic-wynik').innerHTML = obWynikSzkicu({ ...d.szkic, kto: operator() });
+  } catch (e) {
+    if (el('ob-szkic-wynik')) el('ob-szkic-wynik').innerHTML = `<p class="hint ob-blad">${obEsc(e.message)}</p>`;
+  } finally {
+    const p = el('ob-szkic')?.querySelector('[data-szkic]');
+    if (p) p.disabled = false;
+  }
+}
+
+async function obKopiuj(przycisk) {
+  const pole = el(przycisk.dataset.kopiuj);
+  try {
+    await navigator.clipboard.writeText(pole.value);
+    przycisk.textContent = '✓ Skopiowane';
+  } catch {
+    pole.select(); document.execCommand('copy');
+    przycisk.textContent = '✓ Skopiowane';
+  }
+  setTimeout(() => { przycisk.textContent = '📋 Kopiuj'; }, 2000);
 }

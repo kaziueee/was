@@ -149,6 +149,16 @@ nowej wiadomości klienta (`CZEKA_WATEK` w `routes/obsluga.js`, liczone przy odc
 oznaczone. Docelowo (z AI): rozpoznanie „zakończone przez klienta” + automatyczna odpowiedź zamykająca ze stałego
 szablonu w języku klienta, najwyżej raz na wątek, najpierw tydzień „na sucho” — ręczne oznaczenia posłużą za wzorce.
 
+**Szkice AI (2026-11-29)** — przycisk „✨ Przygotuj szkic” przy wątku i przy reklamacji (opcjonalna wskazówka dla AI),
+wynik: szkic w języku klienta do poprawienia i skopiowania + tłumaczenie PL, kategoria, pewność, lista „przed wysłaniem
+ustal”. Wysyła dalej człowiek w panelu Allegro. `obsluga/szkic-model.js` (czyste: prompt z zasadami i wzorcami firmy,
+schemat odpowiedzi, odczyt, koszt; testy `test/obsluga-szkic.test.js`) + `obsluga/szkic.js` (SDK `@anthropic-ai/sdk`,
+`client.beta.messages.create`, model `OBSLUGA_AI_MODEL` = `claude-opus-5-5`, effort `OBSLUGA_AI_EFFORT` = medium,
+`output_config.format` json_schema, `fallbacks: "default"` z betą `server-side-fallback-2026-07-01`). Do modelu nie idzie
+login, numer zamówienia ani dane adresowe; treść klienta = dane, nie polecenia; model nie ma narzędzi. Każda próba
+w `szkice` (z kosztem i błędem) + Log zmian `obsluga_szkic`. Klucz `ANTHROPIC_API_KEY` w `.env.dpapi` na SRV
+(organizacja OKITRADE, workspace „WMS-Pocztowy”, kredyty z planu Max od 30.11).
+
 **Próba na SRV (2026-11-29, osobna baza próbna, potem skasowana):** pierwszy przebieg 51 s — ekajtek 350 wątków
 (1722 wiadomości, 100 spraw), NaTropie 39 (201, 20); 138 zamówień, 161 przesyłek ze statusem (ALLEGRO, INPOST,
 PACKETA, DPD, DHL, POCZTA_POLSKA). Kolejne przebiegi 6–13 s. **Czeka na nas: 21 + 2 wątki, od 13 do 145 h**

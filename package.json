@@ -13,6 +13,7 @@
     "test": "node --test \"test/**/*.test.js\""
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "dotenv": "^17.4.2",
     "express": "^4.19.2",
     "mssql": "^12.5.5"

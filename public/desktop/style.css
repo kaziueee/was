@@ -1775,3 +1775,12 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
   .ob-uklad, .ob-watek-uklad { grid-template-columns: 1fr; }
   .ob-lista, .ob-rozmowa { max-height: none; }
 }
+.ob-szkic { border-top: 1px solid #e3e3e3; margin-top: 0.75rem; padding-top: 0.6rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.ob-szkic-gora { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.ob-szkic-gora input { flex: 1; min-width: 200px; padding: 0.3rem 0.5rem; border: 1px solid #ccc; border-radius: 4px; }
+.ob-szkic-meta { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.ob-szkic-tekst { width: 100%; font: inherit; font-size: 0.92rem; padding: 0.5rem; border: 1px solid #c5dbf5; border-radius: 6px; background: #f7fbff; resize: vertical; }
+.ob-szkic-przyciski { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+.ob-potrzebuje { background: #fff3cd; border: 1px solid #e0c060; border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.88rem; }
+.ob-potrzebuje ul { margin: 0.2rem 0 0; padding-left: 1.1rem; }
+.ob-szkic-pl summary { cursor: pointer; font-size: 0.85rem; color: #555; }

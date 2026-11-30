@@ -875,9 +875,10 @@ if (require.main === module) {
         pendingTrwa = true;
         try {
           const w = await amazonPending.przebieg({ log: (s) => console.error(new Date().toISOString(), s) });
-          if (w.blad || w.zalozone?.length || w.usuniete?.length || w.bledy?.length || w.tryb === 'podglad') {
+          if (w.blad || w.zalozone?.length || w.usuniete?.length || w.numery || w.bledy?.length || w.tryb === 'podglad') {
             console.log(new Date().toISOString(), `[pricing] Amazon Pending (${w.tryb || '-'}): Pending ${w.pending}, nasze ZK ${w.nasze},`
               + ` założone ${w.zalozone?.length ?? 0}/${w.planZaloz ?? 0}, usunięte ${w.usuniete?.length ?? 0}/${w.planUsun ?? 0},`
+              + `${w.numery ? ` numer oryginału ${w.numery},` : ''}`
               + ` do sprawdzenia ${w.doSprawdzenia?.length ?? 0}${w.bledy?.length ? `, błędy ${JSON.stringify(w.bledy).slice(0, 500)}` : ''}${w.blad ? ` BŁĄD ${w.blad}` : ''}`);
           }
           stan.set('amazon_pending', JSON.stringify({ ...w, czas: new Date().toISOString() }));

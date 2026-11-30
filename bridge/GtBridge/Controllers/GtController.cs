@@ -92,6 +92,15 @@ namespace GtBridge.Controllers
             return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
         }
 
+        // POST /api/zk/numer-oryginalny - numer oryginalu w ZK z WMS (straznik jak przy usuwaniu).
+        [HttpPost("zk/numer-oryginalny")]
+        public async Task<ActionResult<ZkUsunResponse>> ZkNumer([FromBody] ZkNumerRequest request)
+        {
+            var wynik = await _sfera.UstawNumerOryginalnyZkAsync(request);
+            if (wynik.Sukces) return Ok(wynik);
+            return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
+        }
+
         [HttpPost("lok")]
         public async Task<ActionResult<DokumentResponse>> Lok([FromBody] LokRequest request)
         {

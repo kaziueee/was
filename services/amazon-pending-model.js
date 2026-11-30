@@ -55,14 +55,16 @@ function pozycjeZk(pozycje, twIdPoSymbolu, cenaNetto = null) {
 
 // Decyzje jednego przebiegu.
 //  pending:        [{ nr, kupiono, pozycje: [{ sku, ilosc }] }] — z SP-API, bieżące Pending
-//  nasze:          [{ dok_id, nr, numer, otwarte, ma_fs, utworzono }] — nasze ZK w GT (otwarte = dok_Status 7)
+//  nasze:          [{ dok_id, nr, numer, otwarte, ma_fs, utworzono, oryg }] — nasze ZK w GT (otwarte = dok_Status 7,
+//                  oryg = dok_NrPelnyOryg; numer Amazona trafia tam, żeby szukać ZK w Subiekcie po numerze zamówienia)
 //  zIntegracji:    Set numerów Amazona, dla których w GT jest ZK integracji (nie nasze)
 //  statusy:        Map nr → OrderStatus z SP-API dla naszych ZK, których nie ma już w Pending (brak wpisu = nieznany)
 //  twIdPoSymbolu:  Map symbol → tw_Id
 //  cenaNetto:      Map tw_Id → cena netto z GT (opcjonalnie; bez niej cena 0)
-// → { zaloz: [{nr, pozycje}], usun: [{dok_id, nr, powod}], doSprawdzenia: [{nr, dok_id?, powod}], pominiete: [...] }
+// → { zaloz: [{nr, pozycje}], usun: [{dok_id, nr, powod}], numer: [{dok_id, nr}], doSprawdzenia: [...], pominiete: [...] }
+//   numer = otwarte nasze ZK bez numeru Amazona w numerze oryginału (założone przed 30.11 14:00) — do uzupełnienia
 function decyzje({ pending, nasze, zIntegracji, statusy, twIdPoSymbolu, cenaNetto = null, teraz = Date.now() }) {
-  const wynik = { zaloz: [], usun: [], doSprawdzenia: [], pominiete: [] };
+  const wynik = { zaloz: [], usun: [], numer: [], doSprawdzenia: [], pominiete: [] };
   const naszePoNr = new Map();
   for (const z of nasze) {
     if (!naszePoNr.has(z.nr)) naszePoNr.set(z.nr, []);
@@ -89,9 +91,14 @@ function decyzje({ pending, nasze, zIntegracji, statusy, twIdPoSymbolu, cenaNett
       }
       if (lista.length > 1) continue;                            // dubel — człowiek, nie automat
       if (zIntegracji.has(nr)) { wynik.usun.push({ dok_id: z.dok_id, nr, powod: 'jest ZK integracji' }); continue; }
+      if (z.oryg !== undefined && String(z.oryg || '').trim() !== nr) wynik.numer.push({ dok_id: z.dok_id, nr });
       if (pendingNr.has(nr)) continue;
       const status = statusy.get(nr);
-      if (status === 'Canceled') { wynik.usun.push({ dok_id: z.dok_id, nr, powod: 'anulowane na Amazonie' }); continue; }
+      if (status === 'Canceled') {
+        wynik.numer = wynik.numer.filter((x) => x.dok_id !== z.dok_id);   // i tak znika
+        wynik.usun.push({ dok_id: z.dok_id, nr, powod: 'anulowane na Amazonie' });
+        continue;
+      }
       if (!status) continue;                                     // nie wiemy — rezerwacja zostaje
       const wiekH = (teraz - Date.parse(z.utworzono)) / 36e5;
       if (Number.isFinite(wiekH) && wiekH > LIMIT_H) {

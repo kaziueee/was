@@ -102,3 +102,14 @@ test('różne zamówienia w jednym przebiegu', () => {
   assert.equal(d.zaloz[0].nr, NR2);
   assert.equal(d.usun[0].nr, NR1);
 });
+
+test('numer oryginału: otwarte nasze ZK bez numeru Amazona → do uzupełnienia; usuwane i z numerem — nie', () => {
+  const d = m.decyzje(baza({ nasze: [nasze({ oryg: '' }), nasze({ dok_id: 7002, nr: NR2, oryg: NR2 })], pending: [{ nr: NR1, pozycje: [] }, { nr: NR2, pozycje: [] }] }));
+  assert.deepEqual(d.numer, [{ dok_id: 7001, nr: NR1 }]);
+  const anul = m.decyzje(baza({ nasze: [nasze({ oryg: '' })], statusy: new Map([[NR1, 'Canceled']]) }));
+  assert.deepEqual(anul.numer, []);
+  const integr = m.decyzje(baza({ nasze: [nasze({ oryg: '' })], zIntegracji: new Set([NR1]) }));
+  assert.deepEqual(integr.numer, []);
+  const bezPola = m.decyzje(baza({ nasze: [nasze()], pending: [{ nr: NR1, pozycje: [] }] }));   // stary wywołujący bez oryg
+  assert.deepEqual(bezPola.numer, []);
+});

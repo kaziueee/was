@@ -62,4 +62,9 @@ function usunZk({ dok_id, klucz }) {
   return wywolaj('/api/zk/usun', { method: 'POST', body: JSON.stringify({ dok_id, klucz }) });
 }
 
-module.exports = { wystawMM, pobierzStany, pobierzArtykul, zalozZk, usunZk };
+// POST /api/zk/numer-oryginalny - numer oryginalu (dok_NrPelnyOryg, max 30 znakow) w ZK z WMS; straznik jak przy usuwaniu.
+function ustawNumerZk({ dok_id, klucz, numer_oryginalny }) {
+  return wywolaj('/api/zk/numer-oryginalny', { method: 'POST', body: JSON.stringify({ dok_id, klucz, numer_oryginalny }) });
+}
+
+module.exports = { wystawMM, pobierzStany, pobierzArtykul, zalozZk, usunZk, ustawNumerZk };

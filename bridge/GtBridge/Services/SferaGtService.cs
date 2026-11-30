@@ -639,6 +639,7 @@ namespace GtBridge.Services
                         dok.Przelicz();
 
                         if (!string.IsNullOrEmpty(request.Uwagi)) dok.Uwagi = request.Uwagi;
+                        if (!string.IsNullOrEmpty(request.NumerOryginalny)) dok.NumerOryginalny = request.NumerOryginalny;
 
                         var wynik = new ZkResponse { Sukces = true, Podglad = request.Podglad };
                         OdczytajZk(dok, wynik);
@@ -700,17 +701,40 @@ namespace GtBridge.Services
         // Straznik po stronie mostu: usuwamy tylko ZK, a klucz "WMS-..." musi byc w jego uwagach - most
         // nie skasuje ZK z Sellasist ani recznego, nawet przy pomylce w dok_Id. Status (niezrealizowane,
         // bez FS) sprawdza wolajacy SQL-em, bo to stan bazy, nie obiektu Sfery.
-        public Task<ZkUsunResponse> UsunZkAsync(ZkUsunRequest request)
+        public Task<ZkUsunResponse> UsunZkAsync(ZkUsunRequest request) =>
+            OperacjaNaZkWms(request.DokId, request.Klucz, "ZK-USUN", "Usuniete", dok =>
+            {
+                dok.Usun(false);
+                return false;   // po Usun obiekt jest nieaktualny - nie zamykamy
+            });
+
+        // Numer oryginalu (dok_NrPelnyOryg, varchar 30) w ZK z WMS: Wczytaj -> straznik -> NumerOryginalny -> Zapisz.
+        public Task<ZkUsunResponse> UstawNumerOryginalnyZkAsync(ZkNumerRequest request)
         {
-            var etykieta = $"ZK-USUN dok_id={request.DokId} [{request.Klucz}]";
+            var numer = request.NumerOryginalny?.Trim() ?? "";
+            return OperacjaNaZkWms(request.DokId, request.Klucz, $"ZK-NUMER {numer}", "Numer oryginalu w", dok =>
+            {
+                if (numer.Length == 0 || numer.Length > 30) throw new OdmowaZk($"Numer oryginalu musi miec 1-30 znakow (jest {numer.Length}).");
+                dok.NumerOryginalny = numer;
+                dok.Zapisz();
+                return true;    // po Zapisz obiekt zamykamy jak po zalozeniu
+            });
+        }
+
+        // Wspolna sciezka operacji na ZK zalozonym przez WMS. Straznik po stronie mostu: tylko ZK, a klucz "WMS-..."
+        // musi byc w jego uwagach - most nie ruszy ZK z Sellasist ani recznego, nawet przy pomylce w dok_Id.
+        // akcja zwraca true, gdy obiekt trzeba jeszcze zamknac (Zamknij), false - gdy juz nie istnieje (Usun).
+        private Task<ZkUsunResponse> OperacjaNaZkWms(int dokId, string? kluczSurowy, string nazwa, string opisOk, Func<dynamic, bool> akcja)
+        {
+            var etykieta = $"{nazwa} dok_id={dokId} [{kluczSurowy}]";
             var zegar = Stopwatch.StartNew();
             Dziennik.Zapisz("zk", $"START {etykieta}");
             try
             {
-                if (request.DokId <= 0) throw new OdmowaZk("Brak dok_Id.");
-                var klucz = request.Klucz?.Trim() ?? "";
+                if (dokId <= 0) throw new OdmowaZk("Brak dok_Id.");
+                var klucz = kluczSurowy?.Trim() ?? "";
                 if (!klucz.StartsWith("WMS-", StringComparison.Ordinal) || klucz.Length < 8)
-                    throw new OdmowaZk("Klucz musi zaczynac sie od \"WMS-\" - most usuwa tylko dokumenty WMS.");
+                    throw new OdmowaZk("Klucz musi zaczynac sie od \"WMS-\" - most rusza tylko dokumenty WMS.");
 
                 var numer = NaWatkuSta(() =>
                 {
@@ -718,22 +742,21 @@ namespace GtBridge.Services
                     dynamic subiekt = Polacz();
                     try
                     {
-                        dok = subiekt.Dokumenty.Wczytaj(request.DokId);
+                        dok = subiekt.Dokumenty.Wczytaj(dokId);
                         // SuDokument.Typ po Wczytaj oddaje kod z bazy (dok_Typ: ZK = 16, FS = 2), nie wyliczenie
                         // z Dokumenty.Dodaj (-8) - sprawdzone 30.11 na Z_KAJTEK. Przyjmujemy oba zapisy ZK.
                         int typ = (int)dok.Typ;
-                        if (typ != DokTypZK && typ != SubiektDokumentZK) throw new OdmowaZk($"dok_Id {request.DokId} to nie ZK (typ {typ}).");
+                        if (typ != DokTypZK && typ != SubiektDokumentZK) throw new OdmowaZk($"dok_Id {dokId} to nie ZK (typ {typ}).");
                         string uwagi = Convert.ToString(dok.Uwagi) ?? "";
                         if (!uwagi.Contains(klucz, StringComparison.Ordinal))
-                            throw new OdmowaZk($"W uwagach dok_Id {request.DokId} nie ma klucza {klucz} - to nie ZK z WMS.");
+                            throw new OdmowaZk($"W uwagach dok_Id {dokId} nie ma klucza {klucz} - to nie ZK z WMS.");
                         string nr = Convert.ToString(dok.NumerPelny) ?? "";
-                        dok.Usun(false);
-                        dok = null;   // po Usun obiekt jest nieaktualny - nie zamykamy
+                        if (!akcja(dok)) dok = null;
                         return nr;
                     }
                     catch (Exception ex) when (CzyZerwanie(ex))
                     {
-                        PorzucSesje("zerwana przy usuwaniu ZK");
+                        PorzucSesje($"zerwana przy {nazwa}");
                         dok = null;
                         throw;
                     }
@@ -743,16 +766,16 @@ namespace GtBridge.Services
                     }
                 }, etykieta);
 
-                _stan.ZapiszOk($"Usuniete {numer}");
-                Dziennik.Zapisz("zk", $"OK usuniete {numer} po {zegar.ElapsedMilliseconds} ms :: {etykieta}");
+                _stan.ZapiszOk($"{opisOk} {numer}");
+                Dziennik.Zapisz("zk", $"OK {opisOk} {numer} po {zegar.ElapsedMilliseconds} ms :: {etykieta}");
                 return Task.FromResult(new ZkUsunResponse { Sukces = true, Numer = numer });
             }
             catch (Exception ex)
             {
                 bool biznesowy = ex is OdmowaZk || CzyBiznesowy(ex);
                 var blad = ex is OdmowaZk ? ex.Message : OpisBledu(ex);
-                if (biznesowy) _stan.ZapiszOdmowa($"Usuniecie ZK odrzucone: {blad}");
-                else _stan.ZapiszBlad($"Usuniecie ZK: {blad}");
+                if (biznesowy) _stan.ZapiszOdmowa($"{nazwa} odrzucone: {blad}");
+                else _stan.ZapiszBlad($"{nazwa}: {blad}");
                 Dziennik.Zapisz("zk", $"{(biznesowy ? "ODMOWA" : "BLAD")} po {zegar.ElapsedMilliseconds} ms :: {etykieta} :: {blad} :: {ex.GetType().Name}"
                     + (ex is COMException c ? $" HRESULT=0x{(uint)c.ErrorCode:X8}" : "") + $" :: {ex.Message}");
                 return Task.FromResult(new ZkUsunResponse { Sukces = false, Blad = blad, Rodzaj = biznesowy ? "biznesowy" : "techniczny" });

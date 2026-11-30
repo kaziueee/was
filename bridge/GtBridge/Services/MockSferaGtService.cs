@@ -97,6 +97,12 @@ namespace GtBridge.Services
             return Task.FromResult(new ZkUsunResponse { Sukces = true, Numer = $"ZK {request.DokId}/MOCK" });
         }
 
+        public Task<ZkUsunResponse> UstawNumerOryginalnyZkAsync(ZkNumerRequest request)
+        {
+            _logger.LogInformation("MOCK ZK numer: dok_id={DokId} numer={Numer}", request.DokId, request.NumerOryginalny);
+            return Task.FromResult(new ZkUsunResponse { Sukces = true, Numer = $"ZK {request.DokId}/MOCK" });
+        }
+
         public Task<DokumentResponse> WystawRwAsync(InwentaryzacjaDokumentRequest request)
         {
             _logger.LogInformation("MOCK RW: magazyn={Magazyn} pozycji={Liczba}", request.Magazyn, request.Pozycje.Count);

@@ -35,6 +35,10 @@ namespace GtBridge.Models
         [JsonPropertyName("uwagi")]
         public string? Uwagi { get; set; }
 
+        // Numer oryginalu (dok_NrPelnyOryg, max 30 znakow) - np. numer zamowienia Amazona przy ZK z Pending.
+        [JsonPropertyName("numer_oryginalny")]
+        public string? NumerOryginalny { get; set; }
+
         [JsonPropertyName("pozycje")]
         public List<ZkPozycja> Pozycje { get; set; } = new();
 
@@ -53,6 +57,20 @@ namespace GtBridge.Models
 
         [JsonPropertyName("klucz")]
         public string? Klucz { get; set; }
+    }
+
+    // Uzupelnienie numeru oryginalu w ZK zalozonym przez WMS - POST /api/zk/numer-oryginalny.
+    // Te same straznik co przy usuwaniu: klucz "WMS-..." musi byc w uwagach, dokument musi byc ZK.
+    public class ZkNumerRequest
+    {
+        [JsonPropertyName("dok_id")]
+        public int DokId { get; set; }
+
+        [JsonPropertyName("klucz")]
+        public string? Klucz { get; set; }
+
+        [JsonPropertyName("numer_oryginalny")]
+        public string? NumerOryginalny { get; set; }
     }
 
     public class ZkUsunResponse

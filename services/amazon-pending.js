@@ -38,12 +38,12 @@ async function pobierzPending(amazon) {
 
 // Nasze ZK (klucz na początku uwag) + czy mają FS.
 async function pobierzNasze(query) {
-  const r = await query(`SELECT d.dok_Id, d.dok_NrPelny, d.dok_Uwagi, d.dok_Status, d.dok_DataWyst,
+  const r = await query(`SELECT d.dok_Id, d.dok_NrPelny, d.dok_Uwagi, d.dok_Status, d.dok_DataWyst, d.dok_NrPelnyOryg,
       CASE WHEN EXISTS (SELECT 1 FROM dok__Dokument f WHERE f.dok_DoDokId = d.dok_Id AND f.dok_Typ = 2) THEN 1 ELSE 0 END AS ma_fs
     FROM dok__Dokument d WHERE d.dok_Typ = 16 AND d.dok_Uwagi LIKE @p`, { p: `${model.PREFIKS}%` });
   return r.recordset.map((d) => ({
     dok_id: d.dok_Id, nr: model.numerZKlucza(d.dok_Uwagi), numer: d.dok_NrPelny,
-    otwarte: d.dok_Status === 7, ma_fs: !!d.ma_fs, utworzono: new Date(d.dok_DataWyst).toISOString(),
+    otwarte: d.dok_Status === 7, ma_fs: !!d.ma_fs, utworzono: new Date(d.dok_DataWyst).toISOString(), oryg: d.dok_NrPelnyOryg || '',
   })).filter((z) => z.nr);
 }
 
@@ -133,6 +133,7 @@ async function przebieg({ tryb = process.env.AMAZON_PENDING_ZK, log = console.er
   if (!zapis) {
     for (const z of d.zaloz) log(`[amazon-pending] PODGLĄD załóż ZK ${z.nr}: ${z.pozycje.map((p) => `tw ${p.tw_id}×${p.ilosc} po ${p.cena_netto}`).join(', ')}`);
     for (const u of d.usun) log(`[amazon-pending] PODGLĄD usuń ZK dok_Id ${u.dok_id} (${u.nr}): ${u.powod}`);
+    if (d.numer.length) log(`[amazon-pending] PODGLĄD numer oryginału do uzupełnienia w ${d.numer.length} ZK`);
     return wynik;
   }
 
@@ -148,11 +149,21 @@ async function przebieg({ tryb = process.env.AMAZON_PENDING_ZK, log = console.er
   wynik.odlozone = d.zaloz.length - doZalozenia.length;
   for (const z of doZalozenia.slice(0, Math.max(0, ZAPISOW_NA_PRZEBIEG - Math.min(d.usun.length, ZAPISOW_NA_PRZEBIEG)))) {
     const r = await most.zalozZk({ kontrahent_id: kh, magazyn_id: mag, rezerwacja: true, pozycje: z.pozycje, podglad: false,
-      uwagi: `${model.klucz(z.nr)} | rezerwacja WMS: zamówienie Amazon czeka na płatność` });
+      numer_oryginalny: z.nr, uwagi: `${model.klucz(z.nr)} | rezerwacja WMS: zamówienie Amazon czeka na płatność` });
     if (r.ok && r.dane?.sukces) { wynik.zalozone.push({ nr: z.nr, numer: r.dane.numer }); continue; }
     wynik.bledy.push({ nr: z.nr, akcja: 'zaloz', blad: r.dane?.blad || r.blad || `HTTP ${r.status}` });
     odlozone.set(z.nr, teraz + ODLOZ_MS);
     if (r.dane?.rodzaj !== 'biznesowy') break;              // błąd techniczny / brak mostu — nie dokładamy kolejnych
+  }
+  // Numer Amazona w numerze oryginału starszych ZK — z tego, co zostało z limitu zapisów.
+  wynik.numery = 0;
+  const zostalo = ZAPISOW_NA_PRZEBIEG - wynik.usuniete.length - wynik.zalozone.length - wynik.bledy.length;
+  for (const n of d.numer.filter((x) => !odlozone.has(x.nr)).slice(0, Math.max(0, zostalo))) {
+    const r = await most.ustawNumerZk({ dok_id: n.dok_id, klucz: model.klucz(n.nr), numer_oryginalny: n.nr });
+    if (r.ok && r.dane?.sukces) { wynik.numery++; continue; }
+    wynik.bledy.push({ nr: n.nr, akcja: 'numer', blad: r.dane?.blad || r.blad || `HTTP ${r.status}` });
+    odlozone.set(n.nr, teraz + ODLOZ_MS);
+    break;
   }
   return wynik;
 }

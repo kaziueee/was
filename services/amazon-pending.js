@@ -82,10 +82,17 @@ async function mapaSymboli(query, symbole) {
   return { twIdPoSymbolu: m, cenaNetto: ceny };
 }
 
-// Zamówienia, których ZK most odrzucił — odkładamy je na godzinę, żeby jeden uparty przypadek nie zapalał
-// czerwonej kropki „Most” co 5 min (błąd techniczny Sfery = alarm w całym WMS). W pamięci procesu: restart = od nowa.
-const ODLOZ_MS = 60 * 60_000;
-const odlozone = new Map();
+// Zamówienia, których zapis most odrzucił, czekają z rosnącą karencją: 2 min → 10 min → 60 min. Pierwszy błąd bywa
+// przejściowy (0x80040F1E „nie można zapisać dokumentu” — 30.11 ZK przeszło przy ponowieniu w 254 ms), więc ponawiamy
+// szybko; uparty przypadek nie może za to zapalać czerwonej kropki „Most” co minutę. W pamięci procesu: restart = od nowa.
+const KARENCJA_MS = [2 * 60_000, 10 * 60_000, 60 * 60_000];
+const odlozone = new Map();                     // nr → termin następnej próby
+const nieudane = new Map();                     // nr → liczba kolejnych błędów
+function odloz(nr, teraz) {
+  const n = (nieudane.get(nr) || 0) + 1;
+  nieudane.set(nr, n);
+  odlozone.set(nr, teraz + KARENCJA_MS[Math.min(n, KARENCJA_MS.length) - 1]);
+}
 
 // tylko = Set numerów Amazona — przebieg ograniczony do nich (test na Z_KAJTEK jednym zamówieniem).
 async function przebieg({ tryb = process.env.AMAZON_PENDING_ZK, log = console.error, tylko = null } = {}) {
@@ -150,9 +157,9 @@ async function przebieg({ tryb = process.env.AMAZON_PENDING_ZK, log = console.er
   for (const z of doZalozenia.slice(0, Math.max(0, ZAPISOW_NA_PRZEBIEG - Math.min(d.usun.length, ZAPISOW_NA_PRZEBIEG)))) {
     const r = await most.zalozZk({ kontrahent_id: kh, magazyn_id: mag, rezerwacja: true, pozycje: z.pozycje, podglad: false,
       numer_oryginalny: z.nr, uwagi: `${model.klucz(z.nr)} | rezerwacja WMS: zamówienie Amazon czeka na płatność` });
-    if (r.ok && r.dane?.sukces) { wynik.zalozone.push({ nr: z.nr, numer: r.dane.numer }); continue; }
+    if (r.ok && r.dane?.sukces) { wynik.zalozone.push({ nr: z.nr, numer: r.dane.numer }); nieudane.delete(z.nr); continue; }
     wynik.bledy.push({ nr: z.nr, akcja: 'zaloz', blad: r.dane?.blad || r.blad || `HTTP ${r.status}` });
-    odlozone.set(z.nr, teraz + ODLOZ_MS);
+    odloz(z.nr, teraz);
     if (r.dane?.rodzaj !== 'biznesowy') break;              // błąd techniczny / brak mostu — nie dokładamy kolejnych
   }
   // Numer Amazona w numerze oryginału starszych ZK — z tego, co zostało z limitu zapisów.
@@ -160,9 +167,9 @@ async function przebieg({ tryb = process.env.AMAZON_PENDING_ZK, log = console.er
   const zostalo = ZAPISOW_NA_PRZEBIEG - wynik.usuniete.length - wynik.zalozone.length - wynik.bledy.length;
   for (const n of d.numer.filter((x) => !odlozone.has(x.nr)).slice(0, Math.max(0, zostalo))) {
     const r = await most.ustawNumerZk({ dok_id: n.dok_id, klucz: model.klucz(n.nr), numer_oryginalny: n.nr });
-    if (r.ok && r.dane?.sukces) { wynik.numery++; continue; }
+    if (r.ok && r.dane?.sukces) { wynik.numery++; nieudane.delete(n.nr); continue; }
     wynik.bledy.push({ nr: n.nr, akcja: 'numer', blad: r.dane?.blad || r.blad || `HTTP ${r.status}` });
-    odlozone.set(n.nr, teraz + ODLOZ_MS);
+    odloz(n.nr, teraz);
     break;
   }
   return wynik;

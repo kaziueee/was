@@ -10,7 +10,11 @@
 
 const model = require('./amazon-pending-model');
 
-const NA_PRZEBIEG = 80;                         // limit zapisów (załóż + usuń) na przebieg — pierwszy przebieg ~60 ZK
+const NA_PRZEBIEG = 80;                         // limit zapytań o pozycje / statusy na przebieg
+// Limit zapisów przez most na przebieg (załóż + usuń razem). Most obsługuje Sferę jednym wątkiem: 51 ZK naraz przy
+// pierwszym przebiegu (pomiar 30.11) zatrzymałoby MM z Zebr na minutę (zasada 7). 10 × ~1 s co 5 min = zaległość
+// schodzi w ~25 min, a w normalnym ruchu to i tak kilka ZK na przebieg.
+const ZAPISOW_NA_PRZEBIEG = Number(process.env.AMAZON_PENDING_NA_PRZEBIEG) || 10;
 const DNI_PENDING = 35;
 const ODSTEP_MS = 2100;                         // getOrderItems / getOrder: 0,5 zapytania/s
 const NUMER_W_TEKSCIE = /\d{3}-\d{7}-\d{7}/g;
@@ -120,16 +124,17 @@ async function przebieg({ tryb = process.env.AMAZON_PENDING_ZK, log = console.er
     return wynik;
   }
 
-  for (const z of d.zaloz.slice(0, NA_PRZEBIEG)) {
+  // Usunięcia najpierw — zwalniają rezerwację, a jest ich mało; reszta limitu na założenia.
+  for (const u of d.usun.slice(0, ZAPISOW_NA_PRZEBIEG)) {
+    const r = await most.usunZk({ dok_id: u.dok_id, klucz: model.klucz(u.nr) });
+    if (r.ok && r.dane?.sukces) wynik.usuniete.push({ nr: u.nr, numer: r.dane.numer, powod: u.powod });
+    else wynik.bledy.push({ nr: u.nr, akcja: 'usun', blad: r.dane?.blad || r.blad || `HTTP ${r.status}` });
+  }
+  for (const z of d.zaloz.slice(0, Math.max(0, ZAPISOW_NA_PRZEBIEG - Math.min(d.usun.length, ZAPISOW_NA_PRZEBIEG)))) {
     const r = await most.zalozZk({ kontrahent_id: kh, magazyn_id: mag, rezerwacja: true, pozycje: z.pozycje, podglad: false,
       uwagi: `${model.klucz(z.nr)} | rezerwacja WMS: zamówienie Amazon czeka na płatność` });
     if (r.ok && r.dane?.sukces) wynik.zalozone.push({ nr: z.nr, numer: r.dane.numer });
     else wynik.bledy.push({ nr: z.nr, akcja: 'zaloz', blad: r.dane?.blad || r.blad || `HTTP ${r.status}` });
-  }
-  for (const u of d.usun.slice(0, NA_PRZEBIEG)) {
-    const r = await most.usunZk({ dok_id: u.dok_id, klucz: model.klucz(u.nr) });
-    if (r.ok && r.dane?.sukces) wynik.usuniete.push({ nr: u.nr, numer: r.dane.numer, powod: u.powod });
-    else wynik.bledy.push({ nr: u.nr, akcja: 'usun', blad: r.dane?.blad || r.blad || `HTTP ${r.status}` });
   }
   return wynik;
 }

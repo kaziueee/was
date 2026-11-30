@@ -41,6 +41,15 @@ test('Pending z samymi nieznanymi SKU → bez ZK, w pominiętych', () => {
   assert.match(d.pominiete[0].powod, /XXX/);
 });
 
+test('cena z GT: pozycja dostaje cenę netto, bez ceny wypada (OKITRADE odmawia ZK z ceną 0)', () => {
+  const ceny = new Map([[101, 12.5], [102, 0]]);
+  const r = m.pozycjeZk([{ sku: 'HASG0501', ilosc: 1 }, { sku: 'MGA540304', ilosc: 1 }], tw, ceny);
+  assert.deepEqual(r.pozycje, [{ tw_id: 101, ilosc: 1, cena_netto: 12.5 }]);
+  assert.deepEqual(r.nieznane, ['MGA540304 (brak ceny w GT)']);
+  const d = m.decyzje(baza({ pending: [{ nr: NR1, pozycje: [{ sku: 'HASG0501', ilosc: 2 }] }], cenaNetto: ceny }));
+  assert.deepEqual(d.zaloz[0].pozycje, [{ tw_id: 101, ilosc: 2, cena_netto: 12.5 }]);
+});
+
 test('Pending, dla którego integracja ma już ZK → nie zakładamy drugiego', () => {
   const d = m.decyzje(baza({ pending: [{ nr: NR1, pozycje: [{ sku: 'HASG0501', ilosc: 1 }] }], zIntegracji: new Set([NR1]) }));
   assert.equal(d.zaloz.length, 0);

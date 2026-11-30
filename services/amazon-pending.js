@@ -63,17 +63,29 @@ async function pobierzZIntegracji(query) {
   return s;
 }
 
+// symbol → tw_Id oraz tw_Id → cena netto (Specjalna, a bez niej Detaliczna) — patrz pozycjeZk w modelu.
 async function mapaSymboli(query, symbole) {
   const m = new Map();
+  const ceny = new Map();
   const lista = [...new Set(symbole.filter(Boolean))];
   for (let i = 0; i < lista.length; i += 500) {
     const czesc = lista.slice(i, i + 500);
-    const r = await query(`SELECT tw_Id, tw_Symbol FROM tw__Towar WHERE tw_Symbol IN (${czesc.map((_, j) => '@s' + j).join(',')})`,
-      Object.fromEntries(czesc.map((s, j) => ['s' + j, s])));
-    for (const w of r.recordset) m.set(w.tw_Symbol, w.tw_Id);
+    const r = await query(`SELECT t.tw_Id, t.tw_Symbol, c.tc_CenaNetto3 AS c3, c.tc_CenaNetto1 AS c1
+      FROM tw__Towar t LEFT JOIN tw_Cena c ON c.tc_IdTowar = t.tw_Id WHERE t.tw_Symbol IN (${czesc.map((_, j) => '@s' + j).join(',')})`,
+    Object.fromEntries(czesc.map((s, j) => ['s' + j, s])));
+    for (const w of r.recordset) {
+      m.set(w.tw_Symbol, w.tw_Id);
+      const cena = Number(w.c3) > 0 ? Number(w.c3) : Number(w.c1) > 0 ? Number(w.c1) : 0;
+      ceny.set(w.tw_Id, Math.round(cena * 100) / 100);
+    }
   }
-  return m;
+  return { twIdPoSymbolu: m, cenaNetto: ceny };
 }
+
+// Zamówienia, których ZK most odrzucił — odkładamy je na godzinę, żeby jeden uparty przypadek nie zapalał
+// czerwonej kropki „Most” co 5 min (błąd techniczny Sfery = alarm w całym WMS). W pamięci procesu: restart = od nowa.
+const ODLOZ_MS = 60 * 60_000;
+const odlozone = new Map();
 
 // tylko = Set numerów Amazona — przebieg ograniczony do nich (test na Z_KAJTEK jednym zamówieniem).
 async function przebieg({ tryb = process.env.AMAZON_PENDING_ZK, log = console.error, tylko = null } = {}) {
@@ -100,7 +112,7 @@ async function przebieg({ tryb = process.env.AMAZON_PENDING_ZK, log = console.er
     await sleep(ODSTEP_MS);
   }
   const zPozycjami = pending.filter((o) => o.pozycje);
-  const twIdPoSymbolu = await mapaSymboli(query, zPozycjami.flatMap((o) => o.pozycje.map((p) => p.sku)));
+  const { twIdPoSymbolu, cenaNetto } = await mapaSymboli(query, zPozycjami.flatMap((o) => o.pozycje.map((p) => p.sku)));
 
   // Status naszych ZK, których zamówienia nie ma już w Pending i nie ma ZK integracji.
   const pendingNr = new Set(pending.map((o) => o.nr));
@@ -114,12 +126,12 @@ async function przebieg({ tryb = process.env.AMAZON_PENDING_ZK, log = console.er
   }
 
   const d = model.decyzje({ pending: zPozycjami.concat(pending.filter((o) => !o.pozycje).map((o) => ({ ...o, pozycje: [] }))),
-    nasze, zIntegracji, statusy, twIdPoSymbolu });
+    nasze, zIntegracji, statusy, twIdPoSymbolu, cenaNetto });
   const wynik = { tryb: zapis ? 'zapis' : 'podglad', pending: pending.length, nasze: nasze.length,
     zalozone: [], usuniete: [], bledy: [], doSprawdzenia: d.doSprawdzenia, pominiete: d.pominiete,
     planZaloz: d.zaloz.length, planUsun: d.usun.length };
   if (!zapis) {
-    for (const z of d.zaloz) log(`[amazon-pending] PODGLĄD załóż ZK ${z.nr}: ${z.pozycje.map((p) => `tw ${p.tw_id}×${p.ilosc}`).join(', ')}`);
+    for (const z of d.zaloz) log(`[amazon-pending] PODGLĄD załóż ZK ${z.nr}: ${z.pozycje.map((p) => `tw ${p.tw_id}×${p.ilosc} po ${p.cena_netto}`).join(', ')}`);
     for (const u of d.usun) log(`[amazon-pending] PODGLĄD usuń ZK dok_Id ${u.dok_id} (${u.nr}): ${u.powod}`);
     return wynik;
   }
@@ -130,11 +142,17 @@ async function przebieg({ tryb = process.env.AMAZON_PENDING_ZK, log = console.er
     if (r.ok && r.dane?.sukces) wynik.usuniete.push({ nr: u.nr, numer: r.dane.numer, powod: u.powod });
     else wynik.bledy.push({ nr: u.nr, akcja: 'usun', blad: r.dane?.blad || r.blad || `HTTP ${r.status}` });
   }
-  for (const z of d.zaloz.slice(0, Math.max(0, ZAPISOW_NA_PRZEBIEG - Math.min(d.usun.length, ZAPISOW_NA_PRZEBIEG)))) {
+  const teraz = Date.now();
+  for (const [nr, do_] of odlozone) if (do_ <= teraz) odlozone.delete(nr);
+  const doZalozenia = d.zaloz.filter((z) => !odlozone.has(z.nr));
+  wynik.odlozone = d.zaloz.length - doZalozenia.length;
+  for (const z of doZalozenia.slice(0, Math.max(0, ZAPISOW_NA_PRZEBIEG - Math.min(d.usun.length, ZAPISOW_NA_PRZEBIEG)))) {
     const r = await most.zalozZk({ kontrahent_id: kh, magazyn_id: mag, rezerwacja: true, pozycje: z.pozycje, podglad: false,
       uwagi: `${model.klucz(z.nr)} | rezerwacja WMS: zamówienie Amazon czeka na płatność` });
-    if (r.ok && r.dane?.sukces) wynik.zalozone.push({ nr: z.nr, numer: r.dane.numer });
-    else wynik.bledy.push({ nr: z.nr, akcja: 'zaloz', blad: r.dane?.blad || r.blad || `HTTP ${r.status}` });
+    if (r.ok && r.dane?.sukces) { wynik.zalozone.push({ nr: z.nr, numer: r.dane.numer }); continue; }
+    wynik.bledy.push({ nr: z.nr, akcja: 'zaloz', blad: r.dane?.blad || r.blad || `HTTP ${r.status}` });
+    odlozone.set(z.nr, teraz + ODLOZ_MS);
+    if (r.dane?.rodzaj !== 'biznesowy') break;              // błąd techniczny / brak mostu — nie dokładamy kolejnych
   }
   return wynik;
 }

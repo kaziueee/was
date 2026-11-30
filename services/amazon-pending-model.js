@@ -36,7 +36,10 @@ function numerZKlucza(uwagi) {
 
 // Pozycje zamówienia → pozycje ZK. SKU Amazona = symbol GT; nieznane SKU nie zgadujemy (np. „HASF6231-F6732-1”) —
 // pozycja wypada i idzie do raportu. Te same towary w kilku pozycjach sumujemy.
-function pozycjeZk(pozycje, twIdPoSymbolu) {
+// Cena: OKITRADE odmawia zapisu ZK z ceną 0 (Sfera 0x80040F82 przy Zapisz, sprawdzone 30.11 — podgląd przechodzi,
+// ta sama pozycja z ceną 9999 się zapisuje; Z_KAJTEK ma inne ustawienia). Amazon przy Pending nie podaje ceny, więc
+// bierzemy cenę netto z GT (cenaNetto: tw_Id → cena, Specjalna, a bez niej Detaliczna). Bez ceny pozycja wypada.
+function pozycjeZk(pozycje, twIdPoSymbolu, cenaNetto = null) {
   const suma = new Map();
   const nieznane = [];
   for (const p of pozycje || []) {
@@ -44,9 +47,10 @@ function pozycjeZk(pozycje, twIdPoSymbolu) {
     if (ilosc <= 0) continue;
     const twId = twIdPoSymbolu.get(String(p.sku || ''));
     if (!twId) { nieznane.push(String(p.sku || '')); continue; }
+    if (cenaNetto && !(cenaNetto.get(twId) > 0)) { nieznane.push(`${p.sku} (brak ceny w GT)`); continue; }
     suma.set(twId, (suma.get(twId) || 0) + ilosc);
   }
-  return { pozycje: [...suma].map(([tw_id, ilosc]) => ({ tw_id, ilosc, cena_netto: 0 })), nieznane };
+  return { pozycje: [...suma].map(([tw_id, ilosc]) => ({ tw_id, ilosc, cena_netto: cenaNetto ? cenaNetto.get(tw_id) : 0 })), nieznane };
 }
 
 // Decyzje jednego przebiegu.
@@ -55,8 +59,9 @@ function pozycjeZk(pozycje, twIdPoSymbolu) {
 //  zIntegracji:    Set numerów Amazona, dla których w GT jest ZK integracji (nie nasze)
 //  statusy:        Map nr → OrderStatus z SP-API dla naszych ZK, których nie ma już w Pending (brak wpisu = nieznany)
 //  twIdPoSymbolu:  Map symbol → tw_Id
+//  cenaNetto:      Map tw_Id → cena netto z GT (opcjonalnie; bez niej cena 0)
 // → { zaloz: [{nr, pozycje}], usun: [{dok_id, nr, powod}], doSprawdzenia: [{nr, dok_id?, powod}], pominiete: [...] }
-function decyzje({ pending, nasze, zIntegracji, statusy, twIdPoSymbolu, teraz = Date.now() }) {
+function decyzje({ pending, nasze, zIntegracji, statusy, twIdPoSymbolu, cenaNetto = null, teraz = Date.now() }) {
   const wynik = { zaloz: [], usun: [], doSprawdzenia: [], pominiete: [] };
   const naszePoNr = new Map();
   for (const z of nasze) {
@@ -70,8 +75,8 @@ function decyzje({ pending, nasze, zIntegracji, statusy, twIdPoSymbolu, teraz = 
     pendingNr.add(o.nr);
     if (naszePoNr.has(o.nr)) continue;                          // już trzymamy
     if (zIntegracji.has(o.nr)) continue;                         // integracja już ma ZK (rzadkie: Pending po imporcie)
-    const { pozycje, nieznane } = pozycjeZk(o.pozycje, twIdPoSymbolu);
-    if (nieznane.length) wynik.pominiete.push({ nr: o.nr, powod: `nieznane SKU w GT: ${nieznane.join(', ')}` });
+    const { pozycje, nieznane } = pozycjeZk(o.pozycje, twIdPoSymbolu, cenaNetto);
+    if (nieznane.length) wynik.pominiete.push({ nr: o.nr, powod: `pominięte pozycje: ${nieznane.join(', ')}` });
     if (pozycje.length) wynik.zaloz.push({ nr: o.nr, pozycje });
   }
 

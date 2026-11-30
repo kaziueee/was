@@ -91,6 +91,12 @@ namespace GtBridge.Services
             });
         }
 
+        public Task<ZkUsunResponse> UsunZkAsync(ZkUsunRequest request)
+        {
+            _logger.LogInformation("MOCK ZK usun: dok_id={DokId} klucz={Klucz}", request.DokId, request.Klucz);
+            return Task.FromResult(new ZkUsunResponse { Sukces = true, Numer = $"ZK {request.DokId}/MOCK" });
+        }
+
         public Task<DokumentResponse> WystawRwAsync(InwentaryzacjaDokumentRequest request)
         {
             _logger.LogInformation("MOCK RW: magazyn={Magazyn} pozycji={Liczba}", request.Magazyn, request.Pozycje.Count);

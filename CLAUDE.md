@@ -358,6 +358,17 @@ statusem przewoźnika). Nie wysyła, **nie oznacza wątków jako przeczytane**; 
   w „Wysłanych”, więc przyszła wysyłka z ekranu rozwiąże to sama.
 - Dalej: zgłoszenia Kaufland przez API, ręczna wysyłka z ekranu.
 
+## Amazon Pending: rezerwacja przez ZK (2026-11-30)
+
+Zamówienie Amazona przed autoryzacją płatności (**Pending**) zbija stan tylko na Amazonie — Sellasist / BaseLinker pobiera je dopiero po opłaceniu. Do tego czasu GT nie ma ZK, SubLinker wysyła na inne kanały pełny stan i ostatnia sztuka sprzedaje się drugi raz; po płatności zostaje anulowanie z naszej strony (Cancellation Rate, negatywy). Pomiar 30.11: **63 zamówienia Pending naraz**, ~40 starszych niż 12 h (najstarsze 8 dni, m.in. płatność „Invoice”), 7 z nich na towar, którego dostępny stan już nie starczał.
+
+- **Na każde zamówienie Pending osobne ZK z rezerwacją na K4** (decyzja usera: per zamówienie, nie jedno zbiorcze — zbiorcze otwarte w Subiekcie blokowałoby ochronę wszystkich naraz). Uwagi: `WMS-AMZ-PENDING:<nr Amazona> | …`. SubLinker odejmuje rezerwacje od stanu wysyłanego na kanały (potwierdził user), więc ZK działa jak blokada sztuki.
+- **Stanem jest GT, bez własnej tabeli**: nasze ZK = te z kluczem w uwagach. Opłacone → czekamy na ZK integracji z tym numerem Amazona (numer siedzi w `dok_Uwagi`, pomiar: 8328 ZK z 75 dni), potem usuwamy nasze — przez chwilę rezerwacja podwójna, bezpieczny kierunek. Canceled → usuwamy. Status nieznany (SP-API padło) → nic. Opłacone bez ZK integracji > 72 h, nasze ZK zrealizowane / z FS, dubel → „do sprawdzenia” (`stan.amazon_pending` w pricing.db), automat tego nie rusza.
+- Job `services/amazon-pending.js` w workerze WMS-Pricing (co `AMAZON_PENDING_MIN` = 5 min), czysta logika `services/amazon-pending-model.js` (testy `test/amazon-pending-model.test.js`). **`AMAZON_PENDING_ZK`**: `1` = zapis, `podglad` = same decyzje w logu, brak = wyłączone. `AMAZON_PENDING_KH_ID` = kontrahent ZK (bez niego zapis odmawia), `AMAZON_PENDING_MAG_ID` = magazyn (4 = K4). Ceny pozycji 0 (Amazon przy Pending ich nie podaje), SKU = symbol GT, nieznane SKU wypada do raportu.
+- **Most usuwa tylko swoje** (`POST /api/zk/usun`): klucz musi zaczynać się od `WMS-` i być w uwagach, dokument musi być ZK. Uwaga: `SuDokument.Typ` po `Wczytaj` oddaje `dok_Typ` (ZK = 16), nie wyliczenie z `Dodaj` (−8).
+- Analiza sprzedaży pomija te ZK (`ZK_BEZ_FS` w `analiza-dane.js`) — inaczej każde Pending liczyłoby się dwa razy. Na Uzupełnieniach rezerwacja z nich wpada w kanał „nieklasyfikowane” (to prawdziwa rezerwacja, więc zostaje widoczna).
+- Test 30.11 na Z_KAJTEK (kopia mostu `C:\Users\Adm\most-pending`, :5001): ZK 15155/2026 założone (rezerwacja K4 2 → 4), drugi przebieg bez dubla, usunięte (4 → 2), strażnik odrzucił obce ZK, klucz bez `WMS-` i FS. **Pułapka testu:** ubity most zostawia ukrytego Subiekta (dziecko po PID rodzica) — zamykaj oba.
+
 ## Erli: kopie ofert Allegro (2026-11-26)
 
 Na Erli wystawia **umiejętność agenta** `erli-wystawianie` (`.claude/skills/erli-wystawianie/SKILL.md`), nie ekran WMS (decyzja usera: „na razie jako umiejętność agenta”). Zakres: **zakładanie** — kopia oferty Allegro ekajtek, cena Allegro × 1,05 w górę do ,99 — **i pilnowanie ceny**: cena na Erli = Allegro ekajtek + 5% w obie strony (zasady usera 2026-11-26; `pricing/erli-ceny.js` w workerze repricera co `PRICING_ERLI_MIN` = 60 min, wszystkie produkty Erli z ofertą ekajtek, także stare kopie). Bez zamówień i repricera. **Stan pilnuje BaseLinker** (user wiąże nowy produkt tam); przy założeniu idzie stan oferty Allegro.
@@ -455,6 +466,7 @@ GET  /api/artykul/:id
 GET  /api/zdrowie          # stan mostu (nie dotyka Sfery) — czyta go routes/status.js
 POST /api/komplet          # nowy komplet (rodzaj 8) przez Sferę; tryb podglad = bez zapisu — scripts/zestaw-zaloz.js
 POST /api/zk               # zamówienie od klienta (ZK); tryb podglad = bez zapisu — scripts/zk-zaloz.js
+POST /api/zk/usun          # usuwa ZK z WMS — tylko gdy w uwagach jest podany klucz „WMS-…” (Amazon Pending)
 POST /api/inwentaryzacja/rw
 POST /api/inwentaryzacja/pw
 ```

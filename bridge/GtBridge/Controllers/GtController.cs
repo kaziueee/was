@@ -82,6 +82,16 @@ namespace GtBridge.Controllers
             return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
         }
 
+        // POST /api/zk/usun - usuniecie ZK zalozonego przez WMS (klucz "WMS-..." w uwagach).
+        // Odmowa (nie nasze ZK, zly typ) = 409, awaria = 502.
+        [HttpPost("zk/usun")]
+        public async Task<ActionResult<ZkUsunResponse>> ZkUsun([FromBody] ZkUsunRequest request)
+        {
+            var wynik = await _sfera.UsunZkAsync(request);
+            if (wynik.Sukces) return Ok(wynik);
+            return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
+        }
+
         [HttpPost("lok")]
         public async Task<ActionResult<DokumentResponse>> Lok([FromBody] LokRequest request)
         {

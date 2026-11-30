@@ -50,7 +50,10 @@ const ZLACZ_FS = `LEFT JOIN dok__Dokument zk ON zk.dok_Id = d.dok_DoDokId AND zk
   LEFT JOIN sl_Kategoria kz ON kz.kat_Id = zk.dok_KatId
   ${KRAJ}`;
 const FS_W_OKNIE = `d.dok_Typ = 2 AND d.dok_Status = 1 AND d.dok_MagId = @mag AND d.dok_DataWyst >= @od AND d.dok_DataWyst < @do`;
+// ZK rezerwujące zamówienia Amazon przed płatnością (services/amazon-pending.js) to nie sprzedaż — sprzedażą staje się
+// dopiero ZK z integracji po opłaceniu. Bez tego warunku każde zamówienie Pending liczyłoby się dwa razy.
 const ZK_BEZ_FS = `d.dok_Typ = 16 AND d.dok_MagId = @mag AND d.dok_DataWyst >= @odZk AND d.dok_DataWyst < @do
+  AND ISNULL(d.dok_Uwagi, '') NOT LIKE '${require('./amazon-pending-model').PREFIKS}%'
   AND NOT EXISTS (SELECT 1 FROM dok__Dokument x WHERE x.dok_DoDokId = d.dok_Id AND x.dok_Typ = 2)`;
 const PA_W_OKNIE = `d.dok_Typ = 21 AND d.dok_Status = 1 AND d.dok_DataWyst >= @od AND d.dok_DataWyst < @do`;
 // Koszt pozycji = rzeczywisty koszt rozchodu z GT: dostawy, z których zeszła ta sprzedaż (dok_MagRuch po mr_PozId,

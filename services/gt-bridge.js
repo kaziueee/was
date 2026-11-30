@@ -51,4 +51,15 @@ function pobierzArtykul(artykulGtId) {
   return wywolaj(`/api/artykul/${encodeURIComponent(artykulGtId)}`);
 }
 
-module.exports = { wystawMM, pobierzStany, pobierzArtykul };
+// POST /api/zk - zamowienie od klienta (ZK). Body jak ZkRequest mostu (kontrahent_id, magazyn_id, rezerwacja,
+// uwagi z kluczem, pozycje [{tw_id, ilosc, cena_netto}], podglad).
+function zalozZk(zk) {
+  return wywolaj('/api/zk', { method: 'POST', body: JSON.stringify(zk) });
+}
+
+// POST /api/zk/usun - usuwa ZK zalozone przez WMS; most odmawia, gdy w uwagach nie ma klucza "WMS-...".
+function usunZk({ dok_id, klucz }) {
+  return wywolaj('/api/zk/usun', { method: 'POST', body: JSON.stringify({ dok_id, klucz }) });
+}
+
+module.exports = { wystawMM, pobierzStany, pobierzArtykul, zalozZk, usunZk };

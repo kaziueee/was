@@ -863,6 +863,30 @@ if (require.main === module) {
       setTimeout(sellasist, 150_000);
       setInterval(sellasist, SELLASIST_MS);
     }
+    // Amazon Pending → ZK z rezerwacją w GT (services/amazon-pending.js, 2026-11-30): zamówienie przed płatnością nie
+    // trafia do GT, więc inne kanały sprzedawały tę samą sztukę. POZA kolejką — SP-API Orders + most. Tryb
+    // AMAZON_PENDING_ZK: '1' = zapis, 'podglad' = same decyzje w logu, brak = wyłączone. Wynik w stan.amazon_pending.
+    if (process.env.SPAPI_REFRESH_TOKEN && ['1', 'podglad'].includes(process.env.AMAZON_PENDING_ZK)) {
+      const amazonPending = require('../services/amazon-pending');
+      const PENDING_MS = interwalMsZMinut(process.env.AMAZON_PENDING_MIN, 5, 'AMAZON_PENDING_MIN');
+      let pendingTrwa = false;
+      const pendingZk = async () => {
+        if (pendingTrwa) return;
+        pendingTrwa = true;
+        try {
+          const w = await amazonPending.przebieg({ log: (s) => console.error(new Date().toISOString(), s) });
+          if (w.blad || w.zalozone?.length || w.usuniete?.length || w.bledy?.length || w.tryb === 'podglad') {
+            console.log(new Date().toISOString(), `[pricing] Amazon Pending (${w.tryb || '-'}): Pending ${w.pending}, nasze ZK ${w.nasze},`
+              + ` założone ${w.zalozone?.length ?? 0}/${w.planZaloz ?? 0}, usunięte ${w.usuniete?.length ?? 0}/${w.planUsun ?? 0},`
+              + ` do sprawdzenia ${w.doSprawdzenia?.length ?? 0}${w.bledy?.length ? `, błędy ${JSON.stringify(w.bledy).slice(0, 500)}` : ''}${w.blad ? ` BŁĄD ${w.blad}` : ''}`);
+          }
+          stan.set('amazon_pending', JSON.stringify({ ...w, czas: new Date().toISOString() }));
+        } catch (e) { console.error(new Date().toISOString(), '[pricing] Amazon Pending:', e.message); }
+        finally { pendingTrwa = false; }
+      };
+      setTimeout(pendingZk, 45_000);
+      setInterval(pendingZk, PENDING_MS);
+    }
     // Erli: cena = Allegro ekajtek + 5% w obie strony (pricing/erli-ceny.js, zasada usera 2026-11-26) — POZA kolejką,
     // jak billing: czyta listę produktów Erli (~50 zapytań) i ceny Allegro z bazy, zmienia tylko rozjechane.
     // Hamulec PRICING_ZAPIS ≠ 1 = tylko log, bez zmian. Bez ERLI_API_KEY albo z PRICING_ERLI_CENY=0 — wyłączone.

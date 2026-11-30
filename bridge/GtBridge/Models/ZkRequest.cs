@@ -43,6 +43,34 @@ namespace GtBridge.Models
         public bool Podglad { get; set; }
     }
 
+    // Usuniecie ZK zalozonego przez WMS - POST /api/zk/usun. Most usuwa WYLACZNIE ZK, ktorego uwagi
+    // zawieraja podany klucz (np. "WMS-AMZ-PENDING:302-1234567-1234567"), a klucz musi zaczynac sie od
+    // "WMS-" - inaczej odmowa. Status (niezrealizowane, bez FS) sprawdza wolajacy SQL-em przed wywolaniem.
+    public class ZkUsunRequest
+    {
+        [JsonPropertyName("dok_id")]
+        public int DokId { get; set; }
+
+        [JsonPropertyName("klucz")]
+        public string? Klucz { get; set; }
+    }
+
+    public class ZkUsunResponse
+    {
+        [JsonPropertyName("sukces")]
+        public bool Sukces { get; set; }
+
+        // Numer usunietego ZK (odczytany przed usunieciem).
+        [JsonPropertyName("numer")]
+        public string? Numer { get; set; }
+
+        [JsonPropertyName("blad")]
+        public string? Blad { get; set; }
+
+        [JsonPropertyName("rodzaj")]
+        public string? Rodzaj { get; set; }
+    }
+
     public class ZkPozycja
     {
         [JsonPropertyName("tw_id")]

@@ -31,5 +31,8 @@ namespace GtBridge.Services
         // Zaklada zamowienie od klienta (ZK). Nie rzuca - bledy w ZkResponse.Blad.
         // Podglad = ZK zbudowane i odczytane, zamkniete bez zapisu (patrz ZkRequest).
         Task<ZkResponse> ZalozZkAsync(ZkRequest request);
+
+        // Usuwa ZK zalozone przez WMS (klucz "WMS-..." w uwagach). Nie rzuca - bledy w ZkUsunResponse.Blad.
+        Task<ZkUsunResponse> UsunZkAsync(ZkUsunRequest request);
     }
 }

@@ -7,7 +7,7 @@
 
 const { query, naCzesci } = require('./gt-sql');
 const db = require('../db/database');
-const { MAGAZYNY, MAGAZYNY_RAZEM, MAGAZYNY_ZAPAS_K4, MAGAZYN_GT_ID } = require('../config/magazyny');
+const { MAGAZYNY, MAGAZYNY_RAZEM, MAGAZYNY_ZAPAS_K4, MAGAZYNY_ZK_NADSPRZEDAZ, MAGAZYN_GT_ID } = require('../config/magazyny');
 const { escapeLike, podzielNaSlowa, LIMIT_WYSZUKIWANIA } = require('./wyszukiwanie');
 const { pobierzPrzegladLokalizacji, RODZAJ_ZESTAW } = require('./gt-fields');
 // wprost z adnotacja-stref (a nie przez re-eksport z gt-fields) - czysty modul bez SQLite/GT
@@ -379,6 +379,8 @@ const REZ_RAZEM = `(${MAGAZYNY_RAZEM.map((kod) => REZ_WYRAZENIA[kod]).join(' + '
 //
 // Rownowaznosc "suma pozycji otwartych ZK = st_StanRez" jest potwierdzona na zywej bazie
 // (zob. pobierzZkRezerwujaceK4 w gt-dokumenty.js), wiec bez okna oba rachunki daja to samo.
+//
+// ZK sklepu MAG (klienci Kajtka) sie nie licza - MAGAZYNY_ZK_NADSPRZEDAZ, flaga zkDoNadsprzedazy w configu.
 const ZK_TYP = 16;
 const ZK_STATUS_OTWARTE = 7;
 const NADSPRZEDAZ_DNI = Number(process.env.WMS_NADSPRZEDAZ_DNI) || 30;
@@ -391,7 +393,7 @@ const REZ_ZK_SWIEZE = `ISNULL((
   JOIN sl_Magazyn g ON g.mag_Id = o.ob_MagId
   WHERE d.dok_Typ = ${ZK_TYP} AND d.dok_Status = ${ZK_STATUS_OTWARTE}
     AND o.ob_TowId = t.tw_Id
-    AND g.mag_Symbol IN (${MAGAZYNY_RAZEM.map((k) => `'${k}'`).join(', ')})
+    AND g.mag_Symbol IN (${MAGAZYNY_ZK_NADSPRZEDAZ.map((k) => `'${k}'`).join(', ')})
     AND d.dok_DataWyst >= DATEADD(day, -${NADSPRZEDAZ_DNI}, GETDATE())
 ), 0)`;
 

@@ -7,7 +7,11 @@ const MAGAZYNY = [
   // zapasDlaK4: false - stan w Kajtku NIE jest powodem, zeby trzymac slot na K4 (decyzja
   // usera 2026-07-19, sciezka "Czysc zera"). Do sumy "Razem" nadal sie liczy - to dwa rozne
   // pytania: "ile mam" (liczy sie) vs "czy ten towar wroci na regal zbioru" (nie wroci).
-  { kod: 'MAG', nazwa: 'Kajtek', typ: 'zewnetrzny', gtId: 1, zapasDlaK4: false },
+  //
+  // zkDoNadsprzedazy: false - ZK wystawione w sklepie (klienci Kajtka) nie licza sie do zestawienia
+  // „Nadsprzedaz” (decyzja usera 2026-11-30): to rezerwacje sklepowe, nie zamowienia internetowe.
+  // Na produkcji 30.11 jedno takie ZK (ZK 64929/2026) dawalo 3 z 6 pozycji nadsprzedazy.
+  { kod: 'MAG', nazwa: 'Kajtek', typ: 'zewnetrzny', gtId: 1, zapasDlaK4: false, zkDoNadsprzedazy: false },
   { kod: 'LS', nazwa: 'Leszno', typ: 'zewnetrzny', gtId: 6 },
   { kod: 'BRK', nazwa: 'Braki', typ: 'zewnetrzny', gtId: 10, liczDoRazem: false },
   // Reklamacje: jak BRK - towar niepelnowartosciowy, wlasna kolumna i MM w obie strony,
@@ -47,4 +51,10 @@ const MAGAZYNY_SKLEPY = MAGAZYNY
   .filter((m) => m.typ === 'zewnetrzny' && m.liczDoRazem !== false)
   .map((m) => m.kod);
 
-module.exports = { MAGAZYNY, MAGAZYNY_WMS, MAGAZYNY_ZEWNETRZNE, MAGAZYNY_RAZEM, MAGAZYNY_ZAPAS_K4, MAGAZYNY_SKLEPY, MAGAZYN_GT_ID };
+// Magazyny, ktorych otwarte ZK licza sie do „Nadsprzedazy” = Razem bez sklepu MAG (zkDoNadsprzedazy).
+// Stan, z ktorym je porownujemy, zostaje pelnym Razem - towar z MAG da sie przywiezc na zamowienie.
+const MAGAZYNY_ZK_NADSPRZEDAZ = MAGAZYNY
+  .filter((m) => m.liczDoRazem !== false && m.zkDoNadsprzedazy !== false)
+  .map((m) => m.kod);
+
+module.exports = { MAGAZYNY, MAGAZYNY_WMS, MAGAZYNY_ZEWNETRZNE, MAGAZYNY_RAZEM, MAGAZYNY_ZAPAS_K4, MAGAZYNY_SKLEPY, MAGAZYNY_ZK_NADSPRZEDAZ, MAGAZYN_GT_ID };

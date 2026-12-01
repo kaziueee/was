@@ -406,3 +406,20 @@ Prośba usera: dwa statki, statki + figurka niespodzianka (decyzja: **każdy sta
 
 - **Aktywacja (30.11 wieczorem):** 12 z 14 ofert weszło w ACTIVE samo po zatwierdzeniu kart. MAGI37027AZ1 (obie oferty) zostało INACTIVE mimo karty LISTED, a ręczne ACTIVATE (`offer-publication-commands`) odpadało z błędem programu „Współpraca w Ochronie Praw” („zarejestrowany słowny znak towarowy… produkt innej marki”). **Winna nie była nazwa „Trident”**, bo została w nazwie karty, a oferta przeszła. Winne było któreś imię figurki z opisu (Captain Goldstar, Scary Jim, Terry Bite, Madame Moo, Captain Persigold, Al Pakino, Barney Bear, Mr Rufus; najbardziej podejrzane „Barney Bear” i „Al Pakino”). Po usunięciu imion z opisu (zostało „złoty kapitan i trzech piratów”) obie oferty aktywowały się od razu. Tytuł i opis tych dwóch ofert mają „Trójząb” zamiast „Trident”. Wniosek na przyszłość: przy blokadzie Ochrony Praw najpierw zdejmij imiona postaci z opisu, dopiero potem ruszaj tytuł.
 - Automat podniósł zaraz po starcie ceny na ekajtek: 37027CZ1 i 37027EZ1 do 62,99, skrzynia 30394Z1 do 69,99 (stan 30.11 23:30).
+
+## Strzałki N1 się kończą: zestawy bez dokładanych strzałek (od 2026-12-01)
+
+NERF8636 „Nerf zestaw 10 strzałek N1” (24 szt., 5 rez. 01.12) siedzi w **21 kompletach**: Infinite NERF8631Z1–Z4, Gear Up NERF8633Z1–Z4, Strikeback NERG0218Z1–Z4, Pinpoint NERF8621Z1–Z3, Minecraft łuk NERG1120Z1–Z3 i same strzałki NERF8636Z1–Z3. Zaczynamy od Infinite (wyrzutnia ma własne 80 strzałek).
+
+- **Otwarte ZK (status 7)**: tylko `ZK 140105/2026` (Allegro, 29.11) na NERF8631Z3 ×1. Na K4 stoją 2 zmontowane Z3 (1 zarezerwowany) — ten idzie po staremu, skład Z3 w Subiekcie zmieniamy dopiero po jego wysyłce.
+- **Gdzie wystawione poza Allegro/Fenom/Erli**: tylko **Empik** (Z1–Z4 i NERF8636Z1–Z3). eMAG RO/HU/BG ma same pojedyncze produkty (NERF8631, NERF8638, NERF8639), Media Expert, Kaufland, Amazon — nic.
+- **Skład w GT**: most nie edytuje kompletów (umie tylko zakładać) — usunięcie NERF8636 z kompletu robi człowiek w Subiekcie.
+- **Miniatury** (PIL, `n1/` w scratchpadzie): wyrzutnia zawsze w pełnym rozmiarze i centralnie (zasada usera: „tarcza nie może jej spychać”), obok blok 80 strzałek z oficjalnego zdjęcia zawartości Hasbro (karta 36172, pierwsze zdjęcie), opaska na ręce jak było, dodatki z kart składników. Pliki: folder notatek `miniatury/NERF8631Z*-v4.jpg`, `nerf8631-komplet-v4.jpg`.
+- **Sklep 36552 (Z1), 01.12**: nazwa „Nerf N Series Infinite F8631 80 strzałek + Opaska na strzałki”, miniatura `ymyg4pjg.jpg`, usunięte zdjęcie „30 + 3 paczki” (`dqkstrce.jpg`), opis bez „+30”, cecha 157 „80 + 30” → „80”, `ProductsSet.Ids` = 21539 + 36172 (wyrzucone karty strzałek 34986, 35490, 35491 — BaseLinker liczy stan zestawu ze składników). Cena bez zmian (129,99).
+
+### Empik: edycja karty produktu importem P41
+
+- Karta produktu (tytuł, opis, zdjęcia) to katalog Empiku, nie oferta. Zmienia się ją importem produktów **P41** (`POST /api/products/imports`, CSV `;`) w tym samym formacie co nasze 38 importów od 09.2026: `STR_GOLD;CATALOG_CODE;PELNY_TYTUL;OPIS_PRODUKTU_PELNY;EAN;ZDJECIE_OKLADKI_PRZOD_DUZY;VAT_VALUE;DODATKOWE_ZDJECIA_1..10;600;2404;34`. Zdjęcia jako linki do sklepu (`/services/picasso/thumb/…`). Nerf: kategoria `15-12-10-5-2`, VAT `7`, producent `600=AAAHQY`, marka `34=AAAAHH`, kolor `2404=AAABSL` (skopiowane z udanego importu NERG0993).
+- **Opis Empik nie może zawierać słowa „pistolet”** (błąd 2031 w raporcie transformacji) — w wersji na Empik „wyrzutnia”.
+- Status: P42 `/api/products/imports/<id>`, raporty `error_report`, `transformation_error_report`, `new_product_report`. Odrzucenia z historii: „EAN: Wartość jest już ustawiona w innym produkcie” (karta istnieje u kogoś innego), GS1 bez danych EAN.
+- **Test Z1, 01.12**: import 9235531 odrzucony („pistolet”), **9235542** przeszedł transformację, status SENT — czeka na przetworzenie przez Empik (do rana). Do sprawdzenia: czy aktualizuje istniejącą kartę p1745483707 (tytuł, miniatura). Skrypty na SRV: `C:\Users\Adm\_n1empimp.js` (CSV + wysyłka, `--zapisz`), `_n1empst.js <import_id>` (status + tytuł z P31).

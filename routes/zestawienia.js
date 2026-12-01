@@ -2,6 +2,7 @@ const express = require('express');
 const gtProdukty = require('../services/gt-produkty');
 const gtDokumenty = require('../services/gt-dokumenty');
 const doRozlozenia = require('../services/do-rozlozenia');
+const gtZestawy = require('../services/gt-zestawy');
 
 const router = express.Router();
 
@@ -75,6 +76,18 @@ router.get('/nadsprzedaz', async (req, res) => {
     res.json({ produkty: r.produkty, razem: r.total });
   } catch (err) {
     res.status(503).json({ blad: 'Nie mozna pobrac danych z GT (baza niedostepna). Sprobuj ponownie.' });
+  }
+});
+
+// GET /api/zestawienia/zestawy-do-zmontowania - zestawy, ktore ZK zarezerwowalo na K4, a automat ich nie
+// zmontowal (brak skladnikow w chwili przebiegu - do takiego ZK juz nie wraca). Plan montazu
+// z zestawami w zestawach: services/zestawy-model.js (planMontazu).
+router.get('/zestawy-do-zmontowania', async (req, res) => {
+  try {
+    const pozycje = await gtZestawy.pobierzDoZmontowania();
+    res.json({ pozycje, razem: pozycje.length });
+  } catch (err) {
+    res.status(503).json({ blad: 'Nie mozna pobrac zestawow do zmontowania z GT (baza niedostepna). Sprobuj ponownie.' });
   }
 });
 

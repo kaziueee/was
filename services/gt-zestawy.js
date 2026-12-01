@@ -25,7 +25,7 @@
 
 const { query, naCzesci } = require('./gt-sql');
 const { MAGAZYNY_RAZEM } = require('../config/magazyny');
-const { ileDoZlozenia } = require('./zestawy-model');
+const { ileDoZlozenia, planMontazu, MAX_POZIOM_MONTAZU, ZRODLA_MONTAZU } = require('./zestawy-model');
 
 const RODZAJ_ZESTAW = 8;
 const MAG_K4_SYMBOL = 'K4';
@@ -197,4 +197,95 @@ async function doZlozeniaMapa(twIds) {
   return new Map([...sklady].map(([id, sklad]) => [id, ileDoZlozenia(sklad, dostepne)]));
 }
 
-module.exports = { wZestawach, wZestawachMapa, rozbicieDlaProduktu, zbudujModel, wyczyscCache, doZlozeniaMapa };
+// Zestawy do zmontowania (Zestawienia): rezerwacja zestawu z otwartych ZK na K4 > jego stan K4.
+// Plan (co da się zmontować teraz / po przywiezieniu / czego brak) liczy czysty planMontazu.
+// Tylko ZK na K4: tam montuje „Automatyczna Kompletacja”; zestaw na ZK sklepu MAG to inny obieg.
+const ZK_TYP = 16;
+const ZK_STATUS_OTWARTE = 7;
+const WYSTAWIA_AUTOMAT = 'Automatyczna Kompletacja';
+
+async function pobierzDoZmontowania() {
+  const { recordset: zkRows } = await query(
+    `SELECT o.ob_TowId AS id, d.dok_Id, d.dok_NrPelny, d.dok_NrPelnyOryg, d.dok_DataWyst, SUM(o.ob_Ilosc) AS ilosc
+     FROM dok_Pozycja o
+     JOIN dok__Dokument d ON d.dok_Id = o.ob_DokHanId
+     JOIN tw__Towar t ON t.tw_Id = o.ob_TowId
+     JOIN sl_Magazyn g ON g.mag_Id = o.ob_MagId
+     WHERE d.dok_Typ = @typ AND d.dok_Status = @status AND t.tw_Rodzaj = @rodzaj AND g.mag_Symbol = @mag
+     GROUP BY o.ob_TowId, d.dok_Id, d.dok_NrPelny, d.dok_NrPelnyOryg, d.dok_DataWyst`,
+    { typ: ZK_TYP, status: ZK_STATUS_OTWARTE, rodzaj: RODZAJ_ZESTAW, mag: MAG_K4_SYMBOL }
+  );
+  // Ostatni dokument automatu: ZK o wyższym dok_Id mógł jeszcze nie widzieć (dok_Id rośnie z każdym
+  // dokumentem; GT nie trzyma godziny, więc to jedyny zegar). Tylko podpowiedź na ekranie.
+  const { recordset: autoRows } = await query(
+    `SELECT MAX(dok_Id) AS ostatni FROM dok__Dokument WHERE dok_Wystawil = @automat AND dok_Typ IN (12, 13)`,
+    { automat: WYSTAWIA_AUTOMAT });
+  const ostatniAutomat = Number(autoRows[0] && autoRows[0].ostatni) || 0;
+
+  const zamowienia = new Map();                    // id zestawu → { id, zamowione, zk }
+  for (const r of zkRows) {
+    if (!zamowienia.has(r.id)) zamowienia.set(r.id, { id: r.id, zamowione: 0, zk: [] });
+    const z = zamowienia.get(r.id);
+    const ilosc = Number(r.ilosc) || 0;
+    z.zamowione += ilosc;
+    z.zk.push({
+      dok_id: r.dok_Id, nr: String(r.dok_NrPelny || '').trim(), nr_oryg: String(r.dok_NrPelnyOryg || '').trim(),
+      data: r.dok_DataWyst ? new Date(r.dok_DataWyst).toISOString().slice(0, 10) : null, ilosc,
+      po_automacie: r.dok_Id > ostatniAutomat,
+    });
+  }
+  if (zamowienia.size === 0) return [];
+
+  // Skład zestawów i podzestawów, poziom po poziomie (MAX_POZIOM_MONTAZU; jeden więcej, żeby
+  // wiedzieć, czy podzestaw ostatniego poziomu w ogóle ma skład).
+  const sklady = new Map();
+  let doCzytania = [...zamowienia.keys()];
+  for (let poziom = 0; poziom <= MAX_POZIOM_MONTAZU && doCzytania.length; poziom++) {
+    const nastepne = [];
+    for (const czesc of naCzesci(doCzytania, 1000)) {
+      const p = {};
+      const lista = czesc.map((id, i) => { p[`z${i}`] = id; return `@z${i}`; }).join(',');
+      const { recordset } = await query(
+        `SELECT k.kpl_IdKomplet AS zestaw, k.kpl_IdSkladnik AS skladnik, k.kpl_Liczba AS liczba, s.tw_Rodzaj AS rodzaj
+         FROM tw_Komplet k JOIN tw__Towar s ON s.tw_Id = k.kpl_IdSkladnik
+         WHERE k.kpl_IdKomplet IN (${lista})`, p);
+      for (const r of recordset) {
+        if (!sklady.has(r.zestaw)) sklady.set(r.zestaw, []);
+        sklady.get(r.zestaw).push({ skladnik: r.skladnik, liczba: Number(r.liczba) || 0 });
+        if (Number(r.rodzaj) === RODZAJ_ZESTAW && !sklady.has(r.skladnik)) nastepne.push(r.skladnik);
+      }
+    }
+    doCzytania = [...new Set(nastepne)].filter((id) => !sklady.has(id));
+  }
+
+  // Kartoteka + stany wszystkich zaangażowanych towarów (zestawy, podzestawy, składniki).
+  const ids = [...new Set([...zamowienia.keys(), ...[...sklady.values()].flat().map((x) => x.skladnik)])];
+  const towary = new Map();
+  for (const czesc of naCzesci(ids, 1000)) {
+    const p = {};
+    const lista = czesc.map((id, i) => { p[`t${i}`] = id; return `@t${i}`; }).join(',');
+    const kolumny = ZRODLA_MONTAZU.map((kod, i) => {
+      p[`z${i}`] = kod;
+      return `SUM(CASE WHEN m.mag_Symbol = @z${i} THEN s.st_Stan - s.st_StanRez ELSE 0 END) AS [${kod}]`;
+    }).join(',\n              ');
+    p.k4 = MAG_K4_SYMBOL;
+    const { recordset } = await query(
+      `SELECT t.tw_Id AS id, t.tw_Symbol AS symbol, t.tw_Nazwa AS nazwa, t.tw_Rodzaj AS rodzaj,
+              SUM(CASE WHEN m.mag_Symbol = @k4 THEN s.st_Stan ELSE 0 END) AS stan_k4,
+              ${kolumny}
+       FROM tw__Towar t
+       LEFT JOIN tw_Stan s ON s.st_TowId = t.tw_Id
+       LEFT JOIN sl_Magazyn m ON m.mag_Id = s.st_MagId
+       WHERE t.tw_Id IN (${lista})
+       GROUP BY t.tw_Id, t.tw_Symbol, t.tw_Nazwa, t.tw_Rodzaj`, p);
+    for (const r of recordset) {
+      const w = { symbol: String(r.symbol || '').trim(), nazwa: r.nazwa || '', rodzaj: Number(r.rodzaj), stan_k4: Number(r.stan_k4) || 0 };
+      for (const kod of ZRODLA_MONTAZU) w[kod] = Number(r[kod]) || 0;
+      towary.set(r.id, w);
+    }
+  }
+
+  return planMontazu({ zestawy: [...zamowienia.values()], towary, sklady });
+}
+
+module.exports = { wZestawach, wZestawachMapa, rozbicieDlaProduktu, zbudujModel, wyczyscCache, doZlozeniaMapa, pobierzDoZmontowania };

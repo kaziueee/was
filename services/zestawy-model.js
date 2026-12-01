@@ -50,4 +50,159 @@ function kosztZakupu(w) {
   return { koszt: kartoteka, zrodlo: 'kartoteka', kartoteka, uwaga: n ? 'składnik bez ceny zakupu' : 'zestaw bez składu w GT' };
 }
 
-module.exports = { ileDoZlozenia, kosztZakupu };
+// === Zestawy do zmontowania (Zestawienia, 2026-12-01) ===
+//
+// „Automatyczna Kompletacja” (konto GT) montuje zestaw dla nowego ZK dokumentami RW (składniki)
+// + PW (zestaw) na K4. Gdy w chwili przebiegu składników brakuje, ZK pomija i DO NIEGO NIE WRACA —
+// zestaw zostaje zarezerwowany, a niezmontowany. Ślad w GT: na K4 rezerwacja zestawu z otwartych ZK
+// większa niż jego stan (zmontowane sztuki). Pomiar 2026-12-01 na OKITRADE: 4 zestawy, 3 z nich
+// miały już składniki na K4 — czyli brak z chwili przebiegu dawno minął, a nikt o tym nie wiedział.
+//
+// Zestaw w zestawie (składnik rodzaj 8, 14 wierszy tw_Komplet na produkcji, nigdzie głębiej niż
+// 2 poziomy): najpierw bierzemy zmontowane sztuki podzestawu z K4, brakujące montujemy z JEGO
+// składników. MAX_POZIOM_MONTAZU = 2 (zestaw → podzestaw → towar); głębiej podzestaw liczymy jak
+// zwykły towar (tylko jego stan) i flagujemy, zamiast rozwijać w nieskończoność przy pętli w składzie.
+const MAX_POZIOM_MONTAZU = 2;
+const RODZAJ_ZESTAWU = 8;
+
+// Skład zestawu bez dubli (ręczny dubel wiersza = suma, jak w ileDoZlozenia). null = brak / zła liczba.
+function skladZsumowany(sklad) {
+  if (!sklad || !sklad.length) return null;
+  const m = new Map();
+  for (const { skladnik, liczba } of sklad) m.set(skladnik, (m.get(skladnik) || 0) + (Number(liczba) || 0));
+  for (const l of m.values()) if (!(l > 0)) return null;
+  return m;
+}
+
+// Zdejmuje `ile` sztuk towaru z pul (kolejno: K4, potem reszta). Podzestaw (rodzaj 8, poziom ≤ MAX):
+// najpierw jego zmontowane sztuki, brak montujemy rekurencyjnie z jego składników.
+// pule: [Map(id → sztuki)] — MUTOWANE; wywołujący pracuje na kopii (transakcja na jedną sztukę).
+function zdejmij(id, ile, pule, kontekst, poziom) {
+  let reszta = ile;
+  for (const pula of pule) {
+    if (reszta <= 0) break;
+    const jest = pula.get(id) || 0;
+    const bierz = Math.min(jest, reszta);
+    if (bierz > 0) { pula.set(id, jest - bierz); reszta -= bierz; }
+  }
+  if (reszta <= 1e-9) return true;
+  const t = kontekst.towary.get(id);
+  if (!t || Number(t.rodzaj) !== RODZAJ_ZESTAWU || poziom > MAX_POZIOM_MONTAZU) return false;
+  return zmontuj(id, reszta, pule, kontekst, poziom);
+}
+
+// Montuje `ile` sztuk zestawu `id` ze składników (bez sięgania po jego własny stan).
+function zmontuj(id, ile, pule, kontekst, poziom) {
+  const sklad = skladZsumowany(kontekst.sklady.get(id));
+  if (!sklad) return false;
+  for (const [skladnik, liczba] of sklad) {
+    if (!zdejmij(skladnik, ile * liczba, pule, kontekst, poziom + 1)) return false;
+  }
+  return true;
+}
+
+// Ile sztuk z `doZrobienia` da się zmontować z pul. Sztuka po sztuce, każda na kopii pul — udana
+// zatwierdza zdjęcie, nieudana nie rusza nic (inaczej połowa sztuki „zjadłaby” składniki następnej).
+function ileZmontujeSie(id, doZrobienia, pule, kontekst) {
+  let ile = 0;
+  for (let i = 0; i < doZrobienia; i++) {
+    const kopia = pule.map((p) => new Map(p));
+    if (!zmontuj(id, 1, kopia, kontekst, 1)) break;
+    kopia.forEach((p, n) => { pule[n].clear(); for (const [k, v] of p) pule[n].set(k, v); });
+    ile++;
+  }
+  return ile;
+}
+
+// Skąd dowozić, w tej kolejności (decyzja usera 2026-12-01): montuje się na K4, pierwszy wybór K4G,
+// MAG dopiero gdy K4G nie starcza, Leszno na końcu.
+const ZRODLA_MONTAZU = ['K4', 'K4G', 'MAG', 'LS'];
+
+// Tylko BRAKUJĄCE składniki (decyzja usera: lista „co dowieźć”, nie pełny skład). Liczone wobec pul
+// z chwili, gdy ten zestaw dochodzi do głosu — starsze ZK już zabrały swoje, więc lista zgadza się
+// ze statusem. Podzestaw pokazujemy zawsze, gdy trzeba go zmontować (to ręczna robota 2. poziomu),
+// a pod nim jego brakujące składniki.
+function brakujaceSkladniki(id, sztuk, pule, kontekst, poziom) {
+  const sklad = skladZsumowany(kontekst.sklady.get(id));
+  if (!sklad) return [];
+  const wiersze = [];
+  for (const [skladnik, liczba] of sklad) {
+    const t = kontekst.towary.get(skladnik) || {};
+    const potrzeba = sztuk * liczba;
+    const k4 = pule[0].get(skladnik) || 0;
+    const w = { id: skladnik, symbol: t.symbol || String(skladnik), nazwa: t.nazwa || '', liczba, potrzeba, k4, poziom };
+    if (Number(t.rodzaj) === RODZAJ_ZESTAWU && poziom < MAX_POZIOM_MONTAZU) {
+      w.zestaw = true;
+      w.do_zmontowania = Math.max(0, potrzeba - k4);   // zmontowane sztuki podzestawu idą pierwsze
+      if (!w.do_zmontowania) continue;
+      w.sklad_nieokreslony = !skladZsumowany(kontekst.sklady.get(skladnik));
+      w.skladniki = brakujaceSkladniki(skladnik, w.do_zmontowania, pule, kontekst, poziom + 1);
+      wiersze.push(w);
+      continue;
+    }
+    if (k4 >= potrzeba) continue;
+    w.brakuje = potrzeba - k4;
+    let reszta = w.brakuje;
+    w.skad = [];
+    for (let i = 1; i < ZRODLA_MONTAZU.length && reszta > 0; i++) {
+      const bierz = Math.min(pule[i].get(skladnik) || 0, reszta);
+      if (bierz > 0) { w.skad.push({ mag: ZRODLA_MONTAZU[i], szt: bierz }); reszta -= bierz; }
+    }
+    w.nigdzie = reszta;
+    if (Number(t.rodzaj) === RODZAJ_ZESTAWU) w.za_gleboko = true;
+    wiersze.push(w);
+  }
+  return wiersze;
+}
+
+// zestawy: [{ id, zamowione (szt. w otwartych ZK na K4), zk: [{ nr, data, ilosc, po_automacie }] }]
+// towary:  Map(id → { symbol, nazwa, rodzaj, stan_k4, K4, K4G, MAG, LS (stan − rezerwacja na magazynie) })
+//          K4 zestawu u góry NIE jest używane: jego stan K4 to zmontowane sztuki (stan_k4).
+// sklady:  Map(id zestawu → [{ skladnik, liczba }]) — także podzestawów
+// → pozycje z do_zmontowania > 0, kolejność: najstarsze ZK najpierw (one pierwsze biorą składniki).
+//   z: { K4, K4G, MAG, LS } = ile sztuk da się zmontować dopiero po dowiezieniu z danego magazynu
+//   (K4 = od razu), brak = nie ma składników nigdzie. status = najdalsze potrzebne źródło albo brak.
+function planMontazu({ zestawy, towary, sklady }) {
+  const kontekst = { towary, sklady };
+  const pule = ZRODLA_MONTAZU.map((mag) => {
+    const m = new Map();
+    for (const [id, t] of towary) m.set(id, Math.max(0, Number(t[mag]) || 0));
+    return m;
+  });
+  const najstarszy = (z) => (z.zk || []).map((k) => String(k.data || '')).sort()[0] || '';
+  const kolejka = [...zestawy].sort((a, b) => najstarszy(a).localeCompare(najstarszy(b)) || String(a.id).localeCompare(String(b.id)));
+
+  const wynik = [];
+  for (const z of kolejka) {
+    const t = towary.get(z.id) || {};
+    const zmontowane = Math.max(0, Number(t.stan_k4) || 0);
+    const doZmontowania = Math.max(0, Math.round((Number(z.zamowione) || 0) - zmontowane));
+    if (doZmontowania <= 0) continue;
+
+    const bezSkladu = !skladZsumowany(sklady.get(z.id));
+    const brakujace = bezSkladu ? [] : brakujaceSkladniki(z.id, doZmontowania, pule.map((p) => new Map(p)), kontekst, 1);
+    const ile = {};
+    let zostalo = doZmontowania;
+    ZRODLA_MONTAZU.forEach((mag, i) => {
+      // K4 zawsze pierwsze; każde kolejne źródło dokłada się do poprzednich.
+      ile[mag] = bezSkladu ? 0 : ileZmontujeSie(z.id, zostalo, pule.slice(0, i + 1), kontekst);
+      zostalo -= ile[mag];
+    });
+    const brak = zostalo;
+    const najdalej = [...ZRODLA_MONTAZU].reverse().find((mag) => ile[mag] > 0);
+    const status = bezSkladu ? 'bez_skladu' : brak > 0 ? 'brak' : najdalej;
+    // ZK młodsze niż ostatni dokument automatu — mógł ich jeszcze nie widzieć (nie „pominął”).
+    const czeka = Math.min(doZmontowania, (z.zk || []).filter((k) => k.po_automacie).reduce((s, k) => s + (Number(k.ilosc) || 0), 0));
+
+    wynik.push({
+      id: z.id, symbol: t.symbol || String(z.id), nazwa: t.nazwa || '',
+      zamowione: Number(z.zamowione) || 0, zmontowane, do_zmontowania: doZmontowania,
+      z: ile, brak, status, czeka_na_automat: czeka,
+      zk: [...(z.zk || [])].sort((a, b) => String(a.data || '').localeCompare(String(b.data || ''))),
+      brakujace,
+    });
+  }
+  return wynik;
+}
+
+module.exports = { ileDoZlozenia, kosztZakupu, planMontazu, MAX_POZIOM_MONTAZU, ZRODLA_MONTAZU };

@@ -1840,3 +1840,9 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
 .ob-tr-odfiltr { opacity: 0.6; }
 .ob-hurt.hidden { display: none; }
 .ob-hurt { display: flex; gap: 0.5rem; align-items: center; padding: 0.5rem 0.7rem; background: #fffaf0; border-bottom: 1px solid #e0c060; }
+
+/* Zestawienia → Zestawy do zmontowania: skład pod wierszem zestawu (podzestaw wcięty niżej). */
+.zest-montaz-wiersz td { border-top: none; padding-top: 0; }
+.zest-montaz-sklad { margin: 0 0 4px; padding-left: 18px; font-size: 0.9em; color: #444; }
+.zest-montaz-sklad .zest-montaz-sklad { margin-top: 4px; }
+.zest-montaz-sklad li { margin: 2px 0; }

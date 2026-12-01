@@ -1845,14 +1845,73 @@ function wypelnijStrefe(pozycje) {
   }
 }
 
+// Zestawy do zmontowania: wiersz zestawu, a pod nim TYLKO brakujace skladniki i skad je dowiezc
+// (K4G pierwsze, MAG gdy K4G nie starcza, Leszno na koncu - kolejnosc liczy backend).
+const ZEST_MONTAZ_STATUSY = {
+  K4: ['badge-ok', 'Zmontuj z K4'],
+  K4G: ['badge-info', 'Dowieź z K4G'],
+  MAG: ['badge-warn', 'Dowieź z MAG'],
+  LS: ['badge-warn', 'Dowieź z Leszna'],
+  brak: ['badge-err', 'Brak składników'],
+  bez_skladu: ['badge-neutral', 'Brak składu w GT'],
+};
+
+function dataKrotka(d) {
+  return d ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : '';
+}
+
+function htmlBrakujacych(lista) {
+  const li = lista.map((s) => {
+    const nazwa = `<strong>${escSprz(s.symbol)}</strong> ${escSprz(s.nazwa)}`;
+    if (s.zestaw) {
+      const pod = s.sklad_nieokreslony ? ' <span class="hint-inline">(bez składu w GT)</span>'
+        : s.skladniki.length ? htmlBrakujacych(s.skladniki) : ' <span class="hint-inline">(składniki na K4)</span>';
+      return `<li>${nazwa} — <strong>zmontuj ${s.do_zmontowania}</strong>${pod}</li>`;
+    }
+    const skad = s.skad.map((x) => `${x.mag} ${x.szt}`);
+    if (s.nigdzie) skad.push(`<span class="sprawy-rez">nie ma ${s.nigdzie}</span>`);
+    return `<li>${nazwa} — brakuje <strong>${s.brakuje}</strong> na K4 → ${skad.join(' · ')}</li>`;
+  }).join('');
+  return `<ul class="zest-montaz-sklad">${li}</ul>`;
+}
+
+function wypelnijZestawyDoZmontowania(pozycje) {
+  const tbody = el('zest-zestawy-tbody');
+  tbody.innerHTML = '';
+  el('zest-zestawy-brak').classList.toggle('hidden', pozycje.length > 0);
+  for (const p of pozycje) {
+    const [klasa, etykieta] = ZEST_MONTAZ_STATUSY[p.status] || ['badge-neutral', p.status];
+    const odRazu = p.z.K4 > 0 && p.status !== 'K4' ? ` <span class="hint-inline">${p.z.K4} od razu z K4</span>` : '';
+    const czeka = p.czeka_na_automat > 0
+      ? `<div class="hint-inline">${p.czeka_na_automat} z nowych ZK — automat mógł ich jeszcze nie widzieć</div>` : '';
+    const zk = p.zk || [];
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+        `<td><strong>${escSprz(p.symbol)}</strong></td>`
+      + `<td>${escSprz(p.nazwa)}</td>`
+      + `<td class="sprawy-roznica">${p.do_zmontowania}</td>`
+      + `<td><span class="badge ${klasa}">${etykieta}</span>${odRazu}${czeka}</td>`
+      + `<td title="${escSprz(zk.map((k) => `${k.nr} (${dataKrotka(k.data)}${k.nr_oryg ? `, ${k.nr_oryg}` : ''}) × ${k.ilosc}`).join('\n'))}">`
+      + `${zk.length ? `${zk.length} · od ${dataKrotka(zk[0].data)}` : '—'}</td>`;
+    tbody.appendChild(tr);
+    if (p.brakujace.length) {
+      const trSklad = document.createElement('tr');
+      trSklad.className = 'zest-montaz-wiersz';
+      trSklad.innerHTML = `<td></td><td colspan="4">${htmlBrakujacych(p.brakujace)}</td>`;
+      tbody.appendChild(trSklad);
+    }
+  }
+}
+
 // Wszystkie raporty naraz - strona pokazuje je jednoczesnie, wiec i pobieramy jednoczesnie.
 // allSettled, a NIE all: raporty sa niezalezne, wiec jeden padniety endpoint ma zabrac swoja
 // sekcje, a nie wygasic cala strone.
 async function odswiezZestawienia() {
-  const [przywozka, nadsprzedaz, leszno] = await Promise.allSettled([
+  const [przywozka, nadsprzedaz, leszno, zestawy] = await Promise.allSettled([
     api('/api/zestawienia/przywozka'),
     api('/api/zestawienia/nadsprzedaz'),
     api('/api/zestawienia/leszno'),
+    api('/api/zestawienia/zestawy-do-zmontowania'),
   ]);
 
   if (przywozka.status === 'fulfilled') {
@@ -1878,7 +1937,12 @@ async function odswiezZestawienia() {
     licznikSekcji('zest-licznik-leszno', d.razem);
   }
 
-  const bledy = [przywozka, nadsprzedaz, leszno].filter((r) => r.status === 'rejected');
+  if (zestawy.status === 'fulfilled') {
+    wypelnijZestawyDoZmontowania(zestawy.value.pozycje);
+    licznikSekcji('zest-licznik-zestawy', zestawy.value.razem);
+  }
+
+  const bledy = [przywozka, nadsprzedaz, leszno, zestawy].filter((r) => r.status === 'rejected');
   if (bledy.length) pokazKomunikat(bledy[0].reason.message, 'blad');
 
   przewinDoZestawienia();
@@ -1892,6 +1956,7 @@ const ZEST_KOTWICE = {
   strefa: 'zest-sekcja-strefa',
   mag: 'zest-sekcja-mag',
   nadsprzedaz: 'zest-sekcja-nadsprzedaz',
+  zestawy: 'zest-sekcja-zestawy',
   leszno: 'zest-sekcja-leszno',
 };
 

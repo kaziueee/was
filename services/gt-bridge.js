@@ -67,4 +67,14 @@ function ustawNumerZk({ dok_id, klucz, numer_oryginalny }) {
   return wywolaj('/api/zk/numer-oryginalny', { method: 'POST', body: JSON.stringify({ dok_id, klucz, numer_oryginalny }) });
 }
 
-module.exports = { wystawMM, pobierzStany, pobierzArtykul, zalozZk, usunZk, ustawNumerZk };
+// POST /api/towar/cena - cena sprzedazy towaru przez Sfere (dzis most przyjmuje tylko poziom 3 = Specjalna / sklep).
+// oczekiwana_brutto = cena, ktora WMS widzial przed decyzja; inna w Subiekcie = odmowa 409 (ktos ja zmienil).
+// podglad = Sfera ustawia i odczytuje netto, ale zamyka bez zapisu.
+function ustawCene({ tw_id, poziom, brutto, oczekiwana_brutto, podglad = false }) {
+  return wywolaj('/api/towar/cena', {
+    method: 'POST',
+    body: JSON.stringify({ tw_id, poziom, brutto, oczekiwana_brutto, podglad }),
+  });
+}
+
+module.exports = { wystawMM, pobierzStany, pobierzArtykul, zalozZk, usunZk, ustawNumerZk, ustawCene };

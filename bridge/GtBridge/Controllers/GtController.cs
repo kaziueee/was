@@ -101,6 +101,16 @@ namespace GtBridge.Controllers
             return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
         }
 
+        // POST /api/towar/cena - cena sprzedazy towaru (dzis tylko poziom 3 = cena sklepu).
+        // Odmowa (zly poziom, cena zmieniona w Subiekcie, brak towaru) = 409, awaria = 502.
+        [HttpPost("towar/cena")]
+        public async Task<ActionResult<CenaResponse>> Cena([FromBody] CenaRequest request)
+        {
+            var wynik = await _sfera.UstawCeneAsync(request);
+            if (wynik.Sukces) return Ok(wynik);
+            return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
+        }
+
         [HttpPost("lok")]
         public async Task<ActionResult<DokumentResponse>> Lok([FromBody] LokRequest request)
         {

@@ -571,6 +571,149 @@ namespace GtBridge.Services
             }
         }
 
+        // Odmowa zmiany ceny z powodu danych (zly poziom, cena zmieniona w Subiekcie, brak towaru).
+        private sealed class OdmowaCeny : Exception
+        {
+            public OdmowaCeny(string komunikat) : base(komunikat) { }
+        }
+
+        // Poziomy, ktore most wolno zmienic, z nazwa i waluta, jakie MUSZA miec w tej bazie
+        // (tw_Parametr.twp_NazwaCeny3 / twp_WalutaCeny3). Inna nazwa = inna konfiguracja Subiekta
+        // i zapis poszedlby w obca cene - odmawiamy zamiast zgadywac.
+        private static readonly Dictionary<int, (string Nazwa, string Waluta)> PoziomyCenDozwolone = new()
+        {
+            [3] = ("Specjalna", "PLN"),
+        };
+
+        // Cena sprzedazy istniejacego towaru przez Sfere: Towary.Wczytaj(tw_Id) -> Ceny.Element(poziom).Brutto ->
+        // Zapisz (gta.chm, SuTowar). Mapowanie Ceny.Element(i) = poziom i potwierdzone 2026-11-18 (komplety).
+        // Straznicy przed Zapisz: oczekiwana stara cena (nie nadpisujemy cudzej zmiany), nazwa i waluta poziomu,
+        // pozostale poziomy bez zmian (zmiana jednej ceny nie moze przestawic innych).
+        public Task<CenaResponse> UstawCeneAsync(CenaRequest request)
+        {
+            var etykieta = $"CENA tw_id={request.TwId} poziom={request.Poziom} brutto={request.Brutto}" +
+                (request.OczekiwanaBrutto.HasValue ? $" (bylo {request.OczekiwanaBrutto})" : "") +
+                (request.Podglad ? " [PODGLAD]" : "");
+            var zegar = Stopwatch.StartNew();
+            Dziennik.Zapisz("cena", $"START {etykieta}");
+            try
+            {
+                if (request.TwId <= 0) throw new OdmowaCeny("Brak tw_Id.");
+                if (!PoziomyCenDozwolone.TryGetValue(request.Poziom, out var oczekiwany))
+                    throw new OdmowaCeny($"Poziom ceny {request.Poziom} nie jest dozwolony (most zmienia tylko: {string.Join(", ", PoziomyCenDozwolone.Keys)}).");
+                if (request.Brutto <= 0 || request.Brutto >= 100000)
+                    throw new OdmowaCeny($"Cena brutto {request.Brutto} poza zakresem (0; 100 000).");
+                if (decimal.Round(request.Brutto, 2) != request.Brutto)
+                    throw new OdmowaCeny($"Cena brutto {request.Brutto} ma wiecej niz 2 miejsca po przecinku.");
+
+                var odpowiedz = NaWatkuSta(() =>
+                {
+                    dynamic? tw = null;
+                    dynamic subiekt = Polacz();
+                    try
+                    {
+                        if (!(bool)subiekt.Towary.Istnieje(request.TwId))
+                            throw new OdmowaCeny($"Towar tw_Id={request.TwId} nie istnieje.");
+                        tw = subiekt.Towary.Wczytaj(request.TwId);
+                        int id = Convert.ToInt32(tw.Identyfikator);
+                        if (id != request.TwId) throw new OdmowaCeny($"Wczytany towar ma tw_Id={id}, a nie {request.TwId}.");
+
+                        var przed = OdczytajCeny((object)tw);
+                        dynamic cena = tw.Ceny.Element(request.Poziom);
+                        string nazwa = Convert.ToString(cena.Nazwa) ?? "";
+                        string waluta = (Convert.ToString(cena.Waluta) ?? "").Trim();
+                        if (!string.Equals(nazwa.Trim(), oczekiwany.Nazwa, StringComparison.OrdinalIgnoreCase)
+                            || !string.Equals(waluta, oczekiwany.Waluta, StringComparison.OrdinalIgnoreCase))
+                            throw new OdmowaCeny($"Poziom {request.Poziom} to w tej bazie \"{nazwa}\" {waluta}, oczekiwano \"{oczekiwany.Nazwa}\" {oczekiwany.Waluta}.");
+
+                        decimal stara = decimal.Round(Convert.ToDecimal(cena.Brutto), 2);
+                        if (request.OczekiwanaBrutto.HasValue && Math.Abs(stara - request.OczekiwanaBrutto.Value) > 0.005m)
+                            throw new OdmowaCeny($"Cena w Subiekcie to {stara}, a nie {request.OczekiwanaBrutto} - ktos ja zmienil, odswiez widok.");
+
+                        cena.Brutto = (double)request.Brutto;
+
+                        var po = OdczytajCeny((object)tw);
+                        foreach (var (poziom, wartosci) in przed)
+                        {
+                            if (poziom == request.Poziom) continue;
+                            if (!po.TryGetValue(poziom, out var teraz) || Math.Abs(teraz.Brutto - wartosci.Brutto) > 0.005m
+                                || Math.Abs(teraz.Netto - wartosci.Netto) > 0.005m)
+                                throw new OdmowaCeny($"Zmiana poziomu {request.Poziom} przestawila poziom {poziom} - nie zapisuje.");
+                        }
+
+                        var wynik = new CenaResponse
+                        {
+                            Sukces = true,
+                            Podglad = request.Podglad,
+                            TwId = id,
+                            Symbol = Convert.ToString(tw.Symbol),
+                            Poziom = request.Poziom,
+                            StaraBrutto = stara,
+                            NowaBrutto = decimal.Round(Convert.ToDecimal(cena.Brutto), 2),
+                            NowaNetto = decimal.Round(Convert.ToDecimal(cena.Netto), 2),
+                        };
+                        foreach (var (poziom, w) in po)
+                            wynik.Ceny.Add(new Dictionary<string, object?>
+                            {
+                                ["poziom"] = poziom, ["nazwa"] = w.Nazwa, ["waluta"] = w.Waluta, ["netto"] = w.Netto, ["brutto"] = w.Brutto,
+                            });
+
+                        if (!request.Podglad) tw.Zapisz();
+                        return wynik;
+                    }
+                    catch (Exception ex) when (CzyZerwanie(ex))
+                    {
+                        PorzucSesje("zerwana przy cenie");
+                        tw = null;
+                        throw;
+                    }
+                    finally
+                    {
+                        // Zamknij bez Zapisz = porzucenie zmian (podglad i sciezka bledu).
+                        if (tw != null) { try { tw.Zamknij(); } catch { /* zamykamy mimo bledu */ } }
+                    }
+                }, etykieta);
+
+                var opis = $"{odpowiedz.Symbol} poziom {odpowiedz.Poziom}: {odpowiedz.StaraBrutto} -> {odpowiedz.NowaBrutto}";
+                _stan.ZapiszOk(request.Podglad ? $"Podglad ceny {opis}" : $"Cena {opis}");
+                Dziennik.Zapisz("cena", $"OK {(request.Podglad ? "PODGLAD " : "")}{opis} netto={odpowiedz.NowaNetto} po {zegar.ElapsedMilliseconds} ms :: {etykieta}");
+                return Task.FromResult(odpowiedz);
+            }
+            catch (Exception ex)
+            {
+                bool biznesowy = ex is OdmowaCeny || CzyBiznesowy(ex);
+                var blad = ex is OdmowaCeny ? ex.Message : OpisBledu(ex);
+                if (biznesowy) _stan.ZapiszOdmowa($"Cena odrzucona: {blad}");
+                else _stan.ZapiszBlad($"Cena: {blad}");
+                Dziennik.Zapisz("cena", $"{(biznesowy ? "ODMOWA" : "BLAD")} po {zegar.ElapsedMilliseconds} ms :: {etykieta} :: {blad} :: {ex.GetType().Name}"
+                    + (ex is COMException c ? $" HRESULT=0x{(uint)c.ErrorCode:X8}" : "") + $" :: {ex.Message}");
+                return Task.FromResult(new CenaResponse
+                {
+                    Sukces = false,
+                    Podglad = request.Podglad,
+                    TwId = request.TwId,
+                    Poziom = request.Poziom,
+                    Blad = blad,
+                    Rodzaj = biznesowy ? "biznesowy" : "techniczny",
+                });
+            }
+        }
+
+        // Wszystkie poziomy cen towaru z obiektu Sfery: poziom -> (nazwa, waluta, netto, brutto).
+        private static Dictionary<int, (string Nazwa, string Waluta, decimal Netto, decimal Brutto)> OdczytajCeny(object obiekt)
+        {
+            dynamic tw = obiekt;
+            var wynik = new Dictionary<int, (string, string, decimal, decimal)>();
+            int liczba = (int)tw.Ceny.Liczba;
+            for (int i = 1; i <= liczba; i++)
+            {
+                dynamic c = tw.Ceny.Element(i);
+                wynik[i] = (Convert.ToString(c.Nazwa) ?? "", (Convert.ToString(c.Waluta) ?? "").Trim(),
+                    decimal.Round(Convert.ToDecimal(c.Netto), 2), decimal.Round(Convert.ToDecimal(c.Brutto), 2));
+            }
+            return wynik;
+        }
+
         // Odmowa ZK z powodu danych wykrytych przez most przed Sfera (brak pozycji, ilosc <= 0).
         private sealed class OdmowaZk : Exception
         {

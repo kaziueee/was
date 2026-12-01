@@ -1986,7 +1986,7 @@ el('zwroty-zazn-wszystkie').addEventListener('change', (e) => {
 
 function pokazZakladkeAdmina() {
   const admin = !!(window.WMS && WMS.jestAdmin());
-  for (const id of ['tab-uzytkownicy', 'tab-kartony']) {
+  for (const id of ['tab-uzytkownicy', 'tab-kartony', 'ceny-chip-sklep']) {   // Cena sklepu: tylko admin (zamek: routes/ceny-sklep.js)
     const tab = el(id);
     if (tab) tab.style.display = admin ? '' : 'none';
   }
@@ -4648,6 +4648,7 @@ async function odswiezCeny() {
   if (cenyWidok === 'wystawianie') return odswiezCenyWystawianie();   // public/desktop/ceny-wystawianie.js
   if (cenyWidok === 'sciezka') return odswiezCenySciezka();   // public/desktop/ceny-sciezka.js
   if (cenyWidok === 'kontrola') return odswiezCenyKontrola();   // public/desktop/ceny-kontrola.js
+  if (cenyWidok === 'sklep') return odswiezCenySklep();   // public/desktop/ceny-sklep.js
   if (cenyWidok === 'log') return odswiezCenyLog();
   if (cenyWidok === 'karta') return odswiezCenyKarta();
   if (cenyWidok === 'powiazania') return odswiezCenyPowiazania();
@@ -5105,7 +5106,7 @@ function cenyPokazWidok(widok) {
   cenyWidok = widok;
   el('panel-ceny').dataset.widok = widok;     // pulpit chowa filtry macierzy (style.css)
   document.querySelectorAll('[data-ceny-widok]').forEach((x) => x.classList.toggle('aktywny', x.dataset.cenyWidok === widok));
-  for (const v of ['pulpit', 'macierz', 'karta', 'strategie', 'wystawianie', 'sciezka', 'kontrola', 'log', 'powiazania']) el(`ceny-widok-${v}`).classList.toggle('hidden', widok !== v);
+  for (const v of ['pulpit', 'macierz', 'karta', 'strategie', 'wystawianie', 'sciezka', 'kontrola', 'sklep', 'log', 'powiazania']) el(`ceny-widok-${v}`).classList.toggle('hidden', widok !== v);
   el('ceny-filtry').classList.toggle('hidden', widok !== 'macierz');
   el('ceny-kanaly').classList.toggle('hidden', widok !== 'macierz');
   el('ceny-sytuacje').classList.toggle('hidden', widok !== 'macierz');

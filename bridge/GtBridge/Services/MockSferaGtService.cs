@@ -97,6 +97,22 @@ namespace GtBridge.Services
             return Task.FromResult(new ZkUsunResponse { Sukces = true, Numer = $"ZK {request.DokId}/MOCK" });
         }
 
+        public Task<CenaResponse> UstawCeneAsync(CenaRequest request)
+        {
+            _logger.LogInformation("MOCK CENA: tw_id={TwId} poziom={Poziom} brutto={Brutto} podglad={Podglad}",
+                request.TwId, request.Poziom, request.Brutto, request.Podglad);
+            return Task.FromResult(new CenaResponse
+            {
+                Sukces = true,
+                Podglad = request.Podglad,
+                TwId = request.TwId,
+                Poziom = request.Poziom,
+                StaraBrutto = request.OczekiwanaBrutto,
+                NowaBrutto = request.Brutto,
+                NowaNetto = decimal.Round(request.Brutto / 1.23m, 2),
+            });
+        }
+
         public Task<ZkUsunResponse> UstawNumerOryginalnyZkAsync(ZkNumerRequest request)
         {
             _logger.LogInformation("MOCK ZK numer: dok_id={DokId} numer={Numer}", request.DokId, request.NumerOryginalny);

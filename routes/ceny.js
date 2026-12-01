@@ -507,6 +507,8 @@ router.use('/strategie', require('./ceny-strategie')({ SQL_OFERTY, zKanalem, cen
 router.use('/wystawianie', require('./ceny-wystawianie')({ asyncH }));
 // Ścieżka wystawienia: Subiekt → sklep → Allegro → rynki, każdy towar w jednym wierszu (routes/ceny-sciezka.js).
 router.use('/sciezka', require('./ceny-sciezka')({ asyncH }));
+// Cena sklepu = Specjalna w Subiekcie (poziom 3), zapis przez most; TYLKO ADMIN (routes/ceny-sklep.js).
+router.use('/sklep', require('./ceny-sklep')({ asyncH }));
 
 // Kontrola stanów ofert (pricing/kontrola-stanu.js w workerze): gotowy wynik ostatniego przebiegu, bez liczenia
 // w WMS-Node (zasada 7). „Przelicz” tylko zostawia workerowi zlecenie — podchwyci je w ≤ 1 min.

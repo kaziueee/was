@@ -25,6 +25,8 @@
 //   + Erli: cena = Allegro ekajtek + 5% co PRICING_ERLI_MIN (60) poza kolejką (pricing/erli-ceny.js, PRICING_ERLI_CENY=0 wyłącza)
 //   + kontrola stanów ofert (zero w GT / ilość z dnia wystawienia) co PRICING_KONTROLA_MIN (30) poza kolejką
 //     (pricing/kontrola-stanu.js, PRICING_KONTROLA_STANU=0 wyłącza) — tylko odczyt, wynik w Ceny → „Kontrola stanów”
+//   + lista ceny sklepu (Specjalna, koszt, marża) co PRICING_CENA_SKLEPU_MIN (30) poza kolejką
+//     (pricing/cena-sklepu.js, PRICING_CENA_SKLEPU=0 wyłącza) — tylko odczyt, wynik w Ceny → „Cena sklepu”
 //
 // Dwa tryby oferty (decyzja usera 2026-10-13 — tryb Próba zlikwidowany):
 //   - automat (auto = 1): decyzje ze zmianą ceny idą od razu na Amazona,
@@ -944,6 +946,32 @@ if (require.main === module) {
       };
       setTimeout(kontrolaStanu, 180_000);
       setInterval(kontrolaStanu, 60_000);
+    }
+    // Cena sklepu (pricing/cena-sklepu.js, 2026-12-01): towary ze stanem K4+K4G z ceną Specjalną, kosztem, marżą
+    // i podpowiedzią dla marży 30% → stan.cena_sklepu (Ceny → „Cena sklepu”). POZA kolejką, tylko odczyt GT.
+    // Co PRICING_CENA_SKLEPU_MIN (30) albo od razu po „Przelicz” / zapisie ceny z ekranu (stan.cena_sklepu_zlec).
+    if (process.env.PRICING_CENA_SKLEPU !== '0') {
+      const cenaSklepu = require('./cena-sklepu');
+      const CENA_SKLEPU_MS = interwalMsZMinut(process.env.PRICING_CENA_SKLEPU_MIN, 30, 'PRICING_CENA_SKLEPU_MIN');
+      let sklepTrwa = false, sklepOstatnia = 0;
+      const przeliczCeneSklepu = async () => {
+        if (sklepTrwa) return;
+        const zlecono = stan.get('cena_sklepu_zlec')?.wartosc === '1';
+        if (!zlecono && Date.now() - sklepOstatnia < CENA_SKLEPU_MS) return;
+        sklepTrwa = true;
+        sklepOstatnia = Date.now();
+        if (zlecono) stan.set('cena_sklepu_zlec', '0');
+        try {
+          const w = await cenaSklepu.przebieg();
+          stan.set('cena_sklepu', JSON.stringify(w));
+          stan.set('blad_cena_sklepu', '');
+        } catch (e) {
+          stan.set('blad_cena_sklepu', e.message);
+          console.error(new Date().toISOString(), '[pricing] cena sklepu:', e.message);
+        } finally { sklepTrwa = false; }
+      };
+      setTimeout(przeliczCeneSklepu, 200_000);
+      setInterval(przeliczCeneSklepu, 60_000);
     }
     // Skan katalogów platform (pricing/katalogi.js → Ceny → „Do wystawienia”) raz na dobę w nocy, POZA kolejką:
     // trwa ~1 h (eMAG find_by_eans ~25 s na 100 EAN × 3 rynki), a strażnik kolejki ubiłby proces po 60 min. Pisze

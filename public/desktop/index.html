@@ -861,6 +861,7 @@
           <button type="button" class="ceny-chip" data-ceny-widok="sciezka" title="Każdy towar ze stanem na K4/K4G: Subiekt → sklep → Allegro → rynki">Ścieżka wystawienia</button>
           <button type="button" class="ceny-chip" data-ceny-widok="wystawianie">Do wystawienia <b id="ceny-l-wystawianie"></b></button>
           <button type="button" class="ceny-chip" data-ceny-widok="kontrola" title="Oferty z ilością przy zerze w GT i oferty z WMS, których stanu nikt nie synchronizuje">Kontrola stanów</button>
+          <button type="button" class="ceny-chip" data-ceny-widok="sklep" id="ceny-chip-sklep" style="display:none" title="Cena sklepu poszukiwaczefrajdy.pl = Specjalna w Subiekcie: koszt, marża, podpowiedź 30%, zapis przez Sferę (tylko admin)">Cena sklepu</button>
           <button type="button" class="ceny-chip" data-ceny-widok="log">Log decyzji</button>
           <button type="button" class="ceny-chip" data-ceny-widok="powiazania">Do powiązania <b id="ceny-l-powiazania"></b></button>
         </div>
@@ -941,6 +942,14 @@
           Liczone co 30 min; ilości z ostatniej synchronizacji listy (Kaufland, eMAG co przebieg, Amazon i Empik raz na dobę, Erli na żywo). Ekran niczego nie zmienia na rynkach.</p>
         <div id="kc-pasek" class="cw-pasek"></div>
         <div id="kc-lista"></div>
+      </div>
+      <!-- Cena sklepu = Specjalna w Subiekcie (public/desktop/ceny-sklep.js, /api/ceny/sklep, tylko admin) -->
+      <div id="ceny-widok-sklep" class="hidden">
+        <p class="hint cw-wstep">Cena sklepu <b>poszukiwaczefrajdy.pl</b> to cena <b>Specjalna</b> w Subiekcie (poziom 3) — sklep dostaje ją przez SubLinkera i BaseLinkera.
+          Marża handlowa liczona od netto (koszt = średnia dostaw na stanie), podłoga i podpowiedź = <b>30%</b>.
+          Zapis idzie przez Sferę, jak ręczna zmiana w Subiekcie; przed zapisem WMS sprawdza, czy nikt w międzyczasie nie zmienił ceny.</p>
+        <div id="sk-pasek" class="cw-pasek"></div>
+        <div id="sk-lista"></div>
       </div>
       <!-- Wystawianie ofert tam, gdzie towar ma kartę produktu (public/desktop/ceny-wystawianie.js, /api/ceny/wystawianie) -->
       <div id="ceny-widok-wystawianie" class="hidden">
@@ -1247,6 +1256,7 @@
   <script src="ceny-wystawianie.js"></script>
   <script src="ceny-sciezka.js"></script>
   <script src="ceny-kontrola.js"></script>
+  <script src="ceny-sklep.js"></script>
   <script src="obsluga.js"></script>
   <script src="app.js"></script>
 </body>

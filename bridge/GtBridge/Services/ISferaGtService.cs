@@ -37,5 +37,9 @@ namespace GtBridge.Services
 
         // Wpisuje numer oryginalu w ZK zalozonym przez WMS (straznik jak przy usuwaniu).
         Task<ZkUsunResponse> UstawNumerOryginalnyZkAsync(ZkNumerRequest request);
+
+        // Zmienia cene sprzedazy istniejacego towaru (dzis tylko poziom 3 = Specjalna / sklep).
+        // Nie rzuca - bledy w CenaResponse.Blad. Podglad = bez zapisu (patrz CenaRequest).
+        Task<CenaResponse> UstawCeneAsync(CenaRequest request);
     }
 }

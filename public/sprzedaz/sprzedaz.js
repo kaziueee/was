@@ -146,6 +146,16 @@
   let lKursor = null, lOstDzien = null, lTimer = null, lLaduje = false, lCoMin = 5;
   const lPokazane = new Set();
   const cena = (x, w) => (x == null ? '—' : `${Number(x).toLocaleString('pl-PL', { minimumFractionDigits: w === 'HUF' ? 0 : 2, maximumFractionDigits: w === 'HUF' ? 0 : 2 })} ${WALUTY[w] || w || 'zł'}`);
+  // Numer zamówienia chwilowo schowany (prośba usera 2026-12-02, tak samo na desktopie) — zostaje „bez faktury”
+  // i data zamówienia. Przywrócenie: L_POKAZ_NUMER = true.
+  const L_POKAZ_NUMER = false;
+  function lStatus(z) {
+    const cz = [];
+    if (L_POKAZ_NUMER && z.numer) cz.push(W.esc(z.numer));
+    if (z.status === 'zamowione') cz.push('jeszcze bez faktury');
+    if (z.dzien !== z.wplyw) cz.push(`zamówione ${W.dzienTxt(z.dzien, false)}`);
+    return cz.length ? `<div class="l-st">${cz.join(' · ')}</div>` : '';
+  }
   function zamowienieHtml(z, nowe) {
     const godz = z.godz ? (z.godz_zrodlo === 'uuid' ? z.godz : '≈' + z.godz) : '—';
     // marża i zysk zamówienia (przychód netto z wysyłką klienta — jak w całym module); „≈” = marża handlowa
@@ -164,7 +174,7 @@
       <div class="l-nag"><span class="l-godz" title="${z.godz_zrodlo === 'uuid' ? 'godzina złożenia (Allegro)' : z.godz ? `kiedy WMS pierwszy raz zobaczył zamówienie (do ${lCoMin} min po wpłynięciu)` : 'godzina nieznana'}">${godz}</span>
         <span class="l-kan">${W.esc(z.kanal_nazwa)}</span><span class="l-war">${wynik}</span></div>
       ${poz || '<div class="sw-brak">bez pozycji towarowych</div>'}
-      <div class="l-st">${W.esc(z.numer || '')}${z.status === 'zamowione' ? ' · jeszcze bez faktury' : ''}${z.dzien !== z.wplyw ? ` · zamówione ${W.dzienTxt(z.dzien, false)}` : ''}</div>
+      ${lStatus(z)}
     </div>`;
   }
   // separator dnia przed pierwszym zamówieniem z innego dnia wpływu

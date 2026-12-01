@@ -93,3 +93,22 @@ test('automat: bez zmian przy różnicy < 1%, nic przy zerze, bez kosztu i bez k
   assert.equal(m.propozycjaAutomatu({ teraz: 40, koszt: 0, vat: 23, konkurencja: 49 }).kod, 'brak_kosztu');
   assert.equal(m.propozycjaAutomatu({ teraz: 40, koszt: 20, vat: 23, konkurencja: null }).kod, 'brak_konkurencji');
 });
+
+test('wyrównanie do Allegro: cena Allegro w dół do ,99 (NERE6600 34,99 → 11,99)', () => {
+  const p = m.propozycjaAllegro({ teraz: 34.99, allegro: 12.39, koszt: 2.93, vat: 23 });
+  assert.deepEqual([p.cena, p.kod], [11.99, 'jak_allegro']);
+});
+
+test('wyrównanie do Allegro: nie poniżej podłogi 30% (TEF08228A: Allegro 19,99 przy koszcie 12,88)', () => {
+  const p = m.propozycjaAllegro({ teraz: 49.99, allegro: 19.99, koszt: 12.88, vat: 23 });
+  assert.deepEqual([p.cena, p.kod], [22.99, 'do_podlogi']);
+  assert.ok(m.wycena(p.cena, 12.88, 23).marza >= 30);
+});
+
+test('wyrównanie do Allegro: nic, gdy sklep nie jest droższy o ponad 2%, przy podłodze i bez kosztu', () => {
+  assert.equal(m.propozycjaAllegro({ teraz: 20.3, allegro: 19.99, koszt: 5, vat: 23 }), null);
+  assert.equal(m.propozycjaAllegro({ teraz: 0, allegro: 19.99, koszt: 5, vat: 23 }), null);
+  assert.equal(m.propozycjaAllegro({ teraz: 30, allegro: null, koszt: 5, vat: 23 }), null);
+  assert.equal(m.propozycjaAllegro({ teraz: 30.99, allegro: 20, koszt: 20, vat: 23 }).kod, 'na_podlodze');
+  assert.equal(m.propozycjaAllegro({ teraz: 30.99, allegro: 20, koszt: 0, vat: 23 }).kod, 'brak_kosztu');
+});

@@ -8,11 +8,14 @@
 // Plik ładuje się PRZED app.js i używa jego funkcji (el, api, cenyEsc, cenyLiczba, formatDatetime, pokazKomunikat)
 // dopiero w chwili wywołania.
 
-let skDane = null, skNr = 0, skStatus = null, skSzukaj = '', skSort = 'marza', skIle = 300;
+let skDane = null, skNr = 0, skStatus = null, skSzukaj = '', skSort = 'marza', skIle = 300, skStrona = 0;
+const SK_KAFLI = 30;             // widok „Droższe niż Allegro”: tyle propozycji naraz (prośba usera 2026-12-01)
+const skOdznaczone = new Set();  // kafle, które user odznaczył (domyślnie każda propozycja jest zaznaczona)
 const skNowe = new Map();        // tw_id → wpisana nowa cena (tekst) — przeżywa przerysowanie listy
 const skZaznaczone = new Set();
 
 const SK_STATUSY = {
+  drozej_allegro: { nazwa: 'Droższe niż Allegro', opis: 'Sklep droższy o ponad 2% od naszej najtańszej oferty Allegro PL — propozycja: cena Allegro (,99), nie poniżej marży 30%' },
   zero: { nazwa: 'Zero', opis: 'Specjalna = 0 — sklep nie ma ceny, a wystawianie na rynki jest zablokowane' },
   strata: { nazwa: 'Strata', opis: 'Specjalna poniżej kosztu zakupu (średnia dostaw na stanie)' },
   pod_podloga: { nazwa: 'Marża < 30%', opis: 'Marża handlowa (od netto) poniżej podłogi 30%' },
@@ -52,7 +55,7 @@ async function odswiezCenySklep({ przelicz = false } = {}) {
       return;
     }
     skDane = d;
-    if (!skStatus) skStatus = ['zero', 'strata', 'pod_podloga'].find((k) => d.wynik.liczniki[k]) || 'wszystkie';
+    if (!skStatus) skStatus = ['drozej_allegro', 'zero', 'strata', 'pod_podloga'].find((k) => d.wynik.liczniki[k]) || 'wszystkie';
     skRenderuj();
   } catch (err) {
     if (nr !== skNr) return;
@@ -65,6 +68,7 @@ async function odswiezCenySklep({ przelicz = false } = {}) {
 function skPasuje(x, status) {
   if (status === 'wszystkie') return true;
   if (status === 'bez_flagi') return !x.sklep;
+  if (status === 'drozej_allegro') return x.sklep && x.propozycja_allegro?.cena != null;
   return x.status === status;
 }
 
@@ -96,7 +100,7 @@ function skRenderuj() {
     <p class="hint">Policzone ${cenyEsc(formatDatetime(w.czas))} (${(w.ms / 1000).toFixed(1)} s) · towary ze stanem dostępnym na K4+K4G ·
       koszt = średnia dostaw na stanie · marża handlowa od netto · podłoga ${w.podloga}% · konkurencja (Google, Ceneo): wkrótce
       ${skDane.zlecone ? ' · <b>przeliczenie zlecone</b>' : ''}${skDane.blad ? ` · <b class="cw-blokada">ostatni przebieg: ${cenyEsc(skDane.blad)}</b>` : ''}</p>`;
-  el('sk-pasek').querySelectorAll('[data-sk-status]').forEach((b) => b.addEventListener('click', () => { skStatus = b.dataset.skStatus; skIle = 300; skRenderuj(); }));
+  el('sk-pasek').querySelectorAll('[data-sk-status]').forEach((b) => b.addEventListener('click', () => { skStatus = b.dataset.skStatus; skIle = 300; skStrona = 0; skRenderuj(); }));
   el('sk-szukaj').addEventListener('input', (e) => { skSzukaj = e.target.value; skIle = 300; skRenderujListe(); });
   el('sk-sort').addEventListener('change', (e) => { skSort = e.target.value; skRenderujListe(); });
   el('sk-odswiez').addEventListener('click', () => odswiezCenySklep({ przelicz: true }));
@@ -114,6 +118,7 @@ function skKomorkaNowej(x) {
 }
 
 function skRenderujListe() {
+  if (skStatus === 'drozej_allegro') return skRenderujKafle();
   const lista = skWidoczne();
   if (!lista.length) { el('sk-lista').innerHTML = '<p class="hint">Nic do pokazania.</p>'; return; }
   const widac = lista.slice(0, skIle);
@@ -182,7 +187,7 @@ async function skZapisz(ids) {
   const zmiany = [];
   for (const id of ids) {
     const x = skDane.wynik.lista.find((y) => y.tw_id === id);
-    const t = skNowe.get(id);
+    const t = skNowe.get(id) ?? (x?.propozycja_allegro?.cena != null ? cenyLiczba(x.propozycja_allegro.cena) : null);
     if (!x || !t) continue;
     zmiany.push({ tw_id: id, cena: t, oczekiwana: x.teraz });
   }
@@ -209,12 +214,82 @@ async function skZapisz(ids) {
     for (const q of d.pozycje) if (q.zapisano) { skNowe.delete(q.tw_id); skZaznaczone.delete(q.tw_id); }
     for (const w of d.wiersze || []) {
       const i = skDane.wynik.lista.findIndex((y) => y.tw_id === w.tw_id);
-      if (i >= 0) skDane.wynik.lista[i] = { ...skDane.wynik.lista[i], ...w, konkurencja: skDane.wynik.lista[i].konkurencja,
-        konkurencja_zrodlo: skDane.wynik.lista[i].konkurencja_zrodlo, konkurencja_czas: skDane.wynik.lista[i].konkurencja_czas };
+      // Świeży wiersz z backendu nie zna konkurencji ani Allegro (liczy je worker) — zostawiamy stare, a propozycję
+      // wyrównania zdejmujemy: cena właśnie została ustawiona, worker policzy ją od nowa przy najbliższym przebiegu.
+      const s = skDane.wynik.lista[i];
+      if (i >= 0) skDane.wynik.lista[i] = { ...s, ...w, konkurencja: s.konkurencja, konkurencja_zrodlo: s.konkurencja_zrodlo,
+        konkurencja_czas: s.konkurencja_czas, allegro: s.allegro, allegro_konto: s.allegro_konto, allegro_link: s.allegro_link, propozycja_allegro: null };
     }
     const bledy = d.pozycje.filter((q) => q.blad);
     pokazKomunikat(`Zapisano ${d.zapisane} z ${d.pozycje.length}. Sklep dostanie cenę przez BaseLinkera.`
       + (bledy.length ? ` Nie zapisano: ${bledy.map((q) => `${q.symbol || q.tw_id} (${q.blad})`).join('; ')}` : ''), bledy.length ? 'blad' : 'ok');
     skRenderujListe();
   } catch (err) { pokazKomunikat(err.message, 'blad'); }
+}
+
+// Widok „Droższe niż Allegro”: kafle ze zdjęciem po SK_KAFLI, od największej różnicy. Każda propozycja zaznaczona;
+// cenę da się poprawić w polu. „Zatwierdź” zapisuje zaznaczone z tej strony tą samą drogą co tabela (podgląd →
+// potwierdzenie → most), więc reguły pilnuje backend.
+const skRoznica = (x) => (x.allegro > 0 ? (x.teraz / x.allegro - 1) * 100 : 0);
+const skKwota = (v) => `${cenyLiczba(v)} zł`;
+
+function skRenderujKafle() {
+  const lista = skWidoczne().sort((a, b) => skRoznica(b) - skRoznica(a));
+  if (!lista.length) { el('sk-lista').innerHTML = '<p class="hint">Sklep nigdzie nie jest droższy od Allegro o ponad 2% — nic do wyrównania.</p>'; return; }
+  const stron = Math.ceil(lista.length / SK_KAFLI);
+  if (skStrona >= stron) skStrona = stron - 1;
+  const strona = lista.slice(skStrona * SK_KAFLI, (skStrona + 1) * SK_KAFLI);
+  const zazn = strona.filter((x) => !skOdznaczone.has(x.tw_id));
+  const kafel = (x) => {
+    const p = x.propozycja_allegro;
+    const t = skNowe.get(x.tw_id) ?? cenyLiczba(p.cena);
+    const c = skCena(t), w = c != null ? skWycena(c, x.koszt, x.vat) : null;
+    const zaz = !skOdznaczone.has(x.tw_id);
+    return `<div class="sk-kafel ${zaz ? '' : 'sk-odznaczony'}" data-sk-kafel="${x.tw_id}">
+      <label class="sk-kafel-zazn"><input type="checkbox" data-sk-kzazn="${x.tw_id}" ${zaz ? 'checked' : ''}></label>
+      <img class="sk-kafel-img" src="/api/produkty/${x.tw_id}/zdjecie?rozmiar=mini" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
+      <div class="sk-kafel-tresc">
+        <div><b>${cenyEsc(x.symbol)}</b> <span class="cs-sz">stan ${x.stan}</span></div>
+        <div class="cs-sz sk-kafel-nazwa">${cenyEsc(x.nazwa)}</div>
+        <div class="sk-kafel-ceny">
+          <span title="Specjalna teraz">Sklep <b>${skKwota(x.teraz)}</b> <span class="${skKlasaMarzy(x.marza)}">${skProc(x.marza)}</span></span>
+          <span title="Nasza najtańsza aktywna oferta Allegro PL">Allegro ${x.allegro_link ? `<a href="${cenyEsc(x.allegro_link)}" target="_blank" rel="noopener">${skKwota(x.allegro)}</a>` : skKwota(x.allegro)}
+            <span class="cs-sz">${cenyEsc(String(x.allegro_konto || '').toLowerCase())} · +${cenyLiczba(skRoznica(x), 0)}%</span></span>
+        </div>
+        <div class="sk-kafel-nowa">→ <input type="text" data-sk-knowa="${x.tw_id}" value="${cenyEsc(t)}" inputmode="decimal" size="7"> zł
+          <span data-sk-kocena="${x.tw_id}">${w ? `<span class="${skKlasaMarzy(w.marza)}">${skProc(w.marza)}</span>${w.zysk != null ? ` · ${cenyLiczba(w.zysk)} zł` : ''}` : '<span class="cw-blokada">zła cena</span>'}</span>
+          ${p.kod === 'do_podlogi' ? '<div class="cs-sz sc-czeka" title="Cena Allegro dałaby marżę poniżej 30% — propozycja zatrzymana na podłodze">podłoga 30% (Allegro taniej)</div>' : ''}</div>
+      </div>
+    </div>`;
+  };
+  el('sk-lista').innerHTML = `
+    <div class="ceny-rzad sk-kafle-pasek">
+      <button type="button" class="btn btn-small btn-primary" id="sk-zatwierdz">Zatwierdź zaznaczone (${zazn.length})</button>
+      <button type="button" class="btn btn-small" id="sk-kzazn-wsz">Zaznacz wszystkie</button>
+      <button type="button" class="btn btn-small" id="sk-kzazn-zad">Odznacz wszystkie</button>
+      <span class="hint">Strona ${skStrona + 1} z ${stron} · ${lista.length} propozycji · od największej różnicy · cena w sklepie po ok. 10–12 min</span>
+      <button type="button" class="btn btn-small" id="sk-poprz" ${skStrona ? '' : 'disabled'}>← Poprzednie</button>
+      <button type="button" class="btn btn-small" id="sk-nast" ${skStrona < stron - 1 ? '' : 'disabled'}>Następne ${SK_KAFLI} →</button>
+    </div>
+    <div class="sk-kafle">${strona.map(kafel).join('')}</div>`;
+  const lst = el('sk-lista');
+  lst.querySelector('#sk-poprz').addEventListener('click', () => { skStrona--; skRenderujKafle(); });
+  lst.querySelector('#sk-nast').addEventListener('click', () => { skStrona++; skRenderujKafle(); });
+  lst.querySelector('#sk-kzazn-wsz').addEventListener('click', () => { strona.forEach((x) => skOdznaczone.delete(x.tw_id)); skRenderujKafle(); });
+  lst.querySelector('#sk-kzazn-zad').addEventListener('click', () => { strona.forEach((x) => skOdznaczone.add(x.tw_id)); skRenderujKafle(); });
+  lst.querySelector('#sk-zatwierdz').addEventListener('click', () => skZapisz(strona.filter((x) => !skOdznaczone.has(x.tw_id)).map((x) => x.tw_id)));
+  lst.querySelectorAll('[data-sk-kzazn]').forEach((c) => c.addEventListener('change', () => {
+    const id = Number(c.dataset.skKzazn);
+    if (c.checked) skOdznaczone.delete(id); else skOdznaczone.add(id);
+    c.closest('.sk-kafel').classList.toggle('sk-odznaczony', !c.checked);
+    lst.querySelector('#sk-zatwierdz').textContent = `Zatwierdź zaznaczone (${strona.filter((x) => !skOdznaczone.has(x.tw_id)).length})`;
+  }));
+  lst.querySelectorAll('[data-sk-knowa]').forEach((i) => i.addEventListener('input', () => {
+    const id = Number(i.dataset.skKnowa);
+    skNowe.set(id, i.value);
+    const x = skDane.wynik.lista.find((y) => y.tw_id === id);
+    const c = skCena(i.value), w = c != null ? skWycena(c, x.koszt, x.vat) : null;
+    lst.querySelector(`[data-sk-kocena="${id}"]`).innerHTML = w ? `<span class="${skKlasaMarzy(w.marza)}">${skProc(w.marza)}</span>${w.zysk != null ? ` · ${cenyLiczba(w.zysk)} zł` : ''}`
+      : '<span class="cw-blokada">zła cena</span>';
+  }));
 }

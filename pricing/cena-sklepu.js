@@ -70,9 +70,24 @@ async function towaryPoId(query, twIds) {
   return mapa;
 }
 
-// Wiersz listy z kosztem (z wyceny) i konkurencją (mapa tw_id → { cena, zrodlo, czas }; dziś pusta — Google
-// Merchant i Ceneo dojdą osobnym jobem).
-function wiersz(t, wycena, konk) {
+// Nasza NAJTAŃSZA aktywna oferta Allegro PL na towar (ekajtek albo NaTropie) z pricing.db — do wyrównania sklepu
+// z Allegro (prośba usera 2026-12-01). tw_id → { cena, konto, oferta }. Bez pricing.db (testy) = pusta mapa.
+function ofertyAllegro() {
+  const m = new Map();
+  try {
+    const { db } = require('./db');
+    for (const o of db.prepare(`SELECT tw_id, rynek, asin, cena FROM oferty
+        WHERE platforma = 'allegro' AND aktywna = 1 AND tw_id IS NOT NULL AND cena > 0`).all()) {
+      const p = m.get(o.tw_id);
+      if (!p || o.cena < p.cena) m.set(o.tw_id, { cena: o.cena, konto: o.rynek, oferta: o.asin || null });
+    }
+  } catch { /* brak tabeli oferty — lista bez Allegro */ }
+  return m;
+}
+
+// Wiersz listy z kosztem (z wyceny), konkurencją (mapa tw_id → { cena, zrodlo, czas }; dziś pusta — Google
+// Merchant i Ceneo dojdą osobnym jobem) i naszą najtańszą ofertą Allegro z propozycją wyrównania.
+function wiersz(t, wycena, konk, allegro = null) {
   const koszt = wycena?.koszt > 0 ? +wycena.koszt : null;
   const vat = t.vat ?? 23;
   const w = model.wycena(t.teraz, koszt, vat);
@@ -83,6 +98,9 @@ function wiersz(t, wycena, konk) {
     status: model.status({ teraz: t.teraz, koszt, vat }),
     podpowiedz: model.cenaDlaMarzy(koszt, model.PODLOGA_MARZY, vat),
     konkurencja: konk?.cena ?? null, konkurencja_zrodlo: konk?.zrodlo ?? null, konkurencja_czas: konk?.czas ?? null,
+    allegro: allegro?.cena ?? null, allegro_konto: allegro?.konto ?? null,
+    allegro_link: allegro?.oferta ? `https://allegro.pl/oferta/${encodeURIComponent(allegro.oferta)}` : null,
+    propozycja_allegro: model.propozycjaAllegro({ teraz: t.teraz, allegro: allegro?.cena, koszt, vat }),
   };
 }
 
@@ -93,10 +111,12 @@ async function przebieg({ log = () => {} } = {}) {
   const towary = await towaryZGt(query);
   const wyceny = await wycenaHurtem(towary.map((t) => t.tw_id));
   const konk = new Map();
-  const lista = towary.map((t) => wiersz(t, wyceny.get(t.tw_id), konk.get(t.tw_id)));
+  const allegro = ofertyAllegro();
+  const lista = towary.map((t) => wiersz(t, wyceny.get(t.tw_id), konk.get(t.tw_id), allegro.get(t.tw_id)));
   const liczniki = { wszystkie: lista.length };
   for (const x of lista) liczniki[x.status] = (liczniki[x.status] || 0) + 1;
   liczniki.bez_flagi = lista.filter((x) => !x.sklep).length;
+  liczniki.drozej_allegro = lista.filter((x) => x.sklep && x.propozycja_allegro?.cena != null).length;
   const w = { czas: new Date().toISOString(), ms: Date.now() - start, podloga: model.PODLOGA_MARZY, liczniki, lista };
   log(`[pricing] cena sklepu: ${lista.length} towarów, zero ${liczniki.zero || 0}, pod podłogą ${liczniki.pod_podloga || 0}, strata ${liczniki.strata || 0}, ${w.ms} ms`);
   return w;

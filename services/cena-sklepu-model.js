@@ -113,10 +113,25 @@ function propozycjaAutomatu({ teraz, koszt, vat, konkurencja }) {
   return { cena: cel, kod, podloga, konkurencja: konk };
 }
 
+// Wyrównanie do Allegro (prośba usera 2026-12-01: „usunąć nierówności — gdzie na Allegro jesteśmy tańsi”).
+// allegro = nasza NAJTAŃSZA aktywna oferta Allegro PL (ekajtek albo NaTropie). Sklep droższy o ponad 2% → propozycja:
+// cena Allegro w dół do ,99, ale nie poniżej podłogi 30% (Allegro bywa poniżej kosztu — wyprzedaż albo zła cena;
+// tego nie naśladujemy). null = sklep nie jest droższy (albo brak danych) — nic do wyrównania.
+const DROZEJ_OD_ALLEGRO = 0.02;
+function propozycjaAllegro({ teraz, allegro, koszt, vat }) {
+  if (!dodatnia(teraz) || !dodatnia(allegro) || teraz <= allegro * (1 + DROZEJ_OD_ALLEGRO)) return null;
+  const podloga = cenaDlaMarzy(koszt, PODLOGA_MARZY, vat);
+  if (podloga == null) return { cena: null, kod: 'brak_kosztu' };
+  const cel = wDolDo99(allegro) ?? podloga;
+  const cena = gr(Math.max(cel, podloga));
+  if (cena >= teraz - 0.005) return { cena: null, kod: 'na_podlodze', podloga };
+  return { cena, kod: cena > cel ? 'do_podlogi' : 'jak_allegro', podloga };
+}
+
 function pl(x) { return Number(x).toFixed(2).replace('.', ',').replace(/,00$/, ''); }
 function zl(x) { return `${Number(x).toFixed(2).replace('.', ',')} zł`; }
 
 module.exports = {
   POZIOM_SKLEPU, PODLOGA_MARZY, MAX_ZMIANA_AUTOMATU, SKOK_RECZNY,
-  netto, wycena, wGoreDo99, wDolDo99, cenaDlaMarzy, walidujCene, ocenReczna, status, propozycjaAutomatu, zl,
+  netto, wycena, wGoreDo99, wDolDo99, cenaDlaMarzy, walidujCene, ocenReczna, status, propozycjaAutomatu, propozycjaAllegro, zl,
 };

@@ -1846,3 +1846,15 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
 .zest-montaz-sklad { margin: 0 0 4px; padding-left: 18px; font-size: 0.9em; color: #444; }
 .zest-montaz-sklad .zest-montaz-sklad { margin-top: 4px; }
 .zest-montaz-sklad li { margin: 2px 0; }
+
+/* Ceny → „Cena sklepu”, widok „Droższe niż Allegro” (public/desktop/ceny-sklep.js) */
+.sk-kafle-pasek { flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-bottom: 0.6rem; }
+.sk-kafle { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 0.6rem; }
+.sk-kafel { display: grid; grid-template-columns: auto 88px 1fr; gap: 0.5rem; align-items: start; padding: 0.5rem; border: 1px solid #dde1e6; border-radius: 8px; background: #fff; }
+.sk-kafel.sk-odznaczony { opacity: 0.45; }
+.sk-kafel-zazn input { width: 1.1rem; height: 1.1rem; margin-top: 0.2rem; }
+.sk-kafel-img { width: 88px; height: 88px; object-fit: contain; background: #fff; border-radius: 4px; }
+.sk-kafel-tresc { min-width: 0; font-size: 0.85rem; }
+.sk-kafel-nazwa { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sk-kafel-ceny { display: flex; flex-direction: column; gap: 0.1rem; margin: 0.25rem 0; }
+.sk-kafel-nowa input { font-weight: 600; text-align: right; }

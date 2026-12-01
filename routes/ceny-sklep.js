@@ -57,7 +57,7 @@ module.exports = function cenaSklepuRouter({ asyncH }) {
       throw err;
     }
     const m = new Map();
-    for (const [id, t] of towary) m.set(id, job.wiersz(t, wyceny.get(id), null));
+    for (const [id, t] of towary) m.set(id, job.wiersz(t, wyceny.get(id), null, null));
     return m;
   }
 

@@ -11,7 +11,10 @@
   const $ = (id) => document.getElementById('sl-' + id);
   const CO_MS = 60_000;
   const WALUTY = { PLN: 'zł', EUR: '€', RON: 'RON', HUF: 'Ft' };
-  const KOLUMN = 10;
+  // Kolumna „Zamówienie” (numer ZK, „bez faktury”, data zamówienia) chwilowo schowana — prośba usera 2026-12-02.
+  // Przywrócenie: POKAZ_ZAMOWIENIE = true.
+  const POKAZ_ZAMOWIENIE = false;
+  const KOLUMN = POKAZ_ZAMOWIENIE ? 10 : 9;
   let zamowienia = [], kursor = null, timer = null, laduje = false, coMin = 5;
   const pokazane = new Set();
   let swieze = new Set();                   // id zamówień dołożonych przy ostatnim odświeżeniu — podświetlone przez chwilę
@@ -34,9 +37,11 @@
     const zam = [
       `<td class="sl-zcel"${rs} title="${godzTytul}">${godz}</td>`,
       `<td class="sl-zcel"${rs}>${W.esc(z.kanal_nazwa)}</td>`,
+    ];
+    if (POKAZ_ZAMOWIENIE) zam.push(
       `<td class="sl-zcel"${rs}><span class="sl-nr">${W.esc(z.numer || '')}</span>${z.status === 'zamowione' ? '<span class="sw-tag">bez faktury</span>' : ''}`
         + `${z.dzien !== z.wplyw ? `<div class="sw-brak">zamówione ${W.dzienTxt(z.dzien, false)}</div>` : ''}</td>`,
-    ];
+    );
     const kon = `<td class="sl-zcel num"${rs}>${wynik}</td>`;
     const klasa = (i) => `${i === 0 ? 'sl-pierwsza' : ''}${swieze.has(z.id) ? ' sl-nowe' : ''}`;
     return poz.map((p, i) => {
@@ -52,7 +57,7 @@
 
   function rysuj() {
     const W = window.SprzedazW;
-    let html = '<thead><tr><th>Godz.</th><th>Kanał</th><th>Zamówienie</th><th></th><th>SKU / nazwa</th><th class="num">Szt. × cena</th>'
+    let html = `<thead><tr><th>Godz.</th><th>Kanał</th>${POKAZ_ZAMOWIENIE ? '<th>Zamówienie</th>' : ''}<th></th><th>SKU / nazwa</th><th class="num">Szt. × cena</th>`
       + '<th class="num">Dostępne</th><th class="num">Zapas</th><th>Uwagi</th><th class="num">Marża · zysk</th></tr></thead><tbody>';
     let dzien = null;
     for (const z of zamowienia) {

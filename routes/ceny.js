@@ -17,6 +17,8 @@
 //   GET  /api/ceny/towar/:tw_id                                        karta SKU: wszystkie rynki towaru + historia
 //   /api/ceny/strategie/…                                              strategie cenowe per towar — routes/ceny-strategie.js
 //   /api/ceny/sciezka/…                                                ścieżka wystawienia towaru — routes/ceny-sciezka.js
+//   GET  /api/ceny/kontrola-stanu                                      oferty z ilością przy zerze w GT / z ilością z dnia
+//        wystawienia (wynik joba pricing/kontrola-stanu.js); POST /kontrola-stanu/odswiez = zlecenie przeliczenia
 //   GET  /api/ceny/log?limit=                                          zmiany cen (auto) + działania ludzi
 //   POST /api/ceny/automat  { ids: [oferta_id...], auto: true|false }  — tylko podane oferty, nigdy hurtem
 //   GET  /api/ceny/cena/podglad?oferta_id=&cena=                      zysk/marża przy wpisanej cenie + ostrzeżenia
@@ -505,6 +507,20 @@ router.use('/strategie', require('./ceny-strategie')({ SQL_OFERTY, zKanalem, cen
 router.use('/wystawianie', require('./ceny-wystawianie')({ asyncH }));
 // Ścieżka wystawienia: Subiekt → sklep → Allegro → rynki, każdy towar w jednym wierszu (routes/ceny-sciezka.js).
 router.use('/sciezka', require('./ceny-sciezka')({ asyncH }));
+
+// Kontrola stanów ofert (pricing/kontrola-stanu.js w workerze): gotowy wynik ostatniego przebiegu, bez liczenia
+// w WMS-Node (zasada 7). „Przelicz” tylko zostawia workerowi zlecenie — podchwyci je w ≤ 1 min.
+router.get('/kontrola-stanu', (req, res) => {
+  const w = stan.get('kontrola_stanu');
+  const blad = stan.get('blad_kontrola_stanu')?.wartosc || null;
+  const zlecone = stan.get('kontrola_stanu_zlec')?.wartosc === '1';
+  if (!w?.wartosc) return res.json({ brak: true, blad, zlecone });
+  res.type('application/json').send(`{"blad":${JSON.stringify(blad)},"zlecone":${zlecone},"wynik":${w.wartosc}}`);
+});
+router.post('/kontrola-stanu/odswiez', (req, res) => {
+  stan.set('kontrola_stanu_zlec', '1');
+  res.json({ ok: true });
+});
 
 async function ocenaRecznejCeny(o, cenaWe) {
   const c = granice.walidujCene(cenaWe);

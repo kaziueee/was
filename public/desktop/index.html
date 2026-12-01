@@ -860,6 +860,7 @@
           <button type="button" class="ceny-chip" data-ceny-widok="strategie">Strategie</button>
           <button type="button" class="ceny-chip" data-ceny-widok="sciezka" title="Każdy towar ze stanem na K4/K4G: Subiekt → sklep → Allegro → rynki">Ścieżka wystawienia</button>
           <button type="button" class="ceny-chip" data-ceny-widok="wystawianie">Do wystawienia <b id="ceny-l-wystawianie"></b></button>
+          <button type="button" class="ceny-chip" data-ceny-widok="kontrola" title="Oferty z ilością przy zerze w GT i oferty z WMS, których stanu nikt nie synchronizuje">Kontrola stanów</button>
           <button type="button" class="ceny-chip" data-ceny-widok="log">Log decyzji</button>
           <button type="button" class="ceny-chip" data-ceny-widok="powiazania">Do powiązania <b id="ceny-l-powiazania"></b></button>
         </div>
@@ -932,6 +933,14 @@
           Podświetlony krok = ten, na którym towar utknął. Liczone co 15 min.</p>
         <div id="sc-pasek" class="cw-pasek"></div>
         <div id="sc-lista"></div>
+      </div>
+      <!-- Kontrola stanów ofert: zero w GT / ilość z dnia wystawienia (public/desktop/ceny-kontrola.js, /api/ceny/kontrola-stanu) -->
+      <div id="ceny-widok-kontrola" class="hidden">
+        <p class="hint cw-wstep"><b>Zero w GT</b> — aktywna oferta z ilością, choć w Subiekcie dostępne (Razem − rezerwacje) ≤ 0: każda sprzedaż kończy się anulowaniem.
+          <b>Zamrożone ponad GT</b> — oferty wystawione z WMS, których ilość od wystawienia stoi w miejscu i jest większa niż dostępne w GT: nie są powiązane w BaseLinkerze / Sellasist albo mają wyłączoną synchronizację stanu.
+          Liczone co 30 min; ilości z ostatniej synchronizacji listy (Kaufland, eMAG co przebieg, Amazon i Empik raz na dobę, Erli na żywo). Ekran niczego nie zmienia na rynkach.</p>
+        <div id="kc-pasek" class="cw-pasek"></div>
+        <div id="kc-lista"></div>
       </div>
       <!-- Wystawianie ofert tam, gdzie towar ma kartę produktu (public/desktop/ceny-wystawianie.js, /api/ceny/wystawianie) -->
       <div id="ceny-widok-wystawianie" class="hidden">
@@ -1237,6 +1246,7 @@
   <script src="ceny-strategie.js"></script>
   <script src="ceny-wystawianie.js"></script>
   <script src="ceny-sciezka.js"></script>
+  <script src="ceny-kontrola.js"></script>
   <script src="obsluga.js"></script>
   <script src="app.js"></script>
 </body>

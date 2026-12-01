@@ -23,6 +23,8 @@
 //   + oferty wystawione z ekranu Ceny → „Do wystawienia”, które sync zobaczył, dostają automat (pricing/wystawianie.js);
 //     katalogi platform skanowane raz na dobę w nocy poza kolejką (pricing/katalogi.js, PRICING_KATALOGI=0 wyłącza)
 //   + Erli: cena = Allegro ekajtek + 5% co PRICING_ERLI_MIN (60) poza kolejką (pricing/erli-ceny.js, PRICING_ERLI_CENY=0 wyłącza)
+//   + kontrola stanów ofert (zero w GT / ilość z dnia wystawienia) co PRICING_KONTROLA_MIN (30) poza kolejką
+//     (pricing/kontrola-stanu.js, PRICING_KONTROLA_STANU=0 wyłącza) — tylko odczyt, wynik w Ceny → „Kontrola stanów”
 //
 // Dwa tryby oferty (decyzja usera 2026-10-13 — tryb Próba zlikwidowany):
 //   - automat (auto = 1): decyzje ze zmianą ceny idą od razu na Amazona,
@@ -911,6 +913,37 @@ if (require.main === module) {
       };
       setTimeout(erliCeny, 90_000);
       setInterval(erliCeny, ERLI_MS);
+    }
+    // Kontrola stanów ofert (pricing/kontrola-stanu.js, 2026-12-01): aktywne oferty z ilością przy zerze w GT i oferty
+    // z WMS z ilością z dnia wystawienia → stan.kontrola_stanu (Ceny → „Kontrola stanów”). POZA kolejką, tylko odczyt.
+    // Co PRICING_KONTROLA_MIN (30) albo od razu po „Przelicz” z ekranu (stan.kontrola_stanu_zlec, sprawdzane co minutę).
+    if (process.env.PRICING_KONTROLA_STANU !== '0') {
+      const kontrola = require('./kontrola-stanu');
+      const KONTROLA_MS = interwalMsZMinut(process.env.PRICING_KONTROLA_MIN, 30, 'PRICING_KONTROLA_MIN');
+      let kontrolaTrwa = false, kontrolaOstatnia = 0;
+      const kontrolaStanu = async () => {
+        if (kontrolaTrwa) return;
+        const zlecono = stan.get('kontrola_stanu_zlec')?.wartosc === '1';
+        if (!zlecono && Date.now() - kontrolaOstatnia < KONTROLA_MS) return;
+        kontrolaTrwa = true;
+        kontrolaOstatnia = Date.now();
+        if (zlecono) stan.set('kontrola_stanu_zlec', '0');
+        try {
+          const w = await kontrola.przebieg({ log: (s) => console.error(new Date().toISOString(), s) });
+          if (w.liczniki.zero || w.erli_blad) {
+            console.log(new Date().toISOString(), `[pricing] kontrola stanów: zero ${w.liczniki.zero}, zamrożone ${w.liczniki.zamrozona}`
+              + `, sprawdzone ${w.sprawdzone}, ${w.ms} ms`
+              + `${w.erli_blad ? `, Erli: ${w.erli_blad}` : ''}`);
+          }
+          stan.set('kontrola_stanu', JSON.stringify({ ...w, lista: w.lista.slice(0, 2000) }));
+          stan.set('blad_kontrola_stanu', '');
+        } catch (e) {
+          stan.set('blad_kontrola_stanu', e.message);
+          console.error(new Date().toISOString(), '[pricing] kontrola stanów:', e.message);
+        } finally { kontrolaTrwa = false; }
+      };
+      setTimeout(kontrolaStanu, 180_000);
+      setInterval(kontrolaStanu, 60_000);
     }
     // Skan katalogów platform (pricing/katalogi.js → Ceny → „Do wystawienia”) raz na dobę w nocy, POZA kolejką:
     // trwa ~1 h (eMAG find_by_eans ~25 s na 100 EAN × 3 rynki), a strażnik kolejki ubiłby proces po 60 min. Pisze

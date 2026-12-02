@@ -27,5 +27,8 @@ namespace GtBridge.Services
         // Zaklada nowy komplet (rodzaj 8) ze skladem, cenami, EAN-em i polami wlasnymi.
         // Nie rzuca - bledy w KompletResponse.Blad. Podglad = bez zapisu (patrz KompletRequest).
         Task<KompletResponse> ZalozKompletAsync(KompletRequest request);
+
+        // Usuwa skladniki / zmienia nazwe istniejacego kompletu. Nie rzuca. Podglad = bez zapisu.
+        Task<KompletEdycjaResponse> EdytujKompletAsync(KompletEdycjaRequest request);
     }
 }

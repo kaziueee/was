@@ -67,6 +67,9 @@ namespace GtBridge.Services
             });
         }
 
+        public Task<KompletEdycjaResponse> EdytujKompletAsync(KompletEdycjaRequest request) =>
+            Task.FromResult(new KompletEdycjaResponse { Sukces = true, Podglad = request.Podglad });
+
         public Task<KompletResponse> ZalozKompletAsync(KompletRequest request)
         {
             _logger.LogInformation("MOCK KOMPLET: {Symbol} '{Nazwa}' skladnikow={Liczba} podglad={Podglad}",

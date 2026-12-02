@@ -20,7 +20,7 @@ namespace GtBridge.Services
     // Logowanie i WystawMmAsync zaimplementowane wg modelu obiektowego z gta.chm
     // (obiekt GT, Uruchom, Dodatki.Szyfruj, SuDokumentyManager.DodajMM, SuDokument,
     // SuPozycje.Dodaj). Pozostale metody (lokalizacje/stany/inwentaryzacja) - patrz nizej.
-    public sealed class SferaGtService : ISferaGtService, IDisposable
+    public sealed partial class SferaGtService : ISferaGtService, IDisposable
     {
         private readonly SferaOptions _opcje;
         private readonly StanMostu _stan;

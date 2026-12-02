@@ -16,16 +16,25 @@
 
 // Amazon: przebijamy zwycięzcę Buy Boxa o 10 centów (na PL 10 gr), nie o 1 — decyzja usera 2026-11-24.
 // Przebicie ustawione przy ofercie (konk_przebicie, w tym remis) nadal wygrywa (pricing/worker.js).
+require('../config/env');   // PRICING_AMAZON_WOLNE_PODWYZKI niżej — moduł bywa ładowany przed innymi
+
 const AMAZON_REGULY = { krok: 0.1 };
+// Wolne podwyżki przy naszym Buy Boxie (2026-12-02, badanie repricera Amazon): jedyna oferta
+// i oferta na maksimum przy dalekim konkurencie dostają +3% raz na dobę, najwyżej 20% ponad maksimum (reguły 11 i 12
+// w pricing/model.js). Włączane rynek po rynku: PRICING_AMAZON_WOLNE_PODWYZKI=DE,PL (puste = nigdzie, jak dotąd).
+// Czytane przy ładowaniu modułu — zmiana .env wymaga restartu WMS-Pricing.
+const AMAZON_WOLNE = { bezKonkurencjiPct: 3, bezKonkurencjiCoH: 24, ponadMaxPct: 20, cofnijPrzyBrakuBb: true };
+const wolneRynki = () => new Set(String(process.env.PRICING_AMAZON_WOLNE_PODWYZKI || '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean));
+const amazonReguly = (rynek) => (wolneRynki().has(rynek) ? { ...AMAZON_REGULY, ...AMAZON_WOLNE } : AMAZON_REGULY);
 
 const KOLUMNY = [
-  { klucz: 'DE', platforma: 'amazon', rynek: 'DE', nazwa: 'Amazon DE', waluta: '€', kalkulator: 'Amazon DE', reguly: AMAZON_REGULY },
-  { klucz: 'FR', platforma: 'amazon', rynek: 'FR', nazwa: 'Amazon FR', waluta: '€', kalkulator: 'Amazon FR', reguly: AMAZON_REGULY },
-  { klucz: 'IT', platforma: 'amazon', rynek: 'IT', nazwa: 'Amazon IT', waluta: '€', kalkulator: 'Amazon IT', reguly: AMAZON_REGULY },
-  { klucz: 'ES', platforma: 'amazon', rynek: 'ES', nazwa: 'Amazon ES', waluta: '€', kalkulator: 'Amazon ES', reguly: AMAZON_REGULY },
-  { klucz: 'NL', platforma: 'amazon', rynek: 'NL', nazwa: 'Amazon NL', waluta: '€', kalkulator: 'Amazon NL', reguly: AMAZON_REGULY },
+  { klucz: 'DE', platforma: 'amazon', rynek: 'DE', nazwa: 'Amazon DE', waluta: '€', kalkulator: 'Amazon DE', reguly: amazonReguly('DE') },
+  { klucz: 'FR', platforma: 'amazon', rynek: 'FR', nazwa: 'Amazon FR', waluta: '€', kalkulator: 'Amazon FR', reguly: amazonReguly('FR') },
+  { klucz: 'IT', platforma: 'amazon', rynek: 'IT', nazwa: 'Amazon IT', waluta: '€', kalkulator: 'Amazon IT', reguly: amazonReguly('IT') },
+  { klucz: 'ES', platforma: 'amazon', rynek: 'ES', nazwa: 'Amazon ES', waluta: '€', kalkulator: 'Amazon ES', reguly: amazonReguly('ES') },
+  { klucz: 'NL', platforma: 'amazon', rynek: 'NL', nazwa: 'Amazon NL', waluta: '€', kalkulator: 'Amazon NL', reguly: amazonReguly('NL') },
   // Amazon PL: minimum z kalkulatora od 2026-10-22 (rynek „Amazon PL”: prowizja 6,15%, Easy Ship 4,29 zł za paczkę).
-  { klucz: 'PL', platforma: 'amazon', rynek: 'PL', nazwa: 'Amazon PL', waluta: 'zł', kalkulator: 'Amazon PL', reguly: AMAZON_REGULY },
+  { klucz: 'PL', platforma: 'amazon', rynek: 'PL', nazwa: 'Amazon PL', waluta: 'zł', kalkulator: 'Amazon PL', reguly: amazonReguly('PL') },
   { klucz: 'EMAG_RO', platforma: 'emag', rynek: 'RO', nazwa: 'eMAG RO', waluta: 'RON', kalkulator: 'eMAG RO' },  // automat od 2026-10-15
   // HU i BG: obserwacja od 2026-10-15, automat od tego samego dnia (decyzja usera po analizie Buy Boxów:
   // osobny automat i osobne minimum na każdy rynek, nie przeliczanie z RO)

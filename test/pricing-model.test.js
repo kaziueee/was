@@ -250,3 +250,67 @@ test('reguła 11: bez konkurencji +3% raz na dobę do maksimum — tylko gdy kol
   // poniżej podłogi (np. PL podrożało) — od razu na minimum, bez czekania
   assert.strictEqual(decyzja({ ...sama, cena: 450 }, pasZ, R, { godzOdPodwyzki: 1 }).cena, 500);
 });
+
+// Reguły 11 + 12 na Amazonie (2026-12-02, badanie repricera Amazon): wolne podwyżki przy naszym BB.
+const AMZ = { krok: 0.1, bezKonkurencjiPct: 3, bezKonkurencjiCoH: 24, ponadMaxPct: 20, cofnijPrzyBrakuBb: true };
+
+test('reguła 12: na maksimum, konkurent daleko → +3% raz na dobę ponad maksimum, najwyżej +20% i pod konkurentem', () => {
+  const p = { min: 10, max: 15 };
+  const o = { cena: 15, wysylka: 4.99, bbNasz: true, najtanszaInna: 30 };
+  // bez flag (dzisiejszy Amazon) — stoi na maksimum
+  assert.strictEqual(decyzja(o, p, { krok: 0.1 }).kod, 'top');
+  const d = decyzja(o, p, AMZ, { godzOdPodwyzki: null });
+  assert.strictEqual(d.kod, 'ponad_max');
+  assert.strictEqual(d.cena, 15.45);
+  // podwyżka 5 h temu — czeka
+  const c = decyzja({ ...o, cena: 15.45 }, p, AMZ, { godzOdPodwyzki: 5 });
+  assert.strictEqual(c.kod, 'ponad_max_czeka');
+  assert.match(c.powod, /za 19 h/);
+  // sufit: maksimum + 20% = 18,00
+  assert.strictEqual(decyzja({ ...o, cena: 17.9 }, p, AMZ, { godzOdPodwyzki: 30 }).cena, 18);
+  assert.strictEqual(decyzja({ ...o, cena: 18 }, p, AMZ, { godzOdPodwyzki: 30 }).kod, 'top');
+  // konkurent bliżej niż sufit: nie wyżej niż pod nim (22,80 − 0,10 − 4,99 = 17,71)
+  assert.strictEqual(decyzja({ ...o, cena: 17.2, najtanszaInna: 22.8 }, p, AMZ, { godzOdPodwyzki: 30 }).cena, 17.71);
+  // ręczne maksimum oferty jest twarde
+  assert.strictEqual(decyzja(o, { ...p, zrodlo_max: 'reczne' }, AMZ, { godzOdPodwyzki: null }).kod, 'top');
+  // blokada po niedawnym cofnięciu
+  assert.strictEqual(decyzja(o, p, AMZ, { blokadaPodwyzek: true }).kod, 'top_blokada');
+  // w pasie zwykła podwyżka pod konkurenta działa jak dotąd (schodek +10%)
+  assert.strictEqual(decyzja({ ...o, cena: 12 }, p, AMZ).kod, 'podwyzka_limit');
+});
+
+test('reguły 11/12: cena, przy której ostatnio straciliśmy BB, jest sufitem (bez codziennej pętli)', () => {
+  const p = { min: 10, max: 15 };
+  const o = { cena: 15, wysylka: 0, bbNasz: true, najtanszaInna: 30 };
+  // przy 15,45 straciliśmy BB → nie wyżej niż 15,44
+  const d = decyzja(o, p, AMZ, { godzOdPodwyzki: 30, nieudanaPodwyzka: 15.45 });
+  assert.strictEqual(d.cena, 15.44);
+  const s = decyzja({ ...o, cena: 15.44 }, p, AMZ, { godzOdPodwyzki: 30, nieudanaPodwyzka: 15.45 });
+  assert.strictEqual(s.kod, 'top_sufit');
+  // to samo dla jedynej oferty
+  const j = decyzja({ ...o, najtanszaInna: null }, p, AMZ, { godzOdPodwyzki: 30, nieudanaPodwyzka: 15.01 });
+  assert.strictEqual(j.kod, 'top_sufit');
+});
+
+test('reguła 11 na Amazonie: jedyna oferta na minimum podnosi się +3% na dobę, ponad maksimum najwyżej +20%', () => {
+  const p = { min: 23.99, max: 35.98 };
+  const o = { cena: 23.99, wysylka: 4.99, bbNasz: true, najtanszaInna: null };
+  assert.strictEqual(decyzja(o, p, { krok: 0.1 }).kod, 'top_bez_konkurencji');
+  const d = decyzja(o, p, AMZ, { godzOdPodwyzki: null });
+  assert.strictEqual(d.kod, 'bez_konk_podwyzka');
+  assert.strictEqual(d.cena, 24.71);
+  assert.strictEqual(decyzja({ ...o, cena: 43 }, p, AMZ, { godzOdPodwyzki: 30 }).cena, 43.18);
+  assert.strictEqual(decyzja({ ...o, cena: 43.18 }, p, AMZ, { godzOdPodwyzki: 30 }).kod, 'top_bez_konkurencji');
+});
+
+test('reguła 6 z cofnijPrzyBrakuBb: podwyżka, po której Amazon wyłączył Buy Box, wraca', () => {
+  const p = { min: 10, max: 15 };
+  const kont = { ostatniaPodwyzka: { cena_przed: 15, cena_nowa: 15.45 } };
+  const o = { cena: 15.45, wysylka: 0, bbNasz: null, najtanszaInna: 30 };
+  const d = decyzja(o, p, AMZ, kont);
+  assert.strictEqual(d.kod, 'cofniecie');
+  assert.strictEqual(d.cena, 15);
+  assert.match(d.powod, /wyłączył Buy Box/);
+  // bez flagi — jak dotąd: brak danych, stoi
+  assert.strictEqual(decyzja(o, p, { krok: 0.1 }, kont).kod, 'brak_danych');
+});

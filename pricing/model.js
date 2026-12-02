@@ -50,6 +50,15 @@
 //     Kolumna może włączyć powolne podnoszenie (`bezKonkurencjiPct` > 0, Allegro CZ/SK/HU od 2026-11-21, decyzja
 //     usera): +pct raz na `bezKonkurencjiCoH` godzin (licząc od ostatniej WYSŁANEJ podwyżki), najwyżej do max.
 //     Gdy pojawi się konkurent, działa zwykła reguła 3 (schodzimy pod niego, nie pod minimum).
+// 12. Ponad maksimum przy dalekim konkurencie (Amazon, 2026-12-02 — badanie repricera Amazon, luka „stoi na maksimum”):
+//     mamy BB, a podwyżkę pod następnego konkurenta blokuje tylko maksimum (min × 1,5). Przy włączonym `ponadMaxPct`
+//     podnosimy tym samym rytmem co reguła 11 (+`bezKonkurencjiPct` raz na `bezKonkurencjiCoH` h), zawsze pod
+//     konkurentem i najwyżej `ponadMaxPct` % ponad maksimum. Ten sam sufit dostaje reguła 11 (jedyna oferta).
+//     Ręcznie ustawione maksimum oferty (`pas.zrodlo_max = 'reczne'`) jest twarde — ponad nie idziemy.
+//     Zabezpieczenia: cena, z której reguła 6 musiała się wycofać w ostatnich 7 dniach (`nieudanaPodwyzka`), jest
+//     sufitem tych wolnych podwyżek — bez tego codziennie próbowalibyśmy tej samej przegranej ceny (luka B2);
+//     `cofnijPrzyBrakuBb` każe regule 6 cofać podwyżkę także wtedy, gdy Amazon wyłączył Buy Box (BB nieznany) —
+//     zbyt wysoka cena względem ceny referencyjnej Amazona kończy się właśnie tak, a nie przegraną z konkurentem.
 
 const DOMYSLNE_REGULY = {
   krok: 0.01,          // o ile schodzimy pod konkurenta; 0 = remis — ta sama cena (przebicie przy ofercie, worker)
@@ -63,6 +72,8 @@ const DOMYSLNE_REGULY = {
   sondaKrokPct: 3,     // krok szukania ceny konkurenta przy naszym BB, gdy jego ceny nie znamy (reguła 9)
   bezKonkurencjiPct: 0,  // reguła 11: podwyżka bez konkurencji (0 = wyłączona — stoimy)
   bezKonkurencjiCoH: 24, // reguła 11: najwyżej raz na tyle godzin
+  ponadMaxPct: 0,        // reguła 12: o ile % ponad maksimum wolno podnieść przy dalekim konkurencie (0 = wcale)
+  cofnijPrzyBrakuBb: false, // reguła 6 cofa podwyżkę także przy wyłączonym Buy Boxie (bbNasz = null)
 };
 
 const zaokr = (x) => Math.round(x * 100) / 100;
@@ -85,7 +96,9 @@ const zaokr = (x) => Math.round(x * 100) / 100;
 //   blokadaPodwyzek  — true, gdy w oknie blokady było już cofnięcie
 //   obnizkiBezBb     — { n, godzOd }: wysłane obniżki od ostatniej obserwacji z NASZYM Buy Boxem
 //                      i ile godzin minęło od ostatniej z nich (reguła 8)
-//   godzOdPodwyzki   — godziny od ostatniej WYSŁANEJ podwyżki tej oferty (null = nie było) — reguła 11
+//   godzOdPodwyzki   — godziny od ostatniej WYSŁANEJ podwyżki tej oferty (null = nie było) — reguły 11 i 12
+//   nieudanaPodwyzka — najniższa cena, z której reguła 6 cofała się w ostatnich 7 dniach (null = nie było) — sufit
+//                      wolnych podwyżek (reguły 11 i 12)
 // Zwraca { cena, cel, zmiana, kod, powod } — `cena` to cena towaru do ustawienia w tym przebiegu,
 // `cel` to cena docelowa (bez limitu schodka); bez zmiany cel = cena.
 function decyzja(obs, pas, reguly = {}, kontekstWe = {}) {
@@ -100,11 +113,11 @@ function decyzja(obs, pas, reguly = {}, kontekstWe = {}) {
   if (!(cena > 0)) return zostaw('brak_ceny', 'brak naszej ceny w odpowiedzi platformy');
   if (!(min > 0) || !(max >= min)) return zostaw('brak_pasa', 'brak poprawnego pasa min/max z kalkulatora');
 
-  const ustaw = (cel, kod, powod) => {
+  const ustaw = (cel, kod, powod, sufit = max) => {
     // min to podłoga zawsze; max ogranicza wyłącznie PODWYŻKI — wygrywającej oferty nie obniżamy
-    // tylko dlatego, że stoi nad max (to byłoby oddawanie marży bez powodu).
+    // tylko dlatego, że stoi nad max (to byłoby oddawanie marży bez powodu). Reguła 12 podaje wyższy sufit.
     let nowa = zaokr(Math.max(min, cel));
-    if (nowa > cena) nowa = zaokr(Math.min(nowa, Math.max(max, cena)));
+    if (nowa > cena) nowa = zaokr(Math.min(nowa, Math.max(sufit, cena)));
     // Cena DOCELOWA = dokąd automat zmierza (po min/max, przed schodkami). Pierwszy krok bywa
     // krótszy (−5% / +10% na przebieg); ekran pokazuje oba.
     const docelowa = nowa;
@@ -131,10 +144,37 @@ function decyzja(obs, pas, reguly = {}, kontekstWe = {}) {
   // czyli zaczętych z ceny w pasie (≥ min). Podniesienie spod minimum na minimum się nie cofa —
   // utrata BB przy cenie minimalnej „nie szkodzi" (decyzja usera 2026-10-14).
   const pod = kontekst.ostatniaPodwyzka;
-  if (obs.bbNasz === false && pod && Math.abs(cena - pod.cena_nowa) < 0.005 && pod.cena_przed < cena
+  const bezBb = obs.bbNasz === false || (r.cofnijPrzyBrakuBb && obs.bbNasz == null);
+  if (bezBb && pod && Math.abs(cena - pod.cena_nowa) < 0.005 && pod.cena_przed < cena
       && pod.cena_przed >= min - 0.005) {
-    return ustaw(pod.cena_przed, 'cofniecie', `po podwyżce do ${pod.cena_nowa} straciliśmy Buy Box — wracamy do ${pod.cena_przed}; podwyżki wstrzymane na ${r.blokadaPodwyzekH} h`);
+    const co = obs.bbNasz === false ? 'straciliśmy Buy Box' : 'Amazon wyłączył Buy Box (cena za wysoka dla Amazona?)';
+    return ustaw(pod.cena_przed, 'cofniecie', `po podwyżce do ${pod.cena_nowa} ${co} — wracamy do ${pod.cena_przed}; podwyżki wstrzymane na ${r.blokadaPodwyzekH} h`);
   }
+
+  // Wolna podwyżka (reguły 11 i 12): +bezKonkurencjiPct raz na bezKonkurencjiCoH h, nie wyżej niż `limit` (cena pod
+  // konkurentem; null = brak konkurenta), sufit = max albo max + ponadMaxPct % (nie przy ręcznym max), a także tuż
+  // pod ceną, z której ostatnio musieliśmy się wycofać. Zwraca decyzję; `stoi` = kod, gdy podnosić już nie ma dokąd.
+  const wolnaPodwyzka = (limit, kod, czeka, stoi, opis) => {
+    const ponad = r.ponadMaxPct > 0 && pas.zrodlo_max !== 'reczne';
+    let sufit = ponad ? zaokr(max * (1 + r.ponadMaxPct / 100)) : max;
+    const nieudana = kontekstWe.nieudanaPodwyzka;
+    const sufitPorazki = nieudana > 0 && zaokr(nieudana - 0.01) < sufit;
+    if (sufitPorazki) sufit = zaokr(nieudana - 0.01);
+    const cel = zaokr(Math.min(cena * (1 + r.bezKonkurencjiPct / 100), limit ?? Infinity, sufit));
+    if (cel - cena < 0.005) {
+      return sufitPorazki
+        ? zostaw('top_sufit', `${opis}; przy ${nieudana} straciliśmy Buy Box (ostatnie 7 dni) — wyżej nie podnosimy`)
+        : zostaw(stoi, `${opis}; cena na ${ponad ? `granicy ${sufit} (maksimum + ${r.ponadMaxPct}%)` : `maksimum`}`);
+    }
+    if (kontekst.blokadaPodwyzek) {
+      return zostaw('top_blokada', `${opis}; podwyżki wstrzymane po niedawnej utracie BB (${r.blokadaPodwyzekH} h)`);
+    }
+    const godz = kontekstWe.godzOdPodwyzki;
+    if (godz != null && godz < r.bezKonkurencjiCoH) {
+      return zostaw(czeka, `${opis} — kolejne +${r.bezKonkurencjiPct}% za ${Math.max(1, Math.ceil(r.bezKonkurencjiCoH - godz))} h`);
+    }
+    return ustaw(cel, kod, `${opis} — podnosimy +${r.bezKonkurencjiPct}% (raz na ${r.bezKonkurencjiCoH} h, do ${ponad ? `maksimum + ${r.ponadMaxPct}% = ${sufit}` : `maksimum ${sufit}`}; po utracie BB powrót)`, sufit);
+  };
 
   // Cena poza pasem (np. ktoś zmienił ją ręcznie, albo zmienił się koszt) — wracamy do pasa schodkami.
   if (cena < min - 0.005) return ustaw(min, 'pod_min', `cena ${cena} poniżej minimum ${min} — od razu na minimum`);
@@ -159,22 +199,21 @@ function decyzja(obs, pas, reguly = {}, kontekstWe = {}) {
         return ustaw(sonda, 'sonda', `mamy Buy Box, ceny konkurencji nieznane — szukamy jej: +${r.sondaKrokPct}% (po utracie BB powrót)`);
       }
       if (r.bezKonkurencjiPct > 0) {
-        const cel = zaokr(Math.min(cena * (1 + r.bezKonkurencjiPct / 100), max));
-        if (cel - cena < 0.005) return zostaw('top_bez_konkurencji', 'brak konkurencji, cena na maksimum');
-        const godz = kontekstWe.godzOdPodwyzki;
-        if (godz != null && godz < r.bezKonkurencjiCoH) {
-          return zostaw('bez_konk_czeka', `brak konkurencji — kolejne +${r.bezKonkurencjiPct}% za ${Math.max(1, Math.ceil(r.bezKonkurencjiCoH - godz))} h`);
-        }
-        return ustaw(cel, 'bez_konk_podwyzka', `brak konkurencji — podnosimy +${r.bezKonkurencjiPct}% (raz na ${r.bezKonkurencjiCoH} h, do maksimum ${max})`);
+        return wolnaPodwyzka(null, 'bez_konk_podwyzka', 'bez_konk_czeka', 'top_bez_konkurencji', 'brak konkurencji');
       }
       return zostaw('top_bez_konkurencji', 'mamy Buy Box, brak innych ofert do porównania');
     }
-    const cel = zaokr(Math.min(nast - r.krok - wys, max));
+    const podKonk = zaokr(nast - r.krok - wys);
+    const cel = zaokr(Math.min(podKonk, max));
     if (cel - cena >= r.progPodwyzki && kontekst.blokadaPodwyzek) {
       return zostaw('top_blokada', `mamy Buy Box; podwyżki wstrzymane po niedawnej utracie BB (${r.blokadaPodwyzekH} h)`);
     }
     if (cel - cena >= r.progPodwyzki) {
       return ustaw(cel, 'podwyzka', `mamy Buy Box, następny konkurent ${nast} (z wysyłką) — podnosimy ${r.krok ? 'pod niego' : 'do jego ceny (remis)'}`);
+    }
+    // Reguła 12: pod konkurentem jest jeszcze miejsce, ale zatrzymało nas maksimum.
+    if (r.ponadMaxPct > 0 && r.bezKonkurencjiPct > 0 && podKonk - cena >= r.progPodwyzki) {
+      return wolnaPodwyzka(podKonk, 'ponad_max', 'ponad_max_czeka', 'top', `mamy Buy Box, maksimum ${max}, następny konkurent ${nast} (z wysyłką)`);
     }
     return zostaw('top', 'mamy Buy Box, cena już tuż pod konkurentem albo na maksimum');
   }

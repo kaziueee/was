@@ -448,4 +448,5 @@ Most umiał tylko zakładać komplety. Doszła edycja (`Services/SferaKompletEdy
 | Z3 | 18132442960 | PISTOLET NERF N SERIES N1 INFINITE 80 STRZAŁEK TARCZA ELEKTRONICZNA | 18135982038 | NERF INFINITE WYRZUTNIA N1 80 STRZAŁEK + ELEKTRONICZNA TARCZA 3 CELE |
 | Z4 | 18132451784 | PISTOLET NERF N SERIES N1 INFINITE MEGA ZESTAW KAMIZELKA CELE 80 STRZAŁEK | 18135982188 | NERF INFINITE N1 DUŻY ZESTAW KAMIZELKA OKULARY BANDANA CELE 80 STRZAŁEK |
 
-- Zostało: skład Z3 w Subiekcie po wysyłce ZK 140105/2026 (most testowy jak wyżej); oferty Erli (kopie ekajtek) — nie ruszane.
+- Zostało: skład Z3 w Subiekcie po wysyłce ZK 140105/2026 (most testowy jak wyżej).
+- **Erli (02.12)**: zestawów Infinite tam nie ma (szukane po externalId = nr oferty ekajtek i po SKU w 11 464 produktach). Jest sam blaster NERF8631 (17901210357) i pojedyncza paczka NERF8636 (17272909697, aktywna); pakiety NERF8636Z1–Z3 zarchiwizowane. Nic do zmiany.

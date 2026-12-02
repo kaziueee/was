@@ -435,3 +435,17 @@ Most umiał tylko zakładać komplety. Doszła edycja (`Services/SferaKompletEdy
 - **Produkcja 02.12** (kopia mostu `C:\Users\Adm\most-komplet` przełączona na chwilę na OKITRADE, produkcyjny most nietknięty, potem z powrotem Z_KAJTEK i zatrzymana; zadanie `WMS-Most-Test-Komplet` zostaje do Z3): NERF8631Z1 → „Nerf N Series Infinite F8631 + opaska”, NERF8631Z2 → „Nerf N Series Infinite F8631 + cele + opaska”, NERF8631Z4 (nazwa bez zmian) — każdy bez NERF8636. Ceny i liczniki bez zmian. **Koszt kartotekowy nadal zawiera strzałki** (np. Z1 59,63) — analiza i Cennik liczą koszt ze składników/dostaw, nie z kartoteki kompletu.
 - **NERF8631Z3 czeka**: ZK 140105/2026 (status 7) — po jego wysyłce usunąć NERF8636 i zmienić nazwę („+ 30strzałek + tarcza” → „+ tarcza”). Uwaga: na K4 stoją 2 zmontowane Z3 ze strzałkami; ten, który zostanie po wysyłce, przy rozmontowaniu oddałby składniki już wg nowego składu (bez strzałek).
 - Kod mostu w repo (ten commit); na produkcyjny `:5000` trafi przy najbliższym `aktualizuj-most.cmd` po scaleniu do main.
+
+### Sklep i Allegro NERF8631Z1–Z4 bez dokładanych strzałek (02.12)
+
+- **Sklep**: 36553 (Z2), 36554 (Z3), 36557 (Z4) jak 36552: nowa miniatura (`2xt4wdva.jpg`, `qqa5zgz2.jpg`, `5dn4jdjz.jpg`), nazwa z „80 strzałek”, usunięte zdjęcia paczek strzałek (`dqkstrce.jpg` „30 + 3 paczki”, `m3x3prxa.jpg` „100 + 10 paczek”), opis bez „+30/+100”, cecha 157 → „80”. Z `ProductsSet.Ids` wyleciały wszystkie karty strzałek „do zestawu” (34986, 35484, 35485, 35490–35496 — Z4 miał ich 10). Z4 miał w opisie „+ elektroniczna tarcza”, której w zestawie nie ma — usunięte. Ceny bez zmian (Z1 129,99 · Z2 134,99 · Z3 139,99 · Z4 174,99).
+- **Allegro** (skrypt `C:\Users\Adm\al-n1-popraw.js [EKAJTEK_Zn …] [--zapisz]`, podgląd bez `--zapisz`): 8 ofert — nowy tytuł (NaTropie inny niż ekajtek, wcześniej były identyczne), nowa miniatura (NaTropie: osobny układ, wyrzutnia z lewej, `mini/NERF8631Zn-nt.jpg`), z galerii zdjęcia paczek (`ff5839e4475f`, `951123e146b7`; w sekcji „Strzałki N Series N1” zamienione na stos strzałek `8aabf3f14f7a`), opis: `<h1>`, nazwa, „+ 30 strzałek N1” wyrzucone, specyfikacja „80 + 30/100” → „80”. Wszystkie PATCH 200, walidacja pusta. Status bez zmian (Z3 obie i Z4 NaTropie ENDED). Ceny bez zmian. Karty produktów Allegro (np. „Kod producenta: Zestaw N Series N1 + strzałki i opaska”) nietknięte — zmiana karty = propozycja, tylko za zgodą usera.
+
+| | ekajtek | tytuł | NaTropie | tytuł |
+|---|---|---|---|---|
+| Z1 | 18132443132 | PISTOLET NERF N SERIES N1 KARABIN INFINITE 80 STRZAŁEK OPASKA NA RĘKĘ | 18135982098 | NERF N SERIES INFINITE WYRZUTNIA N1 + 80 STRZAŁEK + OPASKA NA STRZAŁKI |
+| Z2 | 18132443250 | PISTOLET NERF N SERIES N1 INFINITE 80 STRZAŁEK OPASKA 6x CELE PIANKOWE | 18135982144 | NERF INFINITE N SERIES WYRZUTNIA 80 STRZAŁEK N1 + 6 CELÓW + OPASKA |
+| Z3 | 18132442960 | PISTOLET NERF N SERIES N1 INFINITE 80 STRZAŁEK TARCZA ELEKTRONICZNA | 18135982038 | NERF INFINITE WYRZUTNIA N1 80 STRZAŁEK + ELEKTRONICZNA TARCZA 3 CELE |
+| Z4 | 18132451784 | PISTOLET NERF N SERIES N1 INFINITE MEGA ZESTAW KAMIZELKA CELE 80 STRZAŁEK | 18135982188 | NERF INFINITE N1 DUŻY ZESTAW KAMIZELKA OKULARY BANDANA CELE 80 STRZAŁEK |
+
+- Zostało: skład Z3 w Subiekcie po wysyłce ZK 140105/2026 (most testowy jak wyżej); oferty Erli (kopie ekajtek) — nie ruszane.

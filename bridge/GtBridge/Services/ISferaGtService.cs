@@ -41,5 +41,9 @@ namespace GtBridge.Services
         // Zmienia cene sprzedazy istniejacego towaru (dzis tylko poziom 3 = Specjalna / sklep).
         // Nie rzuca - bledy w CenaResponse.Blad. Podglad = bez zapisu (patrz CenaRequest).
         Task<CenaResponse> UstawCeneAsync(CenaRequest request);
+
+        // Montaz zestawu: RW skladnikow + PW zestawu po cenie z RW (przycisk „Zmontuj z K4” w WMS).
+        // Nie rzuca - bledy w MontazResponse.Blad. Podglad = oba dokumenty zbudowane i zamkniete bez zapisu.
+        Task<MontazResponse> ZmontujAsync(MontazRequest request);
     }
 }

@@ -925,6 +925,240 @@ namespace GtBridge.Services
             }
         }
 
+        // Odmowa montazu z powodu danych (zly klucz, brak skladnikow w zadaniu, RW bez wartosci).
+        private sealed class OdmowaMontazu : Exception
+        {
+            public OdmowaMontazu(string komunikat) : base(komunikat) { }
+        }
+
+        private const int SubiektDokumentPW = -5;        // SubiektDokumentEnum.gtaSubiektDokumentPW
+        private const int SubiektDokumentRW = -6;        // SubiektDokumentEnum.gtaSubiektDokumentRW
+        private const int SuDokumentOpisUwagi = 1;       // SuDokumentOpisEnum.sdoUwagi (ZmienOpisDokumentu)
+        private const int UwagiMaks = 500;               // dok__Dokument.dok_Uwagi varchar(500)
+
+        // Montaz zestawu na zadanie WMS (przycisk „Zmontuj z K4”): RW skladnikow -> PW zestawu po cenie z RW.
+        // Kolejnosc jak w kompletacji Subiekta: najpierw rozchod skladnikow (to on wycenia koszt FIFO), potem
+        // przychod zestawu z cena = wartosc RW / ilosc. Gdy PW sie nie uda, RW jest usuwane - skladniki nie
+        // moga zniknac bez zestawu. Numer drugiego dokumentu idzie do uwag obu (powiazania dok_DoDokId Sfera
+        // nie pozwala ustawic). Zerwania sesji nie powtarzamy: Node przed ponowieniem szuka dokumentow po kluczu.
+        public Task<MontazResponse> ZmontujAsync(MontazRequest request)
+        {
+            var klucz = request.Klucz?.Trim() ?? "";
+            var etykieta = $"MONTAZ zestaw={request.ZestawId} x{request.Ilosc} mag={request.MagazynId} skladnikow={request.Skladniki.Count} [{klucz}]"
+                + (request.Podglad ? " [PODGLAD]" : "");
+            var zegar = Stopwatch.StartNew();
+            Dziennik.Zapisz("montaz", $"START {etykieta}");
+            var w = new MontazResponse { Podglad = request.Podglad };
+            try
+            {
+                if (!klucz.StartsWith("WMS-MONTAZ:", StringComparison.Ordinal) || klucz.Length < 14)
+                    throw new OdmowaMontazu("Klucz musi zaczynac sie od \"WMS-MONTAZ:\".");
+                if (request.ZestawId <= 0) throw new OdmowaMontazu("Brak zestawu.");
+                if (request.Ilosc <= 0 || request.Ilosc != Math.Floor(request.Ilosc)) throw new OdmowaMontazu($"Zla ilosc kompletow: {request.Ilosc}.");
+                if (request.MagazynId <= 0) throw new OdmowaMontazu("Brak magazynu.");
+                if (request.Skladniki.Count == 0) throw new OdmowaMontazu("Montaz bez skladnikow.");
+                foreach (var s in request.Skladniki)
+                {
+                    if (s.TwId <= 0 || s.Ilosc <= 0) throw new OdmowaMontazu($"Zly skladnik: tw_Id={s.TwId} ilosc={s.Ilosc}.");
+                    if (s.TwId == request.ZestawId) throw new OdmowaMontazu("Zestaw nie moze byc wlasnym skladnikiem.");
+                }
+                string opis = string.IsNullOrWhiteSpace(request.Opis) ? "" : " | " + request.Opis.Trim();
+
+                NaWatkuSta<object?>(() =>
+                {
+                    dynamic subiekt = Polacz();
+                    dynamic? rw = null, pw = null;
+                    int? staryMagazyn = null;
+                    bool sesjaPorzucona = false;
+                    try
+                    {
+                        staryMagazyn = (int)subiekt.MagazynId;
+                        if (staryMagazyn != request.MagazynId) subiekt.MagazynId = request.MagazynId;
+
+                        // 1. RW na skladniki
+                        rw = subiekt.Dokumenty.Dodaj(SubiektDokumentRW);
+                        if (request.KategoriaId.HasValue) rw.KategoriaId = request.KategoriaId.Value;
+                        foreach (var s in request.Skladniki)
+                        {
+                            dynamic poz = rw.Pozycje.Dodaj((long)s.TwId);
+                            poz.IloscJm = (double)s.Ilosc;
+                        }
+                        rw.Uwagi = Utnij($"{klucz}{opis}");
+                        rw.StatusDokumentu = DokumentStatusWywolany;
+
+                        if (request.Podglad)
+                        {
+                            OdczytajPozycjeMontazu(rw, w);
+                            w.WartoscRw = NaDecimal(rw.WartoscMagazynowa);
+                            rw.Zamknij();
+                            rw = null;
+                            // PW tylko po to, zeby Sfera przyjela zestaw jako pozycje - bez zapisu.
+                            pw = subiekt.Dokumenty.Dodaj(SubiektDokumentPW);
+                            dynamic pozPw = pw.Pozycje.Dodaj((long)request.ZestawId);
+                            pozPw.IloscJm = (double)request.Ilosc;
+                            w.Sukces = true;
+                            Dziennik.Zapisz("montaz", $"PODGLAD bez zapisu :: {etykieta}");
+                            return null;
+                        }
+
+                        rw.Zapisz();
+                        w.RwId = Convert.ToInt32(rw.Identyfikator);
+                        w.RwNumer = Convert.ToString(rw.NumerPelny);
+                        OdczytajPozycjeMontazu(rw, w);
+                        rw.Zamknij();
+                        rw = null;
+                        Dziennik.Zapisz("montaz", $"RW {w.RwNumer} (dok_Id {w.RwId}) zapisane :: {etykieta}");
+
+                        // 2. PW na zestaw po cenie z RW
+                        try
+                        {
+                            decimal wartosc = WartoscMagazynowaDokumentu(subiekt, w.RwId.Value);
+                            w.WartoscRw = wartosc;
+                            if (wartosc <= 0) throw new OdmowaMontazu($"{w.RwNumer} bez wartosci magazynowej - nie wiem, po ile przyjac zestaw.");
+                            decimal cena = Math.Round(wartosc / request.Ilosc, 2, MidpointRounding.AwayFromZero);
+                            w.CenaPw = cena;
+
+                            pw = subiekt.Dokumenty.Dodaj(SubiektDokumentPW);
+                            if (request.KategoriaId.HasValue) pw.KategoriaId = request.KategoriaId.Value;
+                            dynamic pozPw = pw.Pozycje.Dodaj((long)request.ZestawId);
+                            pozPw.IloscJm = (double)request.Ilosc;
+                            pozPw.CenaNettoPrzedRabatem = (double)cena;
+                            pw.Uwagi = Utnij($"{klucz}{opis} | do {w.RwNumer}");
+                            pw.StatusDokumentu = DokumentStatusWywolany;
+                            pw.Zapisz();
+                            w.PwId = Convert.ToInt32(pw.Identyfikator);
+                            w.PwNumer = Convert.ToString(pw.NumerPelny);
+                            try { w.WartoscPw = NaDecimal(pw.WartoscMagazynowa); } catch { /* tylko informacja */ }
+                            pw.Zamknij();
+                            pw = null;
+                        }
+                        catch (Exception exPw) when (!CzyZerwanie(exPw))
+                        {
+                            if (pw != null) { try { pw.Zamknij(); } catch { /* porzucamy */ } pw = null; }
+                            w.RwWycofane = WycofajDokumentMontazu(subiekt, w.RwId.Value, klucz);
+                            Dziennik.Zapisz("montaz", $"PW nieudane - RW {w.RwNumer} {(w.RwWycofane == true ? "usuniete" : "ZOSTALO W GT")} :: {etykieta}");
+                            throw;
+                        }
+
+                        // 3. Numer PW do uwag RW (zapisany dokument - przez ZmienOpisDokumentu, bez ponownego zapisu RW).
+                        try { subiekt.SuDokumentyManager.ZmienOpisDokumentu(w.RwId.Value, SuDokumentOpisUwagi, Utnij($"{klucz}{opis} | do {w.PwNumer}")); }
+                        catch (Exception ex) when (!CzyZerwanie(ex)) { w.Ostrzezenia.Add($"Nie dopisalem numeru PW do uwag {w.RwNumer}: {OpisBledu(ex)}"); }
+
+                        w.Sukces = true;
+                        return null;
+                    }
+                    catch (Exception ex) when (CzyZerwanie(ex))
+                    {
+                        PorzucSesje("zerwana przy montazu");
+                        sesjaPorzucona = true;
+                        rw = null;
+                        pw = null;
+                        throw;
+                    }
+                    finally
+                    {
+                        if (rw != null) { try { rw.Zamknij(); } catch { /* zamykamy mimo bledu */ } }
+                        if (pw != null) { try { pw.Zamknij(); } catch { /* zamykamy mimo bledu */ } }
+                        if (!sesjaPorzucona && staryMagazyn.HasValue && staryMagazyn != request.MagazynId)
+                        {
+                            try { subiekt.MagazynId = staryMagazyn.Value; }
+                            catch (Exception ex) { Dziennik.Zapisz("montaz", $"Nie przywrocilem magazynu sesji {staryMagazyn}: {ex.Message}"); }
+                        }
+                    }
+                }, etykieta);
+
+                _stan.ZapiszOk(request.Podglad ? "Podglad montazu" : $"Montaz {w.RwNumer} + {w.PwNumer}");
+                Dziennik.Zapisz("montaz", $"OK {w.RwNumer ?? "-"} + {w.PwNumer ?? "-"} wartosc={w.WartoscRw} cena={w.CenaPw} po {zegar.ElapsedMilliseconds} ms :: {etykieta}"
+                    + (w.Ostrzezenia.Count > 0 ? " :: " + string.Join("; ", w.Ostrzezenia) : ""));
+                return Task.FromResult(w);
+            }
+            catch (Exception ex)
+            {
+                bool biznesowy = ex is OdmowaMontazu || CzyBiznesowy(ex);
+                var blad = ex is OdmowaMontazu ? ex.Message : OpisBledu(ex);
+                if (biznesowy) _stan.ZapiszOdmowa($"Montaz odrzucony: {blad}");
+                else _stan.ZapiszBlad($"Montaz: {blad}");
+                Dziennik.Zapisz("montaz", $"{(biznesowy ? "ODMOWA" : "BLAD")} po {zegar.ElapsedMilliseconds} ms :: {etykieta} :: {blad} :: {ex.GetType().Name}"
+                    + (ex is COMException c ? $" HRESULT=0x{(uint)c.ErrorCode:X8}" : "") + $" :: {ex.Message}"
+                    + (w.RwNumer != null ? $" :: RW {w.RwNumer} wycofane={w.RwWycofane}" : ""));
+                w.Sukces = false;
+                w.Blad = blad;
+                w.Rodzaj = biznesowy ? "biznesowy" : "techniczny";
+                return Task.FromResult(w);
+            }
+        }
+
+        private static string Utnij(string tekst) => tekst.Length <= UwagiMaks ? tekst : tekst.Substring(0, UwagiMaks);
+
+        private static decimal NaDecimal(object? v) => v == null ? 0m : Convert.ToDecimal(v);
+
+        // Wartosc magazynowa zapisanego dokumentu - czytana z bazy (Wczytaj), bo obiekt sprzed Zapisz moze
+        // jeszcze nie znac kosztu rozchodu (wycena dostaw FIFO dzieje sie przy zapisie).
+        private static decimal WartoscMagazynowaDokumentu(dynamic subiekt, int dokId)
+        {
+            dynamic? dok = null;
+            try
+            {
+                dok = subiekt.Dokumenty.Wczytaj(dokId);
+                decimal w = NaDecimal(dok.WartoscMagazynowa);
+                if (w > 0) return w;
+                decimal suma = 0;
+                int liczba = (int)dok.Pozycje.Liczba;
+                for (int i = 1; i <= liczba; i++) suma += NaDecimal(dok.Pozycje.Element(i).WartoscMagazynowa);
+                return suma;
+            }
+            finally
+            {
+                if (dok != null) { try { dok.Zamknij(); } catch { /* tylko odczyt */ } }
+            }
+        }
+
+        // Usuwa RW montazu, gdy PW sie nie udalo. Tylko dokument z naszym kluczem w uwagach. true = usuniete.
+        private static bool WycofajDokumentMontazu(dynamic subiekt, int dokId, string klucz)
+        {
+            try
+            {
+                dynamic dok = subiekt.Dokumenty.Wczytaj(dokId);
+                string uwagi = Convert.ToString(dok.Uwagi) ?? "";
+                if (!uwagi.StartsWith(klucz, StringComparison.Ordinal))
+                {
+                    try { dok.Zamknij(); } catch { /* tylko odczyt */ }
+                    Dziennik.Zapisz("montaz", $"Nie usuwam dok_Id {dokId} - w uwagach nie ma klucza {klucz}");
+                    return false;
+                }
+                dok.Usun(false);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Dziennik.Zapisz("montaz", $"Nie udalo sie usunac RW dok_Id {dokId}: {ex.GetType().Name} :: {ex.Message}");
+                return false;
+            }
+        }
+
+        private static void OdczytajPozycjeMontazu(dynamic dok, MontazResponse wynik)
+        {
+            static object? Bezp(Func<object?> f)
+            {
+                try { return f(); } catch (Exception e) { return $"! {e.Message}"; }
+            }
+            int liczba = 0;
+            try { liczba = (int)dok.Pozycje.Liczba; } catch { /* zostaje 0 */ }
+            for (int i = 1; i <= liczba; i++)
+            {
+                dynamic p = dok.Pozycje.Element(i);
+                wynik.RwPozycje.Add(new Dictionary<string, object?>
+                {
+                    ["tw_id"] = Bezp(() => (object?)p.TowarId),
+                    ["symbol"] = Bezp(() => (object?)p.TowarSymbol),
+                    ["ilosc"] = Bezp(() => (object?)p.IloscJm),
+                    ["cena_mag"] = Bezp(() => (object?)p.CenaMagazynowa),
+                    ["wartosc_mag"] = Bezp(() => (object?)p.WartoscMagazynowa),
+                    ["magazyn_id"] = Bezp(() => (object?)p.MagazynId),
+                });
+            }
+        }
+
         // Odczyt ZK z obiektu Sfery - kazdy atrybut osobno, zeby jeden brakujacy nie wywrocil calosci.
         private static void OdczytajZk(dynamic dok, ZkResponse wynik)
         {

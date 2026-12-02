@@ -1,0 +1,125 @@
+'use strict';
+
+// Montaż zestawu na żądanie (Zestawienia → „Zestawy do zmontowania”, przycisk „Zmontuj z K4”).
+//
+// Automat kompletacji (Kompletacja.exe dbsoft, co 5 min) pomija ZK bez składników i do niego nie wraca.
+// Tu człowiek montuje to, co zostało: most wystawia RW składników + PW zestawu po cenie z RW (Sfera nie ma
+// kompletacji jako jednej operacji). Numer drugiego dokumentu idzie do uwag obu — powiązania dok_DoDokId
+// Sfera ustawić nie pozwala.
+//
+// Backend jest jedynym źródłem prawdy (zasada 5): przed zapisem plan liczy się od nowa z GT, a montować
+// wolno najwyżej tyle, ile plan daje „od razu z K4” — z dostępnych (stan − rezerwacja) składników, po
+// odjęciu tego, co biorą starsze ZK (zasada 6). Zestaw w zestawie: podzestawy najpierw, każdy własną parą.
+
+const gtZestawy = require('./gt-zestawy');
+const gtBridge = require('./gt-bridge');
+const { query } = require('./gt-sql');
+const { planMontazu, rozpiszMontaz } = require('./zestawy-model');
+const { MAGAZYN_GT_ID } = require('../config/magazyny');
+const audyt = require('./audyt');
+const awarie = require('./awarie');
+
+const KATEGORIA_KOMPLET = Number(process.env.WMS_MONTAZ_KATEGORIA_ID) || 9;   // sl_Kategoria „Komplet” — jak automat
+
+class BladMontazu extends Error {
+  constructor(komunikat, status = 409, szczegoly = null) {
+    super(komunikat);
+    this.status = status;
+    this.szczegoly = szczegoly;
+  }
+}
+
+// Jeden montaż na zestaw naraz — podwójne kliknięcie albo dwa okna nie zmontują dwa razy z tych samych składników.
+const wToku = new Set();
+
+function czasPL(d = new Date()) {
+  return new Intl.DateTimeFormat('pl-PL', {
+    timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }).format(d).replace(',', '');
+}
+
+// Dokumenty z danym kluczem montażu w GT — gdy most nie odpowiedział, nie wiemy, czy coś powstało.
+async function dokumentyPoKluczu(klucz) {
+  try {
+    const { recordset } = await query(
+      `SELECT dok_Id, dok_NrPelny FROM dok__Dokument WHERE dok_Uwagi = @k OR dok_Uwagi LIKE @wzorzec ORDER BY dok_Id`,
+      { k: klucz, wzorzec: `${klucz} |%` });
+    return recordset.map((r) => String(r.dok_NrPelny).trim());
+  } catch {
+    return null;
+  }
+}
+
+// twId — zestaw; ilosc — ile kompletów (domyślnie wszystko, co da się teraz z K4); operator — z sesji.
+async function zmontuj({ twId, ilosc, operator, podglad = false }) {
+  const id = Number(twId);
+  if (!(id > 0)) throw new BladMontazu('Brak zestawu.', 400);
+  if (wToku.has(id)) throw new BladMontazu('Ten zestaw jest właśnie montowany — poczekaj chwilę.', 409);
+  wToku.add(id);
+  try {
+    let dane;
+    try { dane = await gtZestawy.pobierzDaneMontazu(); }
+    catch { throw new BladMontazu('GT niedostępne — nie da się sprawdzić składników. Spróbuj ponownie.', 503); }
+
+    const pozycja = planMontazu(dane).find((p) => p.id === id);
+    if (!pozycja) throw new BladMontazu('Ten zestaw nie czeka już na montaż (zmontowany albo ZK zamknięte).', 409);
+    const mozna = pozycja.z.K4;
+    const ile = ilosc == null || ilosc === '' ? mozna : Number(ilosc);
+    if (!Number.isInteger(ile) || ile <= 0) throw new BladMontazu(`Zła ilość: ${ilosc}.`, 400);
+    if (ile > mozna) {
+      throw new BladMontazu(mozna > 0
+        ? `Z K4 da się teraz zmontować najwyżej ${mozna} szt. (do zmontowania ${pozycja.do_zmontowania}).`
+        : 'Na K4 brakuje składników — najpierw je dowieź.', 409);
+    }
+
+    const pary = rozpiszMontaz(id, ile, dane);
+    if (!pary) throw new BladMontazu('Skład zestawu (albo podzestawu) jest nieokreślony w GT.', 409);
+
+    const kto = (operator && String(operator).trim()) || 'WMS';
+    const znacznik = Date.now().toString(36);
+    const wynik = [];
+    for (let i = 0; i < pary.length; i++) {
+      const para = pary[i];
+      const t = dane.towary.get(para.zestaw) || {};
+      const klucz = `WMS-MONTAZ:${para.zestaw}-${znacznik}${pary.length > 1 ? `-${i + 1}` : ''}`;
+      const opis = `montaż ${t.symbol || para.zestaw} ×${para.ilosc} | ${kto} | ${czasPL()}`;
+      const wpisBazowy = {
+        uzytkownik: kto, akcja: 'montaz', artykul_gt_id: para.zestaw, artykul_symbol: t.symbol || null,
+        magazyn: 'K4', ilosc: para.ilosc,
+      };
+      audyt.zapisz({ ...wpisBazowy, akcja: 'montaz_start', wynik: 'start', szczegoly: { klucz, skladniki: para.skladniki, podglad } });
+
+      const odp = await gtBridge.zmontuj({
+        zestaw_id: para.zestaw, ilosc: para.ilosc, magazyn_id: MAGAZYN_GT_ID.K4, kategoria_id: KATEGORIA_KOMPLET,
+        klucz, opis, skladniki: para.skladniki, podglad,
+      });
+      const d = odp.dane || {};
+
+      if (!odp.ok) {
+        // Most nie odpowiedział — sprawdzamy w GT, czy po kluczu coś powstało, zamiast zgadywać.
+        const powstale = odp.status === 0 ? await dokumentyPoKluczu(klucz) : null;
+        const osierocone = d.rw_numer && d.rw_wycofane !== true;
+        const komunikat = odp.status === 0
+          ? `Brak połączenia z mostem GT. ${powstale && powstale.length ? `W GT są już: ${powstale.join(', ')} — sprawdź w Subiekcie.` : powstale ? 'W GT nic nie powstało.' : `Sprawdź w Subiekcie dokumenty z uwagą ${klucz}.`}`
+          : `Subiekt odrzucił montaż ${t.symbol || para.zestaw}: ${d.blad || 'nieznany błąd'}`
+            + (osierocone ? ` UWAGA: ${d.rw_numer} zostało w GT bez PW — usuń je w Subiekcie albo dopisz PW.` : d.rw_numer ? ` (${d.rw_numer} wycofane).` : '');
+        audyt.zapisz({ ...wpisBazowy, akcja: 'montaz_blad', wynik: 'blad', dok_gt_numer: d.rw_numer || null,
+          szczegoly: { klucz, blad: d.blad || odp.blad, rw_wycofane: d.rw_wycofane, w_gt: powstale } });
+        if (osierocone || odp.status === 0) awarie.blad('montaz', komunikat, { klucz, odpowiedz: d });
+        throw new BladMontazu(wynik.length ? `${komunikat} Wcześniej zmontowane: ${wynik.map((w) => `${w.symbol} (${w.pw_numer})`).join(', ')}.` : komunikat,
+          odp.status === 0 ? 503 : odp.status === 409 ? 409 : 502, { wynik, klucz });
+      }
+
+      audyt.zapisz({ ...wpisBazowy, wynik: podglad ? 'podglad' : 'ok', dok_gt_numer: d.pw_numer || null,
+        szczegoly: { klucz, rw: d.rw_numer, pw: d.pw_numer, wartosc_rw: d.wartosc_rw, cena_pw: d.cena_pw, ostrzezenia: d.ostrzezenia, skladniki: para.skladniki } });
+      wynik.push({ zestaw: para.zestaw, symbol: t.symbol || String(para.zestaw), ilosc: para.ilosc,
+        rw_numer: d.rw_numer || null, pw_numer: d.pw_numer || null, cena_pw: d.cena_pw ?? null, ostrzezenia: d.ostrzezenia || [],
+        rw_pozycje: podglad ? d.rw_pozycje : undefined });
+    }
+    return { zestaw: id, symbol: pozycja.symbol, ilosc: ile, podglad, pary: wynik };
+  } finally {
+    wToku.delete(id);
+  }
+}
+
+module.exports = { zmontuj, BladMontazu };

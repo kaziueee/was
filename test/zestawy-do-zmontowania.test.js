@@ -104,3 +104,61 @@ test('zestaw bez składu w GT i ZK młodsze niż automat', () => {
   assert.strictEqual(p.status, 'bez_skladu');
   assert.strictEqual(p.czeka_na_automat, 2);
 });
+
+const { rozpiszMontaz } = require('../services/zestawy-model');
+
+test('rozpisanie: jedna para RW składników + PW zestawu, ilości razy liczba kompletów', () => {
+  const towary = T([[100, { rodzaj: 8 }], [1, { rodzaj: 1, K4: 9 }], [2, { rodzaj: 1, K4: 9 }]]);
+  const sklady = new Map([[100, [{ skladnik: 1, liczba: 1 }, { skladnik: 2, liczba: 3 }]]]);
+  assert.deepStrictEqual(rozpiszMontaz(100, 2, { towary, sklady }),
+    [{ zestaw: 100, ilosc: 2, skladniki: [{ tw_id: 1, ilosc: 2 }, { tw_id: 2, ilosc: 6 }] }]);
+});
+
+test('rozpisanie: podzestaw z półki, brakujące sztuki osobną parą PRZED zestawem głównym', () => {
+  const towary = T([[100, { rodzaj: 8 }], [50, { rodzaj: 8, K4: 1 }], [1, { rodzaj: 1, K4: 10 }], [2, { rodzaj: 1, K4: 10 }]]);
+  const sklady = new Map([[100, [{ skladnik: 50, liczba: 1 }, { skladnik: 2, liczba: 1 }]], [50, [{ skladnik: 1, liczba: 2 }]]]);
+  assert.deepStrictEqual(rozpiszMontaz(100, 3, { towary, sklady }), [
+    { zestaw: 50, ilosc: 2, skladniki: [{ tw_id: 1, ilosc: 4 }] },
+    { zestaw: 100, ilosc: 3, skladniki: [{ tw_id: 50, ilosc: 3 }, { tw_id: 2, ilosc: 3 }] },
+  ]);
+});
+
+test('rozpisanie: brak składu = null (nie zgadujemy)', () => {
+  assert.strictEqual(rozpiszMontaz(100, 1, { towary: T([[100, { rodzaj: 8 }]]), sklady: new Map() }), null);
+});
+
+const { skladnikiZMagazynu } = require('../services/zestawy-model');
+
+test('do przywiezienia z MAG: tylko sztuki, które plan bierze z MAG, sumowane po zestawach', () => {
+  const towary = T([
+    [100, { symbol: 'Z1', rodzaj: 8, stan_k4: 0 }],
+    [200, { symbol: 'Z2', rodzaj: 8, stan_k4: 0 }],
+    [1, { symbol: 'A', rodzaj: 1, K4: 1, K4G: 1, MAG: 10 }],   // 1 z K4, 1 z K4G, reszta z MAG
+    [2, { symbol: 'B', rodzaj: 1, K4: 0, K4G: 5 }],            // K4G starcza — MAG nie
+    [3, { symbol: 'C', rodzaj: 1, K4: 0, LS: 5 }],             // tylko LS — nie do MAG
+  ]);
+  const sklady = new Map([
+    [100, [{ skladnik: 1, liczba: 1 }, { skladnik: 2, liczba: 1 }]],
+    [200, [{ skladnik: 1, liczba: 2 }, { skladnik: 3, liczba: 1 }]],
+  ]);
+  const plan = planMontazu({ zestawy: [{ id: 100, zamowione: 3, zk: [] }, { id: 200, zamowione: 1, zk: [] }], towary, sklady });
+  // Z1: A potrzeba 3 → K4 1, K4G 1, MAG 1. Z2 widzi już pule po Z1: A potrzeba 2 → MAG 2. B z K4G, C z LS.
+  assert.deepStrictEqual(skladnikiZMagazynu(plan, towary, 'MAG'), [{ id: 1, symbol: 'A', szt: 3, zestawy: ['Z1', 'Z2'] }]);
+});
+
+test('do przywiezienia z MAG: suma ścięta do dostępnych na MAG, podzestaw rozwijany do składników', () => {
+  const towary = T([
+    [100, { symbol: 'Z1', rodzaj: 8, stan_k4: 0 }],
+    [200, { symbol: 'Z2', rodzaj: 8, stan_k4: 0 }],
+    [50, { symbol: 'POD', rodzaj: 8, K4: 0 }],
+    [1, { symbol: 'A', rodzaj: 1, MAG: 3 }],
+  ]);
+  const sklady = new Map([
+    [100, [{ skladnik: 1, liczba: 2 }]],
+    [200, [{ skladnik: 50, liczba: 1 }]],
+    [50, [{ skladnik: 1, liczba: 2 }]],
+  ]);
+  const plan = planMontazu({ zestawy: [{ id: 100, zamowione: 1, zk: [] }, { id: 200, zamowione: 1, zk: [] }], towary, sklady });
+  // każdy zestaw osobno chce 2 szt. A z MAG (razem 4), na MAG są 3
+  assert.deepStrictEqual(skladnikiZMagazynu(plan, towary, 'MAG'), [{ id: 1, symbol: 'A', szt: 3, zestawy: ['Z1', 'Z2'] }]);
+});

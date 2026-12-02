@@ -205,4 +205,61 @@ function planMontazu({ zestawy, towary, sklady }) {
   return wynik;
 }
 
-module.exports = { ileDoZlozenia, kosztZakupu, planMontazu, MAX_POZIOM_MONTAZU, ZRODLA_MONTAZU };
+// Rozpisanie montażu `ilosc` kompletów zestawu `id` na pary dokumentów RW (składniki) + PW (zestaw), w kolejności
+// wystawiania: podzestawy najpierw — PW podzestawu musi wejść na K4, zanim RW zestawu głównego go zdejmie.
+// Podzestaw bierze najpierw zmontowane sztuki z K4 (stan − rezerwacja), brakujące dostaje własną parą.
+// Wystarczalność składników sprawdza planMontazu (ile da się teraz z K4) — tu tylko rozpisujemy.
+// → [{ zestaw, ilosc, skladniki: [{ tw_id, ilosc }] }] albo null, gdy któregoś składu nie da się policzyć.
+function rozpiszMontaz(id, ilosc, { towary, sklady }) {
+  const pulaK4 = new Map([...towary].map(([tid, t]) => [tid, Math.max(0, Number(t.K4) || 0)]));
+  const pary = [];
+  function montuj(zid, n, poziom) {
+    const sklad = skladZsumowany(sklady.get(zid));
+    if (!sklad) return false;
+    const skladniki = [];
+    for (const [s, liczba] of sklad) {
+      const potrzeba = n * liczba;
+      const t = towary.get(s) || {};
+      if (Number(t.rodzaj) === RODZAJ_ZESTAWU && poziom < MAX_POZIOM_MONTAZU) {
+        const bierz = Math.min(pulaK4.get(s) || 0, potrzeba);
+        pulaK4.set(s, (pulaK4.get(s) || 0) - bierz);
+        if (potrzeba - bierz > 0 && !montuj(s, potrzeba - bierz, poziom + 1)) return false;
+      }
+      skladniki.push({ tw_id: s, ilosc: potrzeba });
+    }
+    pary.push({ zestaw: zid, ilosc: n, skladniki });
+    return true;
+  }
+  return montuj(id, ilosc, 1) ? pary : null;
+}
+
+// Składniki zestawów do dowiezienia z jednego magazynu (Zestawienia → „Do przywiezienia z MAG”).
+// ZK rezerwuje ZESTAW, nie składniki, więc zestawienie oparte na rezerwacjach składnika nie widzi.
+// Bierzemy to, co plan montażu każe dowieźć z `mag` (kolejność K4 → K4G → MAG → LS już w nim jest),
+// sumujemy po zestawach (także podzestawach) — młodszy zestaw widzi pule po starszych, więc ta sama
+// sztuka nie liczy się dwa razy — i dla pewności ścinamy do dostępnych sztuk na `mag`.
+// → [{ id, symbol, szt, zestawy: [symbol zestawu…] }], po symbolu.
+function skladnikiZMagazynu(plan, towary, mag = 'MAG') {
+  const zbior = new Map();
+  function przejdz(wiersze, zestaw) {
+    for (const w of wiersze || []) {
+      if (w.zestaw) { przejdz(w.skladniki, zestaw); continue; }
+      const szt = (w.skad || []).filter((s) => s.mag === mag).reduce((a, s) => a + s.szt, 0);
+      if (szt <= 0) continue;
+      const r = zbior.get(w.id) || { id: w.id, symbol: w.symbol, szt: 0, zestawy: [] };
+      r.szt += szt;
+      if (!r.zestawy.includes(zestaw)) r.zestawy.push(zestaw);
+      zbior.set(w.id, r);
+    }
+  }
+  for (const p of plan) przejdz(p.brakujace, p.symbol);
+  const wynik = [];
+  for (const r of zbior.values()) {
+    const dostepne = Math.max(0, Number((towary.get(r.id) || {})[mag]) || 0);
+    r.szt = Math.min(r.szt, dostepne);
+    if (r.szt > 0) wynik.push(r);
+  }
+  return wynik.sort((a, b) => String(a.symbol).localeCompare(String(b.symbol)));
+}
+
+module.exports = { ileDoZlozenia, kosztZakupu, planMontazu, rozpiszMontaz, skladnikiZMagazynu, MAX_POZIOM_MONTAZU, ZRODLA_MONTAZU };

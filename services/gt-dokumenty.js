@@ -353,7 +353,9 @@ function zWyjatkami(warunekDaty, alias, parametry) {
 // polka), wiec RW zbilo stan do 1 szt. lezacej NA POLCE, a ta sztuka trafila do kubelka
 // przywozki: wiersz "Rozloz 1" wracal po kazdym rozlozeniu, a +StP1 wisialo w tw_Pole1.
 //
-// Tylko RW BEZ dok_DoDokId. RW powiazane z PW to kompletacja zestawu (MAG -> K4 i od razu do
+// Tylko RW BEZ dok_DoDokId i nie z montazu WMS (przycisk „Zmontuj z K4”: RW skladnikow bez
+// powiazania, bo Sfera nie pozwala go ustawic - rozpoznajemy po kluczu "WMS-MONTAZ:" w uwagach).
+// RW powiazane z PW to kompletacja zestawu (MAG -> K4 i od razu do
 // zestawu, 6 takich par od 19.07) - swiadomie zostawione na pozniej (decyzja usera 2026-10-06).
 // Ilosc co do sztuki: czesciowe RW to juz inna historia (np. czesc przyjechala uszkodzona).
 // `alias`/`aliasPoz` - dokument MM i jego pozycja w zapytaniu wolajacym. Jedno miejsce, bo
@@ -365,6 +367,7 @@ function bezKorektyRw(alias, aliasPoz, parametry) {
         SELECT 1 FROM dok__Dokument rw
         JOIN dok_Pozycja rp ON rp.ob_DokMagId = rw.dok_Id
         WHERE rw.dok_Typ = @korRwTyp AND rw.dok_MagId = @korMag AND rw.dok_DoDokId IS NULL
+          AND rw.dok_Uwagi NOT LIKE 'WMS-MONTAZ:%'
           AND rw.dok_DataWyst = ${alias}.dok_DataWyst AND rp.ob_TowId = ${aliasPoz}.ob_TowId
         HAVING SUM(rp.ob_Ilosc) = ${aliasPoz}.ob_Ilosc)`;
 }

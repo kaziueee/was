@@ -77,4 +77,10 @@ function ustawCene({ tw_id, poziom, brutto, oczekiwana_brutto, podglad = false }
   });
 }
 
-module.exports = { wystawMM, pobierzStany, pobierzArtykul, zalozZk, usunZk, ustawNumerZk, ustawCene };
+// POST /api/montaz - montaz zestawu: RW skladnikow + PW zestawu po cenie z RW. Body jak MontazRequest mostu
+// (zestaw_id, ilosc, magazyn_id, kategoria_id, klucz "WMS-MONTAZ:...", opis, skladniki [{tw_id, ilosc}], podglad).
+function zmontuj(montaz) {
+  return wywolaj('/api/montaz', { method: 'POST', body: JSON.stringify(montaz) });
+}
+
+module.exports = { wystawMM, pobierzStany, pobierzArtykul, zalozZk, usunZk, ustawNumerZk, ustawCene, zmontuj };

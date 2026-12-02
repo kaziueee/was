@@ -25,7 +25,7 @@
 
 const { query, naCzesci } = require('./gt-sql');
 const { MAGAZYNY_RAZEM } = require('../config/magazyny');
-const { ileDoZlozenia, planMontazu, MAX_POZIOM_MONTAZU, ZRODLA_MONTAZU } = require('./zestawy-model');
+const { ileDoZlozenia, planMontazu, skladnikiZMagazynu, MAX_POZIOM_MONTAZU, ZRODLA_MONTAZU } = require('./zestawy-model');
 
 const RODZAJ_ZESTAW = 8;
 const MAG_K4_SYMBOL = 'K4';
@@ -204,7 +204,7 @@ const ZK_TYP = 16;
 const ZK_STATUS_OTWARTE = 7;
 const WYSTAWIA_AUTOMAT = 'Automatyczna Kompletacja';
 
-async function pobierzDoZmontowania() {
+async function pobierzDaneMontazu() {
   const { recordset: zkRows } = await query(
     `SELECT o.ob_TowId AS id, d.dok_Id, d.dok_NrPelny, d.dok_NrPelnyOryg, d.dok_DataWyst, SUM(o.ob_Ilosc) AS ilosc
      FROM dok_Pozycja o
@@ -234,7 +234,7 @@ async function pobierzDoZmontowania() {
       po_automacie: r.dok_Id > ostatniAutomat,
     });
   }
-  if (zamowienia.size === 0) return [];
+  if (zamowienia.size === 0) return { zestawy: [], towary: new Map(), sklady: new Map() };
 
   // Skład zestawów i podzestawów, poziom po poziomie (MAX_POZIOM_MONTAZU; jeden więcej, żeby
   // wiedzieć, czy podzestaw ostatniego poziomu w ogóle ma skład).
@@ -285,7 +285,17 @@ async function pobierzDoZmontowania() {
     }
   }
 
-  return planMontazu({ zestawy: [...zamowienia.values()], towary, sklady });
+  return { zestawy: [...zamowienia.values()], towary, sklady };
 }
 
-module.exports = { wZestawach, wZestawachMapa, rozbicieDlaProduktu, zbudujModel, wyczyscCache, doZlozeniaMapa, pobierzDoZmontowania };
+async function pobierzDoZmontowania() {
+  return planMontazu(await pobierzDaneMontazu());
+}
+
+// Składniki niezmontowanych zestawów, które plan każe dowieźć z `mag` (domyślnie MAG).
+async function pobierzSkladnikiDoPrzywiezienia(mag = 'MAG') {
+  const dane = await pobierzDaneMontazu();
+  return skladnikiZMagazynu(planMontazu(dane), dane.towary, mag);
+}
+
+module.exports = { wZestawach, wZestawachMapa, rozbicieDlaProduktu, zbudujModel, wyczyscCache, doZlozeniaMapa, pobierzDoZmontowania, pobierzDaneMontazu, pobierzSkladnikiDoPrzywiezienia };

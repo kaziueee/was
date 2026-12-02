@@ -111,6 +111,17 @@ namespace GtBridge.Controllers
             return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
         }
 
+        // POST /api/montaz - montaz zestawu (RW skladnikow + PW zestawu). Wola routes/zestawienia.js
+        // (przycisk „Zmontuj z K4”). Odmowa = 409, awaria = 502 - w obu przypadkach odpowiedz niesie
+        // rw_numer/rw_wycofane, gdy RW zdazylo powstac.
+        [HttpPost("montaz")]
+        public async Task<ActionResult<MontazResponse>> Montaz([FromBody] MontazRequest request)
+        {
+            var wynik = await _sfera.ZmontujAsync(request);
+            if (wynik.Sukces) return Ok(wynik);
+            return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
+        }
+
         [HttpPost("lok")]
         public async Task<ActionResult<DokumentResponse>> Lok([FromBody] LokRequest request)
         {

@@ -1849,7 +1849,7 @@ function wypelnijStrefe(pozycje) {
 // (K4G pierwsze, MAG gdy K4G nie starcza, Leszno na koncu - kolejnosc liczy backend).
 const ZEST_MONTAZ_STATUSY = {
   K4: ['badge-ok', 'Zmontuj z K4'],
-  K4G: ['badge-info', 'Dowieź z K4G'],
+  K4G: ['badge-info', 'Do ściągnięcia z K4G'],
   MAG: ['badge-warn', 'Dowieź z MAG'],
   LS: ['badge-warn', 'Dowieź z Leszna'],
   brak: ['badge-err', 'Brak składników'],
@@ -1886,13 +1886,18 @@ function wypelnijZestawyDoZmontowania(pozycje) {
       ? `<div class="hint-inline">${p.czeka_na_automat} z nowych ZK — automat mógł ich jeszcze nie widzieć</div>` : '';
     const zk = p.zk || [];
     const tr = document.createElement('tr');
+    // „Zmontuj z K4” jest od razu przyciskiem: most wystawia RW składników + PW zestawu (services/montaz.js).
+    const status = p.status === 'K4'
+      ? `<button type="button" class="btn btn-small btn-primary zest-zmontuj">Zmontuj z K4</button>`
+      : `<span class="badge ${klasa}">${etykieta}</span>`;
     tr.innerHTML =
         `<td><strong>${escSprz(p.symbol)}</strong></td>`
       + `<td>${escSprz(p.nazwa)}</td>`
       + `<td class="sprawy-roznica">${p.do_zmontowania}</td>`
-      + `<td><span class="badge ${klasa}">${etykieta}</span>${odRazu}${czeka}</td>`
+      + `<td>${status}${odRazu}${czeka}</td>`
       + `<td title="${escSprz(zk.map((k) => `${k.nr} (${dataKrotka(k.data)}${k.nr_oryg ? `, ${k.nr_oryg}` : ''}) × ${k.ilosc}`).join('\n'))}">`
       + `${zk.length ? `${zk.length} · od ${dataKrotka(zk[0].data)}` : '—'}</td>`;
+    tr.querySelector('.zest-zmontuj')?.addEventListener('click', (e) => zmontujZestaw(p, e.currentTarget));
     tbody.appendChild(tr);
     if (p.brakujace.length) {
       const trSklad = document.createElement('tr');
@@ -1901,6 +1906,27 @@ function wypelnijZestawyDoZmontowania(pozycje) {
       tbody.appendChild(trSklad);
     }
   }
+}
+
+// Montaz z ekranu: potwierdzenie -> POST /api/zestawienia/zmontuj. Ile i z czego liczy backend od nowa
+// (moze odmowic, gdy w miedzyczasie ktos zabral skladniki) - tu tylko pytamy i pokazujemy numery dokumentow.
+async function zmontujZestaw(p, przycisk) {
+  const n = p.z.K4;
+  if (!confirm(`Zmontować ${p.symbol} × ${n}?\n\nW Subiekcie powstanie RW składników i PW zestawu na K4.`)) return;
+  przycisk.disabled = true;
+  przycisk.textContent = 'Montuję…';
+  try {
+    const w = await api('/api/zestawienia/zmontuj', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tw_id: p.id, ilosc: n }),
+    });
+    const dok = w.pary.map((x) => `${x.symbol} ×${x.ilosc}: ${x.rw_numer} + ${x.pw_numer}`).join('; ');
+    const ostrz = w.pary.flatMap((x) => x.ostrzezenia || []);
+    pokazKomunikat(`Zmontowano ${dok}${ostrz.length ? ` (uwaga: ${ostrz.join('; ')})` : ''}`, ostrz.length ? 'info' : 'ok');
+  } catch (err) {
+    pokazKomunikat(err.message, 'blad');
+  }
+  odswiezZestawienia();
 }
 
 // Wszystkie raporty naraz - strona pokazuje je jednoczesnie, wiec i pobieramy jednoczesnie.
@@ -1918,7 +1944,12 @@ async function odswiezZestawienia() {
     const d = przywozka.value;
     wypelnijStrefe(d.strefa);
     licznikSekcji('zest-licznik-strefa', d.razem_strefa);
-    wypelnijKatalog('zest-doprzywiezienia-tbody', 'zest-doprzywiezienia-brak', d.do_przywiezienia);
+    // Skladniki zestawow, ktorych automat nie zmontowal: ile z MAG idzie na zestawy i na ktore.
+    wypelnijKatalog('zest-doprzywiezienia-tbody', 'zest-doprzywiezienia-brak', d.do_przywiezienia,
+      (p) => (p.na_zestawy
+        ? `<td title="${p.na_zestawy.zestawy.join(', ')}"><strong>${p.na_zestawy.szt}</strong> → ${p.na_zestawy.zestawy.slice(0, 2).join(', ')}${p.na_zestawy.zestawy.length > 2 ? ` (+${p.na_zestawy.zestawy.length - 2})` : ''}</td>`
+        : '<td class="hint-inline">—</td>'));
+    if (d.zestawy_blad) pokazKomunikat('Do przywiezienia z MAG: nie udało się policzyć składników zestawów — lista może być niepełna.', 'info');
     licznikSekcji('zest-licznik-mag', d.razem_do_przywiezienia);
   }
   if (nadsprzedaz.status === 'fulfilled') {

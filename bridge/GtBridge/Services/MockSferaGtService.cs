@@ -119,6 +119,22 @@ namespace GtBridge.Services
             return Task.FromResult(new ZkUsunResponse { Sukces = true, Numer = $"ZK {request.DokId}/MOCK" });
         }
 
+        public Task<MontazResponse> ZmontujAsync(MontazRequest request)
+        {
+            _logger.LogInformation("MOCK MONTAZ: zestaw={Zestaw} x{Ilosc} skladnikow={Liczba} klucz={Klucz} podglad={Podglad}",
+                request.ZestawId, request.Ilosc, request.Skladniki.Count, request.Klucz, request.Podglad);
+            if (request.Podglad) return Task.FromResult(new MontazResponse { Sukces = true, Podglad = true });
+            var rok = DateTime.Now.Year;
+            return Task.FromResult(new MontazResponse
+            {
+                Sukces = true,
+                RwNumer = $"RW {_licznikDokumentow++}/{rok}/MOCK",
+                PwNumer = $"PW {_licznikDokumentow++}/{rok}/MOCK",
+                WartoscRw = 10m * request.Ilosc,
+                CenaPw = 10m,
+            });
+        }
+
         public Task<DokumentResponse> WystawRwAsync(InwentaryzacjaDokumentRequest request)
         {
             _logger.LogInformation("MOCK RW: magazyn={Magazyn} pozycji={Liczba}", request.Magazyn, request.Pozycje.Count);

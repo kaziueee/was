@@ -409,8 +409,8 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
   // Reguła 11 (bez konkurencji, Allegro CZ/SK/HU): godziny od ostatniej WYSŁANEJ podwyżki tej oferty.
   const godzOdPodwyzki = db.prepare(`SELECT (julianday('now') - julianday(MAX(czas))) * 24 AS h FROM decyzje
       WHERE oferta_id = ? AND wyslano = 1 AND cena_nowa > cena_przed`);
-  // Reguły 11 i 12 (wolne podwyżki): najniższa cena, z której reguła 6 musiała się wycofać w ostatnich 7 dniach — sufit,
-  // żeby nie próbować codziennie tej samej przegranej ceny.
+  // Reguły 11, 12 i 13: najniższa cena, z której reguła 6 musiała się wycofać w ostatnich 7 dniach — sufit wolnych
+  // podwyżek i „połowa drogi” zwykłej podwyżki, żeby nie próbować codziennie tej samej przegranej ceny.
   const nieudanaPodwyzka = db.prepare(`SELECT MIN(cena_przed) AS c FROM decyzje
       WHERE oferta_id = ? AND wyslano = 1 AND kod LIKE 'cofniecie%' AND czas >= datetime('now', '-7 days')`);
   // Decyzję liczymy co przebieg, ale niewysłaną zapisujemy tylko, gdy się zmieniła (niżej).
@@ -439,7 +439,7 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
       blokadaPodwyzek: !!cofniecie.get(o.id, okno),
       obnizkiBezBb: obnizkiBezBb.get(o.id, o.id) || null,
       godzOdPodwyzki: reguly.bezKonkurencjiPct > 0 ? godzOdPodwyzki.get(o.id)?.h ?? null : null,
-      nieudanaPodwyzka: reguly.bezKonkurencjiPct > 0 ? nieudanaPodwyzka.get(o.id)?.c ?? null : null,
+      nieudanaPodwyzka: reguly.bezKonkurencjiPct > 0 || reguly.polowaPoPorazce ? nieudanaPodwyzka.get(o.id)?.c ?? null : null,
     });
     // CZ/SK/HU: cena w jednostkach rynku (CZK 1, HUF 5) i nigdy pod podłogą po zaokrągleniu.
     if (rz && d.zmiana) {

@@ -59,6 +59,12 @@
 //     sufitem tych wolnych podwyżek — bez tego codziennie próbowalibyśmy tej samej przegranej ceny (luka B2);
 //     `cofnijPrzyBrakuBb` każe regule 6 cofać podwyżkę także wtedy, gdy Amazon wyłączył Buy Box (BB nieznany) —
 //     zbyt wysoka cena względem ceny referencyjnej Amazona kończy się właśnie tak, a nie przegraną z konkurentem.
+// 13. Następna próba w połowie drogi (Amazon, 2026-12-02, luka B2 — decyzja usera): po cofnięciu (reguła 6) automat po
+//     24 h próbował DOKŁADNIE tej samej podwyżki, która przed chwilą straciła BB (167 ofert w tydzień, na PL/NL ~65%
+//     podwyżek wracało). Przy `polowaPoPorazce` zwykła podwyżka idzie najwyżej do połowy drogi między obecną ceną (z BB)
+//     a najniższą ceną, przy której w ostatnich 7 dniach straciliśmy BB (`nieudanaPodwyzka`). Kolejna porażka obniża
+//     tę cenę, więc próby się zbliżają; gdy połowa drogi to mniej niż próg podwyżki — stoimy (`top_sufit`). Po 7 dniach
+//     pamięć wygasa. Gdy trzymamy BB na cenie wyższej niż tamta porażka, rynek się zmienił — pamięci nie stosujemy.
 
 const DOMYSLNE_REGULY = {
   krok: 0.01,          // o ile schodzimy pod konkurenta; 0 = remis — ta sama cena (przebicie przy ofercie, worker)
@@ -74,6 +80,7 @@ const DOMYSLNE_REGULY = {
   bezKonkurencjiCoH: 24, // reguła 11: najwyżej raz na tyle godzin
   ponadMaxPct: 0,        // reguła 12: o ile % ponad maksimum wolno podnieść przy dalekim konkurencie (0 = wcale)
   cofnijPrzyBrakuBb: false, // reguła 6 cofa podwyżkę także przy wyłączonym Buy Boxie (bbNasz = null)
+  polowaPoPorazce: false,   // reguła 13: po nieudanej podwyżce następna próba w połowie drogi
 };
 
 const zaokr = (x) => Math.round(x * 100) / 100;
@@ -204,12 +211,23 @@ function decyzja(obs, pas, reguly = {}, kontekstWe = {}) {
       return zostaw('top_bez_konkurencji', 'mamy Buy Box, brak innych ofert do porównania');
     }
     const podKonk = zaokr(nast - r.krok - wys);
-    const cel = zaokr(Math.min(podKonk, max));
+    let cel = zaokr(Math.min(podKonk, max));
+    // Reguła 13: po porażce nie wyżej niż połowa drogi do ceny, przy której straciliśmy BB.
+    const nieud = kontekstWe.nieudanaPodwyzka;
+    const polowa = r.polowaPoPorazce && nieud > cena + 0.005 ? zaokr(cena + (nieud - cena) / 2) : null;
+    const przezPolowe = polowa != null && polowa < cel && cel - cena >= r.progPodwyzki;
+    if (przezPolowe) {
+      if (polowa - cena < r.progPodwyzki) {
+        return zostaw('top_sufit', `mamy Buy Box; przy ${nieud} straciliśmy BB (ostatnie 7 dni), a połowa drogi (${polowa}) to mniej niż próg podwyżki — nie próbujemy`);
+      }
+      cel = polowa;
+    }
     if (cel - cena >= r.progPodwyzki && kontekst.blokadaPodwyzek) {
       return zostaw('top_blokada', `mamy Buy Box; podwyżki wstrzymane po niedawnej utracie BB (${r.blokadaPodwyzekH} h)`);
     }
     if (cel - cena >= r.progPodwyzki) {
-      return ustaw(cel, 'podwyzka', `mamy Buy Box, następny konkurent ${nast} (z wysyłką) — podnosimy ${r.krok ? 'pod niego' : 'do jego ceny (remis)'}`);
+      return ustaw(cel, 'podwyzka', `mamy Buy Box, następny konkurent ${nast} (z wysyłką) — podnosimy ${przezPolowe
+        ? `w połowie drogi do ${nieud}, przy której straciliśmy BB (ostatnie 7 dni)` : r.krok ? 'pod niego' : 'do jego ceny (remis)'}`);
     }
     // Reguła 12: pod konkurentem jest jeszcze miejsce, ale zatrzymało nas maksimum.
     if (r.ponadMaxPct > 0 && r.bezKonkurencjiPct > 0 && podKonk - cena >= r.progPodwyzki) {

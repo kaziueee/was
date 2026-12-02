@@ -18,7 +18,8 @@
 // Przebicie ustawione przy ofercie (konk_przebicie, w tym remis) nadal wygrywa (pricing/worker.js).
 require('../config/env');   // PRICING_AMAZON_WOLNE_PODWYZKI niżej — moduł bywa ładowany przed innymi
 
-const AMAZON_REGULY = { krok: 0.1 };
+// polowaPoPorazce (2026-12-02, decyzja usera): po nieudanej podwyżce następna próba w połowie drogi (reguła 13).
+const AMAZON_REGULY = { krok: 0.1, polowaPoPorazce: true };
 // Wolne podwyżki przy naszym Buy Boxie (2026-12-02, badanie repricera Amazon): jedyna oferta
 // i oferta na maksimum przy dalekim konkurencie dostają +3% raz na dobę, najwyżej 20% ponad maksimum (reguły 11 i 12
 // w pricing/model.js). Włączane rynek po rynku: PRICING_AMAZON_WOLNE_PODWYZKI=DE,PL (puste = nigdzie, jak dotąd).

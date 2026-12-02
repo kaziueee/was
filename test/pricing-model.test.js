@@ -314,3 +314,29 @@ test('reguła 6 z cofnijPrzyBrakuBb: podwyżka, po której Amazon wyłączył Bu
   // bez flagi — jak dotąd: brak danych, stoi
   assert.strictEqual(decyzja(o, p, { krok: 0.1 }, kont).kod, 'brak_danych');
 });
+
+test('reguła 13: po nieudanej podwyżce następna próba w połowie drogi, a gdy połowa < próg — stoimy (B2, 2026-12-02)', () => {
+  const p = { min: 50, max: 120 };
+  const R = { krok: 0.1, polowaPoPorazce: true };
+  const o = { cena: 69.99, wysylka: 0, bbNasz: true, najtanszaInna: 74.61 };
+  // bez pamięci porażki — jak dotąd: pod konkurenta
+  assert.strictEqual(decyzja(o, p, R).cena, 74.51);
+  // przy 74,51 straciliśmy BB → połowa drogi
+  const d = decyzja(o, p, R, { nieudanaPodwyzka: 74.51 });
+  assert.strictEqual(d.kod, 'podwyzka');
+  assert.strictEqual(d.cena, 72.25);
+  assert.match(d.powod, /połowie drogi do 74.51/);
+  // kolejne porażki zbliżają próby: 72,25 → 71,12 → 70,56
+  assert.strictEqual(decyzja(o, p, R, { nieudanaPodwyzka: 72.25 }).cena, 71.12);
+  assert.strictEqual(decyzja(o, p, R, { nieudanaPodwyzka: 71.12 }).cena, 70.56);
+  // połowa drogi poniżej progu 0,50 — nie próbujemy
+  assert.strictEqual(decyzja(o, p, R, { nieudanaPodwyzka: 70.56 }).kod, 'top_sufit');
+  // trzymamy BB na cenie wyższej niż porażka — rynek się zmienił, pamięć nie działa
+  assert.strictEqual(decyzja({ ...o, cena: 75, najtanszaInna: 90 }, p, R, { nieudanaPodwyzka: 74.51 }).cena, 82.5);
+  // bez flagi (inne platformy) — pamięć ignorowana
+  assert.strictEqual(decyzja(o, p, { krok: 0.1 }, { nieudanaPodwyzka: 74.51 }).cena, 74.51);
+  // połowa drogi wyżej niż konkurent — zwykły cel pod konkurentem
+  assert.strictEqual(decyzja({ ...o, najtanszaInna: 71.5 }, p, R, { nieudanaPodwyzka: 80 }).cena, 71.4);
+  // blokada po świeżym cofnięciu nadal działa
+  assert.strictEqual(decyzja(o, p, R, { nieudanaPodwyzka: 74.51, blokadaPodwyzek: true }).kod, 'top_blokada');
+});

@@ -18,7 +18,8 @@
 //   /api/ceny/strategie/…                                              strategie cenowe per towar — routes/ceny-strategie.js
 //   /api/ceny/sciezka/…                                                ścieżka wystawienia towaru — routes/ceny-sciezka.js
 //   GET  /api/ceny/kontrola-stanu                                      oferty z ilością przy zerze w GT / z ilością z dnia
-//        wystawienia (wynik joba pricing/kontrola-stanu.js); POST /kontrola-stanu/odswiez = zlecenie przeliczenia
+//        wystawienia (wynik joba pricing/kontrola-stanu.js); POST /kontrola-stanu/odswiez = zlecenie przeliczenia;
+//        GET /kontrola-stanu/zerowania, POST /kontrola-stanu/zeruj { klucze } — zamknięcie ofert przy zerze (pricing/zerowanie.js)
 //   GET  /api/ceny/log?limit=                                          zmiany cen (auto) + działania ludzi
 //   POST /api/ceny/automat  { ids: [oferta_id...], auto: true|false }  — tylko podane oferty, nigdy hurtem
 //   GET  /api/ceny/cena/podglad?oferta_id=&cena=                      zysk/marża przy wpisanej cenie + ostrzeżenia
@@ -548,6 +549,28 @@ router.post('/kontrola-stanu/odswiez', (req, res) => {
   stan.set('kontrola_stanu_zlec', '1');
   res.json({ ok: true });
 });
+// Ostatnie zerowania (7 dni) + ustawienia automatu — ekran dokleja je do wierszy listy.
+router.get('/kontrola-stanu/zerowania', (req, res) => {
+  const zerowanie = require('../pricing/zerowanie');
+  const u = zerowanie.ustawieniaAuto();
+  let ostatni = null;
+  try { ostatni = JSON.parse(stan.get('kontrola_zerowanie')?.wartosc || 'null'); } catch { /* brak */ }
+  res.json({ historia: zerowanie.historia(), obslugiwane: Object.keys(zerowanie.PLATFORMY),
+    auto: { wlaczony: u.wlaczony, podglad: u.podglad, platformy: [...u.platformy], ostatni } });
+});
+// „Wyzeruj” z ekranu: { klucze: ['emag|RO|SKU', …] } — pozycje z listy „Zero w GT” ostatniej kontroli (dane rynku,
+// towaru i oferty bierze backend, nie klient). Przed zapisem świeży stan GT i świeży odczyt oferty na rynku
+// (pricing/zerowanie-model.js przedZapisem). Po kolei, najwyżej 30 naraz; potem zlecenie przeliczenia kontroli.
+router.post('/kontrola-stanu/zeruj', asyncH(async (req, res) => {
+  const klucze = Array.isArray(req.body?.klucze) ? req.body.klucze.map(String) : [];
+  if (!klucze.length) return res.status(400).json({ error: 'brak pozycji do wyzerowania' });
+  if (klucze.length > 30) return res.status(400).json({ error: 'najwyżej 30 ofert naraz' });
+  const w = stan.get('kontrola_stanu');
+  if (!w?.wartosc) return res.status(409).json({ error: 'kontrola stanów jeszcze się nie policzyła' });
+  const wyniki = await require('../pricing/zerowanie').zerujReczne(klucze, { kto: req.body.operator || null, wynik: JSON.parse(w.wartosc) });
+  stan.set('kontrola_stanu_zlec', '1');
+  res.json({ wyniki });
+}));
 
 async function ocenaRecznejCeny(o, cenaWe) {
   const c = granice.walidujCene(cenaWe);

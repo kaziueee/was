@@ -72,6 +72,8 @@ function sprawdz({ oferty, gt, wystawienia = [], teraz = Date.now() }) {
       rodzaj: zero ? 'zero' : 'zamrozona',
       zamrozona,
       platforma: o.platforma, rynek: o.rynek, sku: o.sku, tw_id: Number(o.tw_id),
+      // do zerowania (pricing/zerowanie.js): id wiersza oferty, numer oferty na rynku (Allegro, Erli), pewność powiązania
+      oferta_id: o.id ?? null, asin: o.asin ?? null, dopasowanie: o.dopasowanie ?? null,
       symbol: g.symbol || null, nazwa: o.nazwa || null, zestaw: !!g.zestaw,
       ilosc, dostepne, nadwyzka: ilosc - Math.max(dostepne, 0),
       wystawiona: w ? { czas: w.czas, ilosc: Number(w.ilosc), kto: w.kto || null } : null,
@@ -99,6 +101,7 @@ function ofertaErli(p, twIdPoSymbolu, teraz = new Date().toISOString()) {
   const sku = String(p?.sku || '').trim();
   return {
     platforma: 'erli', rynek: 'PL', sku, tw_id: twIdPoSymbolu.get(sku.toUpperCase()) ?? null,
+    asin: p?.externalId != null ? String(p.externalId) : null, dopasowanie: 'wprost',   // tw_id po symbolu = SKU
     ilosc: Number(p?.stock) || 0, aktywna: p?.status === 'active' && !p?.archived, widziana: teraz,
   };
 }

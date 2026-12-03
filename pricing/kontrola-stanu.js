@@ -7,7 +7,8 @@
 //
 // TYLKO ODCZYT: oferty z pricing.db (listy synchronizuje przebieg — Kaufland i eMAG co przebieg, Amazon i Empik raz
 // na dobę; wiek danych jest w wierszu), Erli na żywo (POST /products/_search, ~55 zapytań), stany z GT (SELECT).
-// Niczego nie zeruje na rynkach — to decyzja człowieka.
+// Sam przebieg niczego nie zeruje na rynkach — zamyka pricing/zerowanie.js (przycisk na ekranie i automat w workerze
+// po przebiegu, PRICING_KONTROLA_ZERUJ).
 //
 //   node pricing/kontrola-stanu.js          jeden przebieg, wynik na ekran (bez zapisu do stan)
 
@@ -57,7 +58,7 @@ async function symboleDoTwId(query, symbole) {
 async function przebieg({ log = () => {} } = {}) {
   const { query } = require('../services/gt-sql');
   const start = Date.now();
-  const oferty = db.prepare(`SELECT platforma, rynek, sku, tw_id, nazwa, ilosc, aktywna, kanal, widziana FROM oferty
+  const oferty = db.prepare(`SELECT id, platforma, rynek, sku, asin, dopasowanie, tw_id, nazwa, ilosc, aktywna, kanal, widziana FROM oferty
     WHERE aktywna = 1 AND ilosc > 0 AND tw_id IS NOT NULL AND platforma <> 'allegro_zagr'`).all();
   const wystawienia = db.prepare('SELECT platforma, rynek, sku, ilosc, czas, status, kto FROM wystawienia').all();
 
@@ -80,7 +81,7 @@ async function przebieg({ log = () => {} } = {}) {
   return { czas: new Date().toISOString(), ms: Date.now() - start, ofert: oferty.length, erli_produktow: erliProduktow, erli_blad: erliBlad, ...w };
 }
 
-module.exports = { przebieg };
+module.exports = { przebieg, stanyGt };
 
 if (require.main === module) {
   require('../config/env');

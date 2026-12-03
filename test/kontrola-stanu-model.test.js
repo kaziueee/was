@@ -108,8 +108,8 @@ test('wystawienia: odrzucone się nie liczą, z kilku wygrywa najnowsze', () => 
 
 test('produkt Erli → oferta: aktywny tylko active i nie zarchiwizowany, tw_id po symbolu', () => {
   const sym = new Map([['NER11603', 2]]);
-  assert.deepEqual(ofertaErli({ sku: 'NER11603', stock: 48, status: 'active' }, sym, 'T'),
-    { platforma: 'erli', rynek: 'PL', sku: 'NER11603', tw_id: 2, ilosc: 48, aktywna: true, widziana: 'T' });
+  assert.deepEqual(ofertaErli({ externalId: 17890, sku: 'NER11603', stock: 48, status: 'active' }, sym, 'T'),
+    { platforma: 'erli', rynek: 'PL', sku: 'NER11603', tw_id: 2, asin: '17890', dopasowanie: 'wprost', ilosc: 48, aktywna: true, widziana: 'T' });
   assert.equal(ofertaErli({ sku: 'NER11603', stock: 48, status: 'inactive' }, sym).aktywna, false);
   assert.equal(ofertaErli({ sku: 'NER11603', stock: 48, status: 'active', archived: true }, sym).aktywna, false);
   assert.equal(ofertaErli({ sku: 'X', stock: 1, status: 'active' }, sym).tw_id, null);

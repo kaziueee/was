@@ -24,7 +24,8 @@
 //     katalogi platform skanowane raz na dobę w nocy poza kolejką (pricing/katalogi.js, PRICING_KATALOGI=0 wyłącza)
 //   + Erli: cena = Allegro ekajtek + 5% co PRICING_ERLI_MIN (60) poza kolejką (pricing/erli-ceny.js, PRICING_ERLI_CENY=0 wyłącza)
 //   + kontrola stanów ofert (zero w GT / ilość z dnia wystawienia) co PRICING_KONTROLA_MIN (30) poza kolejką
-//     (pricing/kontrola-stanu.js, PRICING_KONTROLA_STANU=0 wyłącza) — tylko odczyt, wynik w Ceny → „Kontrola stanów”
+//     (pricing/kontrola-stanu.js, PRICING_KONTROLA_STANU=0 wyłącza) — wynik w Ceny → „Kontrola stanów”; po nim automat
+//     zamyka oferty przy zerze w GT (pricing/zerowanie.js, PRICING_KONTROLA_ZERUJ = platformy | podglad; brak = wyłączony)
 //   + lista ceny sklepu (Specjalna, koszt, marża) co PRICING_CENA_SKLEPU_MIN (30) poza kolejką
 //     (pricing/cena-sklepu.js, PRICING_CENA_SKLEPU=0 wyłącza) — tylko odczyt, wynik w Ceny → „Cena sklepu”
 //
@@ -948,6 +949,13 @@ if (require.main === module) {
           }
           stan.set('kontrola_stanu', JSON.stringify({ ...w, lista: w.lista.slice(0, 2000) }));
           stan.set('blad_kontrola_stanu', '');
+          // Zamykanie ofert przy zerze w GT (pricing/zerowanie.js, 2026-12-03): PRICING_KONTROLA_ZERUJ = lista platform
+          // albo „podglad”; brak = tylko pamięć „od kiedy zero” (żeby po włączeniu automat nie czekał od nowa).
+          try {
+            const z = await require('./zerowanie').auto(w, { log: (s) => console.log(new Date().toISOString(), s) });
+            if (z.wlaczony) stan.set('kontrola_zerowanie', JSON.stringify({ czas: new Date().toISOString(), podglad: z.podglad,
+              zapisane: z.wyniki.filter((x) => x.status === 'ok').length, prob: z.wyniki.length, pominiete: z.pominiete, przywraca: z.przywraca }));
+          } catch (e) { console.error(new Date().toISOString(), '[pricing] zerowanie:', e.message); }
         } catch (e) {
           stan.set('blad_kontrola_stanu', e.message);
           console.error(new Date().toISOString(), '[pricing] kontrola stanów:', e.message);

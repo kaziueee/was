@@ -5192,6 +5192,7 @@ async function odswiezCenyKarta() {
         <div class="ceny-karta-tyt"><h3>${cenyEsc(d.symbol)}</h3><div class="ceny-nazwa-pelna">${cenyEsc(d.nazwa)}</div><div class="ceny-fakty"><span>${cenyStanTekst(d.stan_gt)}</span>${fakty}${cenyStrategiaKartyHtml(d)}</div></div>
         <label class="ceny-auto-wiersz duzy" id="ceny-karta-auto"></label>
       </div>
+      <div id="ceny-karta-sklep" hidden></div>
       <p class="hint">Rynki od największego zysku na sztuce. Zielone tło = mamy Buy Box, szare = ręczny (automat wyłączony). Włączony automat zmienia ceny na platformie (Amazon, eMAG RO, HU i BG, Empik, Kaufland DE — każdy rynek z własnym minimum).</p>
       <div class="ceny-rynki">${oferty.map(cenyKartaRynekHtml).join('')}</div>`;
     const lbl = el('ceny-karta-auto');
@@ -5208,6 +5209,8 @@ async function odswiezCenyKarta() {
     box.querySelectorAll('[data-ceny-konk]').forEach((f) => cenyPodepnijKonk(f, oferty.find((x) => String(x.id) === f.dataset.cenyKonk)));
     box.querySelectorAll('[data-ceny-przeb]').forEach((f) => cenyPodepnijPrzebicie(f, oferty.find((x) => String(x.id) === f.dataset.cenyPrzeb)));
     el('ceny-karta-wroc').addEventListener('click', () => { cenyPokazWidok('macierz'); odswiezCeny(); });
+    // Cena sklepu (Specjalna w Subiekcie) — public/shared/cena-sklepu-blok.js; trasa tylko dla admina, biuro jej nie widzi.
+    if (window.CenaSklepuBlok) CenaSklepuBlok.wstaw(el('ceny-karta-sklep'), cenyKartaTw, { komunikat: pokazKomunikat, potwierdz: cenyPotwierdzSklep });
     if (cenyKartaRynek) box.querySelector(`[data-ceny-rynek="${cenyKartaRynek}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (err) {
     box.innerHTML = `<p class="hint">${cenyEsc(err.message)}</p>`;
@@ -5445,6 +5448,9 @@ async function cenyWyslijRecznaCene(o, cena, { komunikat = pokazKomunikat } = {}
     return true;
   } catch (err) { komunikat(err.message, 'blad'); return false; }
 }
+
+// Potwierdzenie zmiany ceny sklepu (blok public/shared/cena-sklepu-blok.js) w tym samym oknie co ręczna cena.
+const cenyPotwierdzSklep = ({ tytul, tresc, ostrzezenia }) => cenyOknoPotwierdzenia({ tytul, tresc, ostrzezenia, przycisk: 'Zapisz w Subiekcie' });
 
 // Okno potwierdzenia ręcznej ceny / granic. Ostrzeżenia (pod minimum, strata, skok…) nie blokują, ale
 // przycisk działa dopiero po zaznaczeniu „rozumiem” — backend i tak odrzuci bez `potwierdz`.

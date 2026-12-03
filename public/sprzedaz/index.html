@@ -55,9 +55,18 @@
     </div>
   </main>
   <div class="podglad hidden" id="podglad"><img alt=""></div>
+  <!-- Arkusz cen (Live → „Ceny ›”): oferty z repricera z ręczną ceną i automatem + cena sklepu (Specjalna). Te same trasy
+       co karta produktu na desktopie (/api/ceny/towar, /cena/podglad, /cena, /automat, /api/ceny/sklep) — reguły w backendzie. -->
+  <div class="arkusz hidden" id="arkusz"><div class="ark-box">
+    <div class="ark-nag"><div class="ark-tyt" id="ark-tyt"></div><button id="ark-x" aria-label="zamknij">✕</button></div>
+    <div class="ark-msg hidden" id="ark-msg"></div>
+    <div id="ark-sklep" hidden></div>
+    <div id="ark-oferty"></div>
+  </div></div>
   <script src="/shared/auth.js"></script>
   <script src="/shared/sprzedaz-wspolne.js"></script>
   <script src="/shared/trendy-model.js"></script>
+  <script src="/shared/cena-sklepu-blok.js"></script>
   <script src="sprzedaz.js"></script>
 </body>
 </html>

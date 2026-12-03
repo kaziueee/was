@@ -125,3 +125,27 @@ button { font: inherit; }
 .l-st { font-size: 11px; color: var(--szary); margin-top: 6px; }
 .l-wiecej { display: block; width: calc(100% - 20px); margin: 4px 10px 8px; padding: 10px; border: 1px solid var(--linia); border-radius: 10px; background: #fff; font-size: 14px; color: var(--granat); }
 .l-flagi { margin-top: 3px; }
+
+/* Live → „Ceny ›”: arkusz cen od dołu (sprzedaz.js, sekcja „arkusz cen”) */
+.l-ceny { margin-top: 6px; border: 1px solid var(--linia); background: var(--miekki); color: var(--info); border-radius: 8px; padding: 5px 12px; font-size: 13px; }
+.arkusz { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 15; display: flex; align-items: flex-end; }
+.ark-box { background: var(--tlo); width: 100%; max-height: 92vh; overflow-y: auto; border-radius: 14px 14px 0 0; padding: 12px 10px calc(16px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
+body.ark-otwarty { overflow: hidden; }
+.ark-nag { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; padding: 0 4px 8px; }
+.ark-tyt { min-width: 0; font-size: 15px; }
+.ark-nag button { border: 0; background: var(--karta); border-radius: 8px; width: 36px; height: 36px; font-size: 17px; flex: none; }
+.ark-msg { margin: 0 2px 8px; padding: 8px 10px; border-radius: 8px; font-size: 13px; background: #eef2ff; }
+.ark-msg.ok { background: #e7f6ec; color: var(--plus); } .ark-msg.blad { background: #fdecec; color: var(--minus); }
+#ark-sklep .csb { margin: 0 0 8px; background: var(--karta); }
+.ark-of { background: var(--karta); border-radius: 10px; padding: 10px; margin-bottom: 8px; font-size: 14px; }
+.ark-of.ark-bez { opacity: .7; }
+.ark-of-nag { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.ark-of-nag a { margin-left: 6px; font-size: 12px; color: var(--info); }
+.ark-of-ceny { margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+.ark-auto { border: 1px solid var(--linia); background: var(--miekki); border-radius: 14px; padding: 4px 10px; font-size: 12px; flex: none; }
+.ark-auto.wl { background: var(--plus); border-color: var(--plus); color: #fff; }
+.ark-cena { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.ark-cena input { width: 7em; padding: 6px; font: inherit; border: 1px solid #c9ced6; border-radius: 6px; text-align: right; }
+.ark-cena button { border: 0; background: var(--granat); color: #fff; border-radius: 6px; padding: 6px 14px; }
+.ark-cena button:disabled { opacity: .5; }
+.ark-podglad { width: 100%; font-size: 13px; }

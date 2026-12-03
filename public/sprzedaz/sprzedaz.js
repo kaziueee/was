@@ -169,7 +169,8 @@
         <div class="l-tekst"><div class="l-sku">${W.esc(p.symbol || p.tw_id)}${p.zestaw ? '<span class="sw-tag">zestaw</span>' : ''}</div>
           <div class="l-nazwa">${W.esc(p.nazwa || '')}</div>
           <div class="l-cena"><b>${W.szt(p.szt)} × ${cena(p.cena_wal, z.waluta)}</b> <span class="sw-brak">stan ${p.dostepne == null ? '—' : W.szt(p.dostepne)}${p.dni_zapasu == null ? '' : ` · zapas ~${W.szt(p.dni_zapasu)} dni`}</span></div>
-          ${p.flagi.length ? `<div class="l-flagi">${W.flagi(p.flagi)}</div>` : ''}</div></div>`).join('');
+          ${p.flagi.length ? `<div class="l-flagi">${W.flagi(p.flagi)}</div>` : ''}
+          <button class="l-ceny" data-tw="${p.tw_id}">Ceny ›</button></div></div>`).join('');
     return `<div class="l-zam${nowe ? ' l-nowe' : ''}" data-id="${z.id}">
       <div class="l-nag"><span class="l-godz" title="${z.godz_zrodlo === 'uuid' ? 'godzina złożenia (Allegro)' : z.godz ? `kiedy WMS pierwszy raz zobaczył zamówienie (do ${lCoMin} min po wpłynięciu)` : 'godzina nieznana'}">${godz}</span>
         <span class="l-kan">${W.esc(z.kanal_nazwa)}</span><span class="l-war">${wynik}</span></div>
@@ -246,11 +247,121 @@
     new IntersectionObserver((e) => { if (e[0].isIntersecting && st.zakres === 'live') starszeLive(); }, { rootMargin: '600px' }).observe($('l-wiecej'));
   }
   $('l-lista').addEventListener('click', (e) => {
+    const c = e.target.closest('.l-ceny');
+    if (c) { otworzCeny(Number(c.dataset.tw)); return; }
     const f = e.target.closest('.l-foto'); if (!f || f.classList.contains('l-bez')) return;
     $('podglad').querySelector('img').src = `/api/produkty/${f.dataset.tw}/zdjecie?rozmiar=duze`;
     $('podglad').classList.remove('hidden');
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && st.zakres === 'live') odswiezLive(); });
+
+  // ---------- arkusz cen (Live → „Ceny ›”) ----------
+  // Edycja cen z telefonu jak na karcie produktu na desktopie (prośba usera 2026-12-03): oferty z repricera
+  // (GET /api/ceny/towar/:tw_id?nieaktywne=1), ręczna cena: podgląd (GET /api/ceny/cena/podglad) → potwierdzenie →
+  // POST /api/ceny/cena (potwierdz przy ostrzeżeniach — inaczej backend odmówi), automat: POST /api/ceny/automat.
+  // Plus cena sklepu (Specjalna) — wspólny blok public/shared/cena-sklepu-blok.js. Reguły pilnuje backend.
+  const ark = { tw: null, nr: 0 };
+  const zl2 = (v, w = 'zł') => (v == null ? '—' : `${Number(v).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${w}`);
+  const walutaOf = (o) => o.waluta || (o.rynek === 'PL' ? 'zł' : o.rynek === 'RO' ? 'RON' : '€');
+  async function zapytaj(url, opts) {
+    const r = await fetch(url, opts);
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401) { WMS.pokazWybor(); throw new Error('Zaloguj się'); }
+    if (!r.ok) throw Object.assign(new Error(d.blad || `Błąd ${r.status}`), { status: r.status, dane: d });
+    return d;
+  }
+  const wyslij = (url, body) => zapytaj(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  function arkMsg(tekst, typ = 'info') {
+    const m = $('ark-msg');
+    m.className = `ark-msg ${typ}`; m.textContent = tekst;
+    m.classList.toggle('hidden', !tekst);
+  }
+  function otworzCeny(tw) {
+    ark.tw = tw;
+    $('ark-tyt').innerHTML = '<span class="sw-brak">Wczytuję…</span>';
+    arkMsg('');
+    $('ark-oferty').innerHTML = '';
+    $('arkusz').classList.remove('hidden');
+    document.body.classList.add('ark-otwarty');
+    if (window.CenaSklepuBlok) CenaSklepuBlok.wstaw($('ark-sklep'), tw, { komunikat: arkMsg });
+    wczytajOferty();
+  }
+  function zamknijCeny() { ark.tw = null; ark.nr++; $('arkusz').classList.add('hidden'); document.body.classList.remove('ark-otwarty'); }
+  $('ark-x').onclick = zamknijCeny;
+  $('arkusz').addEventListener('click', (e) => { if (e.target === $('arkusz')) zamknijCeny(); });
+
+  async function wczytajOferty() {
+    const moj = ++ark.nr, tw = ark.tw;
+    let d;
+    try { d = await zapytaj(`/api/ceny/towar/${tw}?nieaktywne=1`); } catch (e) {
+      if (moj !== ark.nr) return;
+      $('ark-oferty').innerHTML = `<div class="sw-brak">${e.status === 403 ? 'Ceny ofert — brak uprawnień.' : `Repricer nie odpowiada: ${W.esc(e.message)}`}</div>`;
+      return;
+    }
+    if (moj !== ark.nr) return;
+    $('ark-tyt').innerHTML = `<b>${W.esc(d.symbol || tw)}</b><div class="sw-brak">${W.esc(d.nazwa || '')}</div>`
+      + `<div class="sw-brak">${d.gt_ok ? `koszt ${zl2(d.gt.koszt)} · ` : 'Subiekt nie odpowiada — bez marży · '}stan ${d.stan_gt?.razem ?? '—'}</div>`;
+    const oferty = [...d.oferty].sort((a, b) => b.aktywna - a.aktywna || (b.ilosc > 0) - (a.ilosc > 0) || String(a.kanal_nazwa).localeCompare(String(b.kanal_nazwa)));
+    $('ark-oferty').innerHTML = oferty.length ? oferty.map(ofertaHtml).join('') : '<div class="sw-brak">Brak ofert w repricerze.</div>';
+    $('ark-oferty').querySelectorAll('form.ark-cena').forEach((f) => podepnijOferte(f, oferty.find((o) => String(o.id) === f.dataset.of)));
+    $('ark-oferty').querySelectorAll('[data-ark-auto]').forEach((b) => { b.onclick = () => przelaczAutomat(oferty.find((o) => String(o.id) === b.dataset.arkAuto)); });
+  }
+  function ofertaHtml(o) {
+    const w = walutaOf(o), aktywna = o.aktywna !== 0, link = o.linki?.produkt;
+    const g = o.granice || {};
+    return `<div class="ark-of${aktywna && o.ilosc > 0 ? '' : ' ark-bez'}">
+      <div class="ark-of-nag"><span><b>${W.esc(o.kanal_nazwa || `${o.platforma} ${o.rynek}`)}</b>
+          ${link ? `<a href="${W.esc(link)}" target="_blank" rel="noopener">${W.esc(o.sku)} ↗</a>` : `<span class="sw-brak">${W.esc(o.sku)}</span>`}</span>
+        ${o.tylko_odczyt ? '<span class="sw-brak">tylko odczyt</span>'
+          : `<button class="ark-auto ${o.auto ? 'wl' : ''}" data-ark-auto="${o.id}">automat ${o.auto ? 'wł.' : 'wył.'}</button>`}</div>
+      <div class="ark-of-ceny"><b>${zl2(o.cena, w)}</b> <span class="${o.zysk != null && o.zysk < 0 ? 'sw-minus' : ''}">marża ${W.pct(o.marza)} · zysk ${zl2(o.zysk)}</span></div>
+      <div class="sw-brak">stan ${o.ilosc}${aktywna ? '' : ' · nieaktywna'}${g.min != null ? ` · min ${zl2(g.min, w)} · max ${zl2(g.max, w)}` : ''}${o.czeka ? ' · wysłano, czeka na potwierdzenie' : ''}</div>
+      ${o.tylko_odczyt ? '' : `<form class="ark-cena" data-of="${o.id}"><input name="cena" inputmode="decimal" placeholder="nowa cena" autocomplete="off"> ${W.esc(w)}
+        <button type="submit">Wyślij</button><div class="ark-podglad sw-brak"></div></form>`}
+    </div>`;
+  }
+  function podepnijOferte(f, o) {
+    const pole = f.elements.cena, pg = f.querySelector('.ark-podglad'), btn = f.querySelector('button');
+    let timer = null, nr = 0;
+    pole.addEventListener('input', () => {
+      clearTimeout(timer); const moj = ++nr, v = pole.value.trim();
+      if (!v) { pg.textContent = ''; return; }
+      timer = setTimeout(async () => {
+        try {
+          const p = await zapytaj(`/api/ceny/cena/podglad?${new URLSearchParams({ oferta_id: o.id, cena: v })}`);
+          if (moj !== nr) return;
+          pg.innerHTML = `marża <b>${W.pct(p.marza)}</b> · zysk ${zl2(p.zysk)}${p.ostrzezenia.length ? `<div class="sw-minus">⚠ ${W.esc(p.ostrzezenia.map((x) => x.tekst).join('; '))}</div>` : ''}`;
+        } catch (e) { if (moj === nr) pg.innerHTML = `<span class="sw-minus">${W.esc(e.message)}</span>`; }
+      }, 350);
+    });
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const v = pole.value.trim();
+      if (!v) { arkMsg('Wpisz nową cenę.', 'blad'); return; }
+      btn.disabled = true;
+      try {
+        const p = await zapytaj(`/api/ceny/cena/podglad?${new URLSearchParams({ oferta_id: o.id, cena: v })}`);
+        const w = walutaOf(o);
+        const tekst = `${p.kanal_nazwa} ${p.sku}: ${zl2(p.teraz, w)} → ${zl2(p.cena, w)}\nmarża ${W.pct(p.marza)}, zysk ${zl2(p.zysk)}`
+          + (p.ostrzezenia.length ? `\n\n⚠ ${p.ostrzezenia.map((x) => x.tekst).join('\n⚠ ')}` : '')
+          + (p.auto ? '\n\nAutomat na tej ofercie zostanie wyłączony.' : '') + '\n\nCena idzie od razu na platformę.';
+        if (!window.confirm(tekst)) return;
+        const r = await wyslij('/api/ceny/cena', { oferta_id: o.id, cena: p.cena, ...(p.ostrzezenia.length ? { potwierdz: true } : {}) });
+        arkMsg(`${p.kanal_nazwa} ${p.sku}: wysłano ${zl2(r.cena, w)}.${r.automat_wylaczony ? ' Automat wyłączony.' : ''} Potwierdzenie z platformy po kilku minutach.`, 'ok');
+        wczytajOferty();
+      } catch (err) { arkMsg(err.message, 'blad'); }
+      finally { btn.disabled = false; }
+    });
+  }
+  async function przelaczAutomat(o) {
+    const wl = !o.auto;
+    if (wl && !window.confirm(`Włączyć automat na ${o.kanal_nazwa} ${o.sku}?\nRepricer będzie zmieniał cenę na platformie w granicach min–max (pierwsza zmiana przy najbliższym przebiegu).`)) return;
+    try {
+      const r = await wyslij('/api/ceny/automat', { ids: [o.id], auto: wl });
+      arkMsg(r.pominiete.length ? `Nie zmieniono: ${r.pominiete.map((x) => x.powod).join('; ')}` : `Automat ${wl ? 'włączony' : 'wyłączony'}: ${o.kanal_nazwa} ${o.sku}.`, r.pominiete.length ? 'blad' : 'ok');
+      wczytajOferty();
+    } catch (err) { arkMsg(err.message, 'blad'); }
+  }
 
   // ---------- „Zmiany” ----------
   const M = window.TrendyModel;

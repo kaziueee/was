@@ -849,6 +849,7 @@
       <tr class="tr-razem"><td><b>Razem</b></td><td class="n"><b>${szt(w.a.s)}</b></td><td class="n"><b>${zl(w.a.n)}</b></td><td class="n"><b>${zl(w.a.z)}</b></td><td class="n">${marza(w.a.z, w.a.n)}</td><td class="n">${w.a.s ? zl(w.a.z / w.a.s) : '—'}</td><td class="n tr-sz">${szt(w.b.s)}</td><td class="n tr-sz">${zl(w.b.n)}</td><td class="n">${zmiana(w.a.n, w.b.n)}</td></tr></table>
       <div class="tr-ceny-nag"><h3 style="font-size:15px;margin:0">Ceny ofert</h3><div id="tr-ok-strat" class="tr-opis"></div></div>
       <div class="tr-ok-msg" id="tr-ok-msg" hidden></div>
+      <div id="tr-ok-sklep" hidden></div>
       <div id="tr-ok-ceny"><p class="tr-sz">Wczytuję oferty z repricera…</p></div>`;
     t.style.display = 'flex';
     if (wyk) rysujWykresProduktu(id);
@@ -857,7 +858,11 @@
     // Repricer pyta GT o koszt — przy szybkim przewijaniu strzałkami nie pytamy o każdy mijany produkt.
     cenyNr++;
     clearTimeout(cenyTimer);
-    cenyTimer = setTimeout(() => wczytajCeny(id, w, kan), 250);
+    cenyTimer = setTimeout(() => {
+      wczytajCeny(id, w, kan);
+      // Cena sklepu (Specjalna w Subiekcie) — wspólny blok public/shared/cena-sklepu-blok.js; dla roli biuro (403) się chowa.
+      if (window.CenaSklepuBlok) CenaSklepuBlok.wstaw(document.getElementById('tr-ok-sklep'), id, { komunikat: komunikatKarty, potwierdz: cenyPotwierdzSklep });
+    }, 250);
     if (i > 0) document.getElementById('tr-ok-wstecz').onclick = () => otworzProdukt(lista[i - 1].id);
     if (i >= 0 && i < lista.length - 1) document.getElementById('tr-ok-dalej').onclick = () => otworzProdukt(lista[i + 1].id);
   }

@@ -457,3 +457,34 @@ Most umiał tylko zakładać komplety. Doszła edycja (`Services/SferaKompletEdy
 ### Zasada: zmiana składu kompletu przy zmontowanych sztukach
 
 Rozmontowanie w Subiekcie oddaje składniki według **aktualnego** `tw_Komplet`, nie według tego, z czego zestaw zmontowano. Przed zmianą składu sprawdź stan kompletu na K4; jeśli > 0: (1) skład jeszcze stary (albo przywróć usunięty składnik), (2) rozmontuj wszystkie sztuki i sprawdź PW, (3) zmień skład, (4) zmontuj tyle, ile trzeba pod otwarte ZK. Inaczej usunięty składnik „znika” ze stanu w papierach, choć leży na półce.
+
+## Nerf: blastery + tarcza / cele / strzałki — 18 zestawów (2026-12-03)
+
+**Analiza przed wyborem** (FS 365 dni, ok. 200 istniejących zestawów Nerf, średnia sprzedaż na zestaw): cele + strzałki (+opaska) 42 szt., tarcza + strzałki 35, sama tarcza 23, opaska + strzałki 22, same strzałki 15, pełny (kamizelka/okulary/bandana) 10. Przy blasterach Elite zestawy sprzedają w sumie 1–4× tyle co sam blaster (NERF0423: 299 vs 1369). Zestawy N1 słabo (3–24 szt./rok). **Stan liczony K4+K4G+MAG+LS (mag 4, 8, 1, 6)** — pierwsza wersja analizy pominęła K4G (mag 8) i zaniżyła stany (np. NERF4107 4 zamiast 332).
+
+Decyzje usera: blastery N1 tylko z tarczą (Jadestrike, Cobaltfury, Flarefusion, Triple Action, Frostfusion), para Jadestrike + Cobaltfury z tarczą i NERF8639 (50 strzałek N1); zwykła tarcza NERCHITAREL (nie z siatką). Elite: wariant Z1 = cele NERCEL1 + 3× NERCHIELIT10 (+ opaska NEROPA200 przy Corrupterze, Claw i Fortnite HR; Sharkfire 2× strzałki), Z2 = NERCHITAREL + 3× NERCHIELIT10.
+
+Sklep (poz. 3) = suma Specjalnych × 0,95 w dół do ,99; reszta poziomów = suma składników. Wymiary: pudło blastera + warstwa dodatków na wierzchu. `bez_wagi` (akcesoria nie mają wag opakowań w GT). Grupa 419, lokalizacja z pierwszego składnika (`lokalizacje-zestawow.js`). EAN-y z arkusza „eany GS1”, wiersze 596–613.
+
+| Symbol | tw_Id | Skład | Sklep | EAN |
+|---|---|---|---|---|
+| NERF8962Z1 | 96957 | Corrupter + cele + 30 strz + opaska | 130,99 | 5900805605873 |
+| NERF8962Z2 | 96958 | Corrupter + tarcza + 30 strz | 144,99 | 5900805605880 |
+| NERF8645Z1 | 96955 | Sharkfire + cele + 20 strz | 74,99 | 5900805605897 |
+| NERF8645Z2 | 96956 | Sharkfire + tarcza + 30 strz | 106,99 | 5900805605903 |
+| NERF2464Z1 | 96951 | Claw Dual QS-4 + cele + 30 strz + opaska | 105,99 | 5900805605910 |
+| NERF2464Z2 | 96952 | Claw Dual QS-4 + tarcza + 30 strz | 119,99 | 5900805605927 |
+| NERF9715Z1 | 96959 | Optimus Primal + cele + 30 strz | 110,99 | 5900805605934 |
+| NERF9715Z2 | 96960 | Optimus Primal + tarcza + 30 strz | 133,99 | 5900805605941 |
+| NERG2863Z1 | 96963 | Jadestrike + tarcza | 88,99 | 5900805605958 |
+| NERG2864Z1 | 96965 | Cobaltfury + tarcza | 93,99 | 5900805605965 |
+| NERG2863Z2 | 96964 | Jadestrike + Cobaltfury + tarcza + 50 N1 | 163,99 | 5900805605972 |
+| NERFG3142Z1 | 96962 | Flarefusion + tarcza | 103,99 | 5900805605989 |
+| NERF9840Z1 | 96961 | Triple Action Pack + tarcza | 122,99 | 5900805605996 |
+| NERG3157Z1 | 96966 | Frostfusion + tarcza | 127,99 | 5900805606009 |
+| NERF4107Z1 | 96953 | Fortnite HR + cele + 30 strz + opaska | 190,99 | 5900805606016 |
+| NERF4107Z2 | 96954 | Fortnite HR + tarcza + 30 strz | 205,99 | 5900805606023 |
+| NERE8964Z1 | 96949 | Infantry Pack + cele + 30 strz | 124,99 | 5900805606030 |
+| NERE8964Z2 | 96950 | Infantry Pack + tarcza + 30 strz | 148,99 | 5900805606047 |
+
+NERE8964 (sam Infantry Pack) nie ma oferty na Allegro — jest tylko na eMAG, Empiku i Kauflandzie. Do zrobienia: karty sklepu, miniatury, Allegro.

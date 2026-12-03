@@ -12,7 +12,8 @@
 //   2. Tylko pewne powiązanie SKU z towarem GT (pricing/powiazania.js) — inaczej nie wiemy, czy zero dotyczy TEGO towaru.
 //   3. Zero musi się utrzymać przez dwa przebiegi kontroli (≥ MIN_ZERO_MIN) — chwilowe zero w GT (MM w toku, dostawa
 //      przed zaksięgowaniem) nie zamyka oferty.
-//   4. Najwyżej raz na LIMIT_AUTO_DNI na ofertę: gdy po naszym zerowaniu ilość wraca, a GT dalej 0, to oferta jest
+//   4. Lista starsza niż nasz ostatni odczyt oferty (Amazon i Empik synchronizują listę raz na dobę) = pomijamy.
+//      Najwyżej raz na LIMIT_AUTO_DNI na ofertę: gdy po naszym zerowaniu ilość wraca, a GT dalej 0, to oferta jest
 //      powiązana z integracją (BaseLinker / Sellasist), która liczy inaczej — kolejne zerowania byłyby przeciąganiem
 //      liny co 30 min. Taka oferta zostaje człowiekowi z dopiskiem „integracja przywraca”.
 //   5. Najwyżej NA_PRZEBIEG zapisów na przebieg — błąd w danych nie zamknie hurtem połowy asortymentu.
@@ -44,11 +45,13 @@ function zeraOd(lista, poprzednie = {}, teraz = Date.now()) {
   return m;
 }
 
-// Ostatnie udane zerowanie (status ok) per klucz.
-function ostatnieZerowania(historia) {
+// Ostatnie zerowanie o podanym statusie per klucz: domyślnie udane (ok); z ODCZYTY — także „już zero”, czyli każdy
+// nasz świeży odczyt oferty, który mówił, że jej ilość = 0.
+const ODCZYTY = ['ok', 'juz_zero'];
+function ostatnieZerowania(historia, statusy = ['ok']) {
   const m = new Map();
   for (const z of historia || []) {
-    if (z.status !== 'ok') continue;
+    if (!statusy.includes(z.status)) continue;
     const k = kluczZerowania(z);
     const byl = m.get(k);
     if (!byl || czasMs(z.czas) > czasMs(byl.czas)) m.set(k, z);
@@ -58,12 +61,19 @@ function ostatnieZerowania(historia) {
 
 // Czy automat zeruje pozycję z listy kontroli. obslugiwane: Set platform, na których automat działa (env).
 // → { zeruj: true } albo { zeruj: false, powod }
-function decyzjaAuto(x, { obslugiwane, zeroOd, ostatnie, pewna, teraz = Date.now() }) {
+function decyzjaAuto(x, { obslugiwane, zeroOd, ostatnie, odczyty, pewna, teraz = Date.now() }) {
   if (x.rodzaj !== 'zero') return { zeruj: false, powod: 'nie zero w GT' };
   if (!obslugiwane.has(x.platforma)) return { zeruj: false, powod: 'automat na tym rynku wyłączony' };
   if (!pewna) return { zeruj: false, powod: 'niepewne powiązanie SKU z towarem GT' };
   const od = czasMs(zeroOd?.[kluczZerowania(x)]);
   if (!Number.isFinite(od) || teraz - od < MIN_ZERO_MIN * 60e3) return { zeruj: false, powod: 'czeka na drugi przebieg' };
+  // Lista kontroli bierze ilość z ostatniej synchronizacji listy (Amazon i Empik raz na dobę). Gdy nasz świeży odczyt
+  // (zerowanie albo „już zero”) jest nowszy niż te dane, lista jest po prostu stara — bez tego automat co 30 min
+  // pytałby rynek o ofertę, którą sam wyzerował rano.
+  const odczyt = odczyty?.get(kluczZerowania(x));
+  const widziana = czasMs(x.widziana);
+  if (odczyt && (!Number.isFinite(widziana) || widziana <= czasMs(odczyt.czas))) return { zeruj: false, powod: 'dane rynku sprzed naszego odczytu (0 szt.)' };
+  // Dane rynku NOWSZE niż nasze zerowanie, a ilość wróciła: integracja (BaseLinker / Sellasist) ją przywraca.
   const z = ostatnie?.get(kluczZerowania(x));
   if (z && teraz - czasMs(z.czas) < LIMIT_AUTO_DNI * 864e5) return { zeruj: false, powod: 'integracja przywraca', przywraca: true };
   return { zeruj: true };
@@ -92,17 +102,7 @@ function przedZapisem({ gt, rynek }) {
   return { zapis: true };
 }
 
-// Do ekranu: dopisek przy pozycji listy z ostatniego zerowania (ten sam klucz).
-function stanZerowania(x, ostatnie, teraz = Date.now()) {
-  const z = ostatnie.get(kluczZerowania(x));
-  if (!z) return null;
-  const wiekH = (teraz - czasMs(z.czas)) / 3600e3;
-  // Pozycja dalej na liście po udanym zerowaniu: albo rynek jeszcze nie przeliczył (eMAG do ~50 min), albo integracja
-  // przywróciła ilość. Granica 2 h — po niej to już nie opóźnienie.
-  return { czas: z.czas, tryb: z.tryb, kto: z.kto, przywraca: x.rodzaj === 'zero' && wiekH > 2 && czasMs(x.widziana) > czasMs(z.czas) };
-}
-
 module.exports = {
-  MIN_ZERO_MIN, LIMIT_AUTO_DNI, NA_PRZEBIEG,
-  kluczZerowania, zeraOd, ostatnieZerowania, decyzjaAuto, planAuto, przedZapisem, stanZerowania, czasMs,
+  MIN_ZERO_MIN, LIMIT_AUTO_DNI, NA_PRZEBIEG, ODCZYTY,
+  kluczZerowania, zeraOd, ostatnieZerowania, decyzjaAuto, planAuto, przedZapisem, czasMs,
 };

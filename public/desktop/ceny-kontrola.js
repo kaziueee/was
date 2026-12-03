@@ -46,17 +46,21 @@ async function odswiezCenyKontrola({ przelicz = false } = {}) {
 const kcKlucz = (x) => `${x.platforma}|${x.rynek}|${String(x.sku || '').trim().toUpperCase()}`;
 const kcDaSieZerowac = (x) => x.rodzaj === 'zero' && !!kcZer?.obslugiwane?.includes(x.platforma);
 
-// Ostatnie zerowanie pozycji (z 7 dni) — dopisek w wierszu; „wraca” = zero dalej na liście 2 h po udanym zerowaniu.
+// Ostatnie zerowanie pozycji (z 7 dni) — dopisek w wierszu. Lista bierze ilość z synchronizacji rynku (Amazon i Empik
+// raz na dobę), więc: dane rynku STARSZE niż nasze zerowanie = lista jeszcze nie wie; NOWSZE, a ilość dalej jest =
+// integracja przywraca (ta sama reguła co automat, pricing/zerowanie-model.js).
+const kcUtc = (t) => new Date(String(t).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(t)) ? '' : 'Z'));
 function kcZerowanie(x) {
   const h = (kcZer?.historia || []).filter((z) => kcKlucz(z) === kcKlucz(x));
   if (!h.length) return '';
   const z = h[h.length - 1];
-  const kiedy = new Date(String(z.czas).replace(' ', 'T') + 'Z');
+  const kiedy = kcUtc(z.czas);
   const ok = h.filter((y) => y.status === 'ok').pop();
-  const wraca = ok && x.rodzaj === 'zero' && Date.now() - new Date(String(ok.czas).replace(' ', 'T') + 'Z') > 2 * 3600e3;
+  const wraca = ok && x.rodzaj === 'zero' && x.widziana && kcUtc(x.widziana) > kcUtc(ok.czas);
   const etykieta = { ok: '✓ wyzerowana', odmowa: '✗ odmowa', blad: '✗ błąd', juz_zero: 'już 0', gt_ma_stan: 'GT ma stan', podglad: 'podgląd' }[z.status] || z.status;
   return `<div class="cs-sz" title="${cenyEsc(z.opis || '')}">${cenyEsc(etykieta)} ${cenyEsc(formatDatetime(kiedy.toISOString()))}
-    ${z.tryb === 'auto' ? '(automat)' : z.kto ? `(${cenyEsc(z.kto)})` : ''}${wraca ? ' · <b class="cw-blokada">integracja przywraca — powiąż w BaseLinkerze / Sellasist</b>' : ''}</div>`;
+    ${z.tryb === 'auto' ? '(automat)' : z.kto ? `(${cenyEsc(z.kto)})` : ''}${wraca ? ' · <b class="cw-blokada">integracja przywraca — powiąż w BaseLinkerze / Sellasist</b>'
+      : ['ok', 'juz_zero'].includes(z.status) && x.widziana && kcUtc(x.widziana) <= kiedy ? ' · lista z danych rynku sprzed zerowania' : ''}</div>`;
 }
 
 async function kcZeruj(klucze) {

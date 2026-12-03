@@ -228,8 +228,9 @@ async function auto(wynik, { log = () => {}, env } = {}) {
   stan.set('kontrola_zero_od', JSON.stringify(zeroOd));
   if (!u.wlaczony) return { wlaczony: false };
   const { pewneDopasowanie } = require('./powiazania');
+  const h = historia();
   const { zerowac, pominiete } = model.planAuto(wynik.lista, {
-    obslugiwane: u.platformy, zeroOd, ostatnie: model.ostatnieZerowania(historia()),
+    obslugiwane: u.platformy, zeroOd, ostatnie: model.ostatnieZerowania(h), odczyty: model.ostatnieZerowania(h, model.ODCZYTY),
     pewne: (x) => pewneDopasowanie(x.dopasowanie),
   });
   const wyniki = [];

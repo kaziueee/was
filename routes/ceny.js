@@ -556,17 +556,26 @@ router.get('/cena/podglad', asyncH(async (req, res) => {
 // wychodzi w okolicy wpisanej (20% → 19,6–20,2%); podgląd pokazuje prawdziwą. Bez progu minimalnego zysku (5 zł): wpisana
 // marża ma dać tę marżę, a stratę i zejście pod minimum i tak zgłaszają ostrzeżenia przy wysyłce.
 const MARZA_ZAKRES = [-50, 80];
+// Cena oferty dająca marżę `marzaWe` % — ten sam kalkulator co minimum automatu (koszty kanału). Wspólne dla pola
+// „marża” przy ofercie (GET /cena/dla-marzy) i grupowego „Ustaw marżę” (POST /cena/hurtem z `marza`).
+// → { cena, m } albo { blad, status }.
+async function cenaDlaMarzyOferty(o, marzaWe) {
+  const m = granice.liczba(marzaWe);
+  if (m == null || !(m >= MARZA_ZAKRES[0] && m <= MARZA_ZAKRES[1])) return { blad: `Marża od ${MARZA_ZAKRES[0]} do ${MARZA_ZAKRES[1]}%`, status: 400 };
+  const { w, gtOk } = await wycenaTowaru(o.tw_id);
+  if (!w) return { blad: gtOk ? 'Brak wyceny towaru w GT' : 'Subiekt nie odpowiada — bez kosztu zakupu nie policzę ceny', status: 503 };
+  const { kalk } = await pasZeStrategia(w, o);
+  if (!kalk?.policz) return { blad: `${kolumna(o.platforma, o.rynek)?.nazwa || o.platforma}: kalkulator nie zna tego rynku — wpisz cenę`, status: 400 };
+  const cena = kalk.policz({ tryb: 'marza', marza: m, minzysk: -1e9 });
+  if (!(cena > 0)) return { blad: `Przy marży ${granice.pl(m, 1)}% kalkulator nie daje ceny`, status: 400 };
+  return { cena, m };
+}
+
 router.get('/cena/dla-marzy', asyncH(async (req, res) => {
   const o = ofertaPoId(req.query.oferta_id);
   if (!o) return res.status(404).json({ blad: 'Nie ma takiej oferty' });
-  const m = granice.liczba(req.query.marza);
-  if (m == null || !(m >= MARZA_ZAKRES[0] && m <= MARZA_ZAKRES[1])) return res.status(400).json({ blad: `Marża od ${MARZA_ZAKRES[0]} do ${MARZA_ZAKRES[1]}%` });
-  const { w, gtOk } = await wycenaTowaru(o.tw_id);
-  if (!w) return res.status(503).json({ blad: gtOk ? 'Brak wyceny towaru w GT' : 'Subiekt nie odpowiada — bez kosztu zakupu nie policzę ceny' });
-  const { kalk } = await pasZeStrategia(w, o);
-  if (!kalk?.policz) return res.status(400).json({ blad: `${kolumna(o.platforma, o.rynek)?.nazwa || o.platforma}: kalkulator nie zna tego rynku — wpisz cenę` });
-  const cena = kalk.policz({ tryb: 'marza', marza: m, minzysk: -1e9 });
-  if (!(cena > 0)) return res.status(400).json({ blad: `Przy marży ${granice.pl(m, 1)}% kalkulator nie daje ceny` });
+  const { cena, m, blad, status } = await cenaDlaMarzyOferty(o, req.query.marza);
+  if (blad) return res.status(status).json({ blad });
   const r = await ocenaRecznejCeny(o, cena);
   if (r.blad) return res.status(400).json({ blad: r.blad });
   res.json({ ...podgladCeny(o, r), marza_wpisana: m });
@@ -688,7 +697,7 @@ const HURTEM_MAX = 30, PROCENT_ZAKRES = [-50, 100];
 router.post('/cena/hurtem', asyncH(async (req, res) => {
   const b = req.body || {};
   const zmiany = Array.isArray(b.zmiany) ? b.zmiany : [];
-  if (!zmiany.length) return res.status(400).json({ blad: 'Podaj zmiany: [{ oferta_id, cena | procent }]' });
+  if (!zmiany.length) return res.status(400).json({ blad: 'Podaj zmiany: [{ oferta_id, cena | procent | marza }]' });
   if (zmiany.length > HURTEM_MAX) return res.status(400).json({ blad: `Najwyżej ${HURTEM_MAX} ofert naraz` });
   const pozycje = [], widziane = new Set();
   for (const z of zmiany) {
@@ -703,7 +712,12 @@ router.post('/cena/hurtem', asyncH(async (req, res) => {
     const odmowa = odmowaRecznej(o);
     if (odmowa) { p.blad = odmowa; continue; }
     let cenaWe = z.cena;
-    if (z.procent != null) {
+    if (z.marza != null) {
+      // „Ustaw marżę X%” na zaznaczonych (karta produktu w Trendach): cena z kalkulatora kanału, dalej te same reguły
+      const c = await cenaDlaMarzyOferty(o, z.marza);
+      if (c.blad) { p.blad = c.blad; continue; }
+      cenaWe = c.cena;
+    } else if (z.procent != null) {
       const pr = granice.liczba(z.procent);
       if (pr == null || !(pr >= PROCENT_ZAKRES[0] && pr <= PROCENT_ZAKRES[1])) { p.blad = `procent od ${PROCENT_ZAKRES[0]} do +${PROCENT_ZAKRES[1]}`; continue; }
       const teraz = cenaTeraz(o);

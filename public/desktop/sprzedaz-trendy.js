@@ -641,6 +641,7 @@
         <span>Zaznaczone <b data-ile></b> z ${d.oferty.length}</span>
         <span class="tr-sz">zaznacz: <button type="button" class="tr-link" data-zaznacz="stan">ze stanem</button> · <button type="button" class="tr-link" data-zaznacz="wszystkie">wszystkie</button> · <button type="button" class="tr-link" data-zaznacz="zadne">żadne</button></span>
         <span class="tr-grupowe-akcje">Cena <button type="button" class="btn btn-small" data-procent="5">+5%</button><button type="button" class="btn btn-small" data-procent="10">+10%</button></span>
+        <span class="tr-grupowe-akcje" title="Cena z kalkulatora kanału (te same koszty co minimum automatu), osobno dla każdej zaznaczonej oferty">Marża <input type="text" inputmode="decimal" class="tr-marza-grup" data-marza-grup size="3" placeholder="40"> % <button type="button" class="btn btn-small" data-marza>Ustaw marżę</button></span>
         <span class="tr-grupowe-akcje">Automat <button type="button" class="btn btn-small" data-automat="1">włącz</button><button type="button" class="btn btn-small" data-automat="0">wyłącz</button></span>
       </div>` : '';
     return `${grupowe}<table class="tr-tab tr-ceny"><tr><th>Kanał · sprzedaż ${st.okno} dni</th><th>Oferta</th><th class="n">Cena teraz</th><th>Konkurencja</th><th class="n">Marża · zysk/szt.</th><th>Automat</th><th class="n">Granice automatu</th><th>Nowa cena ⇄ marża</th></tr>${wiersze}</table>`;
@@ -656,6 +657,9 @@
     const licz = () => { pasek.querySelector('[data-ile]').textContent = zaznaczone(d).length; };
     licz();
     box.querySelectorAll('[data-zazn]').forEach((c) => c.addEventListener('change', licz));
+    pasek.querySelector('[data-marza-grup]')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); ustawMarzeGrupowo(d, id, w, pasek.querySelector('[data-marza]')); }
+    });
     pasek.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
@@ -665,12 +669,24 @@
           if (c) c.checked = b.dataset.zaznacz === 'wszystkie' || (b.dataset.zaznacz === 'stan' && o.ilosc > 0 && o.aktywna !== 0 && !o.tylko_odczyt);
         }
         licz();
-      } else if (b.dataset.procent) cenaGrupowa(d, id, w, Number(b.dataset.procent), b);
+      } else if (b.dataset.procent) cenaGrupowa(d, id, w, { procent: Number(b.dataset.procent) }, b);
+      else if (b.dataset.marza !== undefined) ustawMarzeGrupowo(d, id, w, b);
       else if (b.dataset.automat) automatGrupowy(d, id, w, b.dataset.automat === '1');
     });
   }
 
-  async function cenaGrupowa(d, id, w, procent, btn) {
+  // „Ustaw marżę X%” — każda zaznaczona oferta dostaje cenę z kalkulatora swojego kanału (backend: POST /cena/hurtem z `marza`)
+  function ustawMarzeGrupowo(d, id, w, btn) {
+    const pole = document.querySelector('#tr-ok-ceny [data-marza-grup]');
+    const v = String(pole?.value || '').trim().replace(',', '.');
+    const marza = Number(v);
+    if (!v || !Number.isFinite(marza)) { komunikatKarty('Wpisz marżę w procentach, np. 40.', 'blad'); pole?.focus(); return; }
+    cenaGrupowa(d, id, w, { marza }, btn);
+  }
+
+  // tryb: { procent } (+5% / +10% od ceny teraz) albo { marza } (cena z kalkulatora kanału dla tej marży)
+  async function cenaGrupowa(d, id, w, tryb, btn) {
+    const etykieta = tryb.marza != null ? `Marża ${cenyLiczba(tryb.marza, 1)}%` : `+${tryb.procent}%`;
     const zazn = zaznaczone(d), zCena = zazn.filter((o) => o.reczna_cena);
     if (!zCena.length) {
       komunikatKarty(zazn.length ? 'Na zaznaczonych ofertach ceny z ekranu nie zmienimy (tylko odczyt albo zakończona oferta Allegro).' : 'Zaznacz oferty, na których zmienić cenę.', 'blad');
@@ -678,7 +694,7 @@
     }
     btn.disabled = true;
     try {
-      const pod = await cenyPost('/api/ceny/cena/hurtem', { zmiany: zCena.map((o) => ({ oferta_id: o.id, procent })), podglad: true });
+      const pod = await cenyPost('/api/ceny/cena/hurtem', { zmiany: zCena.map((o) => ({ oferta_id: o.id, ...tryb })), podglad: true });
       const ok = pod.pozycje.filter((p) => !p.blad), zle = pod.pozycje.filter((p) => p.blad);
       const pomin = zazn.length - zCena.length;
       if (!ok.length) { komunikatKarty(`Nic do wysłania: ${zle.map((p) => `${p.kanal_nazwa || ''} ${p.sku || p.oferta_id} — ${p.blad}`).join('; ')}`, 'blad'); return; }
@@ -686,14 +702,14 @@
       const nAuto = ok.filter((p) => p.auto).length;
       const dwa = (a, b, f) => `${a != null ? f(a) : '—'} → <b>${b != null ? f(b) : '—'}</b>`;
       const tak = await cenyOknoPotwierdzenia({
-        tytul: `+${procent}% na ${ok.length} ${ok.length === 1 ? 'ofercie' : 'ofertach'} ${w.sym}?`,
+        tytul: `${etykieta} na ${ok.length} ${ok.length === 1 ? 'ofercie' : 'ofertach'} ${w.sym}?`,
         tresc: `<table class="tabela mca-tabela"><thead><tr><th>Oferta</th><th>Cena</th><th>Marża</th><th>Zysk/szt.</th></tr></thead><tbody>
             ${ok.map((p) => `<tr class="${p.ostrzezenia.length ? 'mca-podmin' : ''}"><td><b>${esc(p.kanal_nazwa)}</b> <span class="ceny-sku">${esc(p.sku)}</span>${p.auto ? ' <span class="hint">automat</span>' : ''}</td>
               <td>${dwa(p.teraz, p.cena, (x) => `${cenyLiczba(x)} ${esc(p.waluta)}`)}</td><td>${dwa(p.marza_teraz, p.marza, (x) => `${cenyLiczba(x, 1)}%`)}</td><td>${dwa(p.zysk_teraz, p.zysk, (x) => `${cenyLiczba(x)} zł`)}</td></tr>`).join('')}
             ${zle.map((p) => `<tr><td><b>${esc(p.kanal_nazwa || '')}</b> <span class="ceny-sku">${esc(p.sku || p.oferta_id)}</span></td><td colspan="3" class="hint">pominięta — ${esc(p.blad)}</td></tr>`).join('')}
           </tbody></table>${pomin ? `<p class="hint">Pominięte bez pytania: ${pomin} zaznaczonych ofert, na których ceny z ekranu nie zmienimy.</p>` : ''}`,
         ostrzezenia: ostrz,
-        uwaga: `${nAuto ? `<b>Automat zostanie wyłączony na ${nAuto} ${nAuto === 1 ? 'ofercie' : 'ofertach'}</b> — ręczna cena wyłącza automat; włączysz go z powrotem przyciskiem „Automat włącz”. ` : ''}Ceny idą od razu na platformy, po kolei. Procent od ceny teraz, do grosza.`,
+        uwaga: `${nAuto ? `<b>Automat zostanie wyłączony na ${nAuto} ${nAuto === 1 ? 'ofercie' : 'ofertach'}</b> — ręczna cena wyłącza automat; włączysz go z powrotem przyciskiem „Automat włącz”. ` : ''}Ceny idą od razu na platformy, po kolei. ${tryb.marza != null ? 'Cena z kalkulatora kanału (koszty jak przy minimum automatu), końcówka ,99.' : 'Procent od ceny teraz, do grosza.'}`,
         przycisk: `Wyślij ${ok.length} ${ok.length === 1 ? 'cenę' : ok.length < 5 ? 'ceny' : 'cen'}`,
         szeroki: true,
       });
@@ -701,7 +717,7 @@
       komunikatKarty(`Wysyłam ${ok.length}…`, 'info');
       const r = await cenyPost('/api/ceny/cena/hurtem', { zmiany: ok.map((p) => ({ oferta_id: p.oferta_id, cena: p.cena })), ...(ostrz.length ? { potwierdz: true } : {}) });
       const wysl = r.pozycje.filter((p) => p.wyslano), odrz = r.pozycje.filter((p) => !p.wyslano), wyl = wysl.filter((p) => p.automat_wylaczony).length;
-      komunikatKarty(`+${procent}%: wysłano ${wysl.length} z ${r.pozycje.length}.${wyl ? ` Automat wyłączony na ${wyl}.` : ''}`
+      komunikatKarty(`${etykieta}: wysłano ${wysl.length} z ${r.pozycje.length}.${wyl ? ` Automat wyłączony na ${wyl}.` : ''}`
         + `${odrz.length ? ` Nie wysłano: ${odrz.map((p) => `${p.kanal_nazwa || ''} ${p.sku || p.oferta_id} — ${p.blad}`).join('; ')}.` : ''} Potwierdzenie z platform po kilku minutach.`, odrz.length ? 'blad' : 'ok');
       wczytajCeny(id, w);
     } catch (e) { komunikatKarty(e.message, 'blad'); }

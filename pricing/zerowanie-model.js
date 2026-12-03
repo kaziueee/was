@@ -19,8 +19,7 @@
 //   5. Najwyżej NA_PRZEBIEG zapisów na przebieg — błąd w danych nie zamknie hurtem połowy asortymentu.
 //   6. Tuż przed zapisem: świeży stan GT (dostępne ≤ 0) i świeży odczyt oferty na rynku (aktywna, ilość > 0).
 //
-// Empik: brak — Mirakl zmienia ilość tylko pełną aktualizacją oferty (OF24 zeruje pola niewysłane, OF01 to cała
-// oferta), a stan Empiku trzyma BaseLinker. Zamyka się ręcznie w panelu.
+// Empik: przez import samych stanów STO01 (pricing/zerowanie.js) — nie OF24/OF01, które zmieniają całą ofertę.
 
 const MIN_ZERO_MIN = 25;        // dwa przebiegi co 30 min, z zapasem na rozjazd zegara przebiegu
 const LIMIT_AUTO_DNI = 7;

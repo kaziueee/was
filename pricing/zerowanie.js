@@ -13,9 +13,12 @@
 //   Allegro   komenda publikacji END (PUT /sale/offer-publication-commands/{uuid}) — Allegro nie przyjmuje
 //             0 szt. na aktywnej ofercie; zakończoną da się wznowić z panelu albo integracji
 //   Erli      PATCH /products/{externalId} { stock: 0 }
-// Empik — brak (zerowanie-model.js: Mirakl zmienia ilość tylko pełną aktualizacją oferty).
+//   Empik     STO01 — import samych stanów (POST /api/offers/stock/imports, CSV "offer-sku";"quantity"), status STO02.
+//             NIE OF24/OF01: te zmieniają całą ofertę (OF24 zeruje pola niewysłane). Test 2026-12-03 HASF3061:
+//             import COMPLETE po < 10 s, oferta 0 szt. i nieaktywna, cena bez zmian. Import najwyżej raz na minutę —
+//             na 429 api() czeka Retry-After (powtórzony POST jest bezpieczny: ustawia to samo zero).
 //
-// Automat: PRICING_KONTROLA_ZERUJ = lista platform („emag,kaufland,amazon,allegro,erli”) albo „podglad” (decyzje
+// Automat: PRICING_KONTROLA_ZERUJ = lista platform („emag,kaufland,amazon,allegro,erli”) (także empik) albo „podglad” (decyzje
 // tylko w logu i w tabeli ze statusem `podglad`); brak = wyłączony. Rynek włączamy dopiero po udanym ręcznym
 // zerowaniu na nim (zasada: najpierw jedna oferta, potem automat).
 
@@ -121,6 +124,36 @@ const PLATFORMY = {
         if (t?.status === 'FAIL') return { ok: false, opis: `Allegro odmówiło zakończenia: ${t.message || 'FAIL'}` };
       }
       return { ok: true, opis: `Allegro: zakończenie oferty ${s.id} w toku (komenda ${id})` };
+    },
+  },
+  empik: {
+    nazwa: 'Empik',
+    czytaj: async (x) => {
+      const empik = require('./empik');
+      const lista = await empik.ofertaPoSku(x.sku);
+      if (lista.length > 1) throw new Error(`Empik: ${lista.length} ofert z SKU ${x.sku} — oczekiwano jednej`);
+      const o = lista[0];
+      if (!o) return null;
+      return { aktywna: o.active === true, ilosc: Number(o.quantity) || 0, uchwyt: o };
+    },
+    zeruj: async (x, o) => {
+      const empik = require('./empik');
+      const sku = String(o.shop_sku || x.sku).replace(/"/g, '""');
+      const form = new FormData();
+      form.append('file', new Blob([`"offer-sku";"quantity"\n"${sku}";"0"\n`], { type: 'text/csv' }), 'stany-wms.csv');
+      const { dane } = await empik.api('offers/stock/imports', { metoda: 'POST', body: form });
+      const id = dane?.import_id;
+      if (!id) return { ok: false, opis: `Empik nie zwrócił numeru importu stanów: ${JSON.stringify(dane).slice(0, 200)}` };
+      for (let i = 0; i < 6; i++) {
+        await sleep(5000);
+        const st = (await empik.api(`offers/stock/imports/${encodeURIComponent(id)}/status`)).dane || {};
+        if (st.status === 'COMPLETE') {
+          return st.lines_in_error ? { ok: false, opis: `Empik odrzucił linię importu stanów ${id} (raport STO03)` }
+            : { ok: true, opis: `Empik: ilość 0 (import stanów ${id})` };
+        }
+        if (/FAIL|CANCEL/i.test(String(st.status))) return { ok: false, opis: `Empik: import stanów ${id} — ${st.status}` };
+      }
+      return { ok: true, opis: `Empik: import stanów ${id} przyjęty, jeszcze w toku` };
     },
   },
   erli: {

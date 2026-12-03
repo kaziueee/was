@@ -131,7 +131,7 @@ function kcRenderujListe() {
     const zeruj = kcDaSieZerowac(x)
       ? `<label class="cs-sz"><input type="checkbox" data-kc-zazn="${cenyEsc(k)}" ${kcZaznaczone.has(k) ? 'checked' : ''} ${kcTrwa ? 'disabled' : ''}></label>
          <button type="button" class="btn btn-small" data-kc-zeruj="${cenyEsc(k)}" ${kcTrwa ? 'disabled' : ''} title="Ustaw 0 szt. na rynku (Allegro: zakończ ofertę). Przed zapisem sprawdzam GT i rynek na żywo.">Wyzeruj</button>`
-      : x.rodzaj === 'zero' ? `<span class="cs-sz" title="${x.platforma === 'empik' ? 'Mirakl zmienia ilość tylko pełną aktualizacją oferty — zamknij w panelu Empik' : ''}">ręcznie w panelu</span>` : '';
+      : x.rodzaj === 'zero' ? '<span class="cs-sz">ręcznie w panelu</span>' : '';
     return `<tr>
       <td>${zeruj}${kcZerowanie(x)}</td>
       <td><span class="${x.rodzaj === 'zero' ? 'cw-blokada' : 'sc-czeka'}">${x.rodzaj === 'zero' ? '⛔ zero w GT' : '❄ zamrożona'}</span>

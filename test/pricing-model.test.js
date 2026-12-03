@@ -340,3 +340,21 @@ test('reguła 13: po nieudanej podwyżce następna próba w połowie drogi, a gd
   // blokada po świeżym cofnięciu nadal działa
   assert.strictEqual(decyzja(o, p, R, { nieudanaPodwyzka: 74.51, blokadaPodwyzek: true }).kod, 'top_blokada');
 });
+
+test('reguła 14: remis z nie-FBA, a BB był nasz w dobie — stoimy (B1, 2026-12-03)', () => {
+  const R = { krok: 0.1, remisRotacjaH: 24 };
+  const o = obs({ bbNasz: false, bbCena: 29.99, bbFba: false });
+  const d = decyzja(o, pas, R, { bbNaszOdH: 3 });
+  assert.strictEqual(d.zmiana, false);
+  assert.strictEqual(d.kod, 'remis_rotacja');
+  assert.match(d.powod, /3 h temu/);
+  // BB nie był nasz od doby (albo nigdy) — schodzimy o krok jak dotąd
+  assert.strictEqual(decyzja(o, pas, R, { bbNaszOdH: 30 }).kod, 'obnizka');
+  assert.strictEqual(decyzja(o, pas, R, { bbNaszOdH: null }).kod, 'obnizka');
+  // konkurent tańszy od nas (nie remis) — zwykła obniżka mimo świeżego BB
+  assert.strictEqual(decyzja(obs({ bbNasz: false, bbCena: 29.5, bbFba: false }), pas, R, { bbNaszOdH: 3 }).kod, 'obnizka');
+  // bez flagi (inne platformy) — jak dotąd
+  assert.strictEqual(decyzja(o, pas, { krok: 0.1 }, { bbNaszOdH: 3 }).kod, 'obnizka');
+  // remis z FBA — dalej remis_fba
+  assert.strictEqual(decyzja(obs({ bbNasz: false, bbCena: 29.99, bbFba: true }), pas, R, { bbNaszOdH: 3 }).kod, 'remis_fba');
+});

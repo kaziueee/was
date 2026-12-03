@@ -413,6 +413,9 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
   // podwyżek i „połowa drogi” zwykłej podwyżki, żeby nie próbować codziennie tej samej przegranej ceny.
   const nieudanaPodwyzka = db.prepare(`SELECT MIN(cena_przed) AS c FROM decyzje
       WHERE oferta_id = ? AND wyslano = 1 AND kod LIKE 'cofniecie%' AND czas >= datetime('now', '-7 days')`);
+  // Reguła 14: godziny od ostatniej obserwacji z naszym Buy Boxem (remis z rotacją = stoimy).
+  const bbNaszOd = db.prepare(`SELECT (julianday('now') - julianday(MAX(czas))) * 24 AS h FROM obserwacje
+      WHERE oferta_id = ? AND bb_nasz = 1 AND czas >= datetime('now', '-7 days')`);
   // Decyzję liczymy co przebieg, ale niewysłaną zapisujemy tylko, gdy się zmieniła (niżej).
   const ostDecyzja = db.prepare('SELECT * FROM decyzje WHERE oferta_id = ? ORDER BY id DESC LIMIT 1');
   // Automat czytany jeszcze raz tuż przed wysłaniem: przebieg trwa minuty, a w tym czasie człowiek mógł go
@@ -440,6 +443,7 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
       obnizkiBezBb: obnizkiBezBb.get(o.id, o.id) || null,
       godzOdPodwyzki: reguly.bezKonkurencjiPct > 0 ? godzOdPodwyzki.get(o.id)?.h ?? null : null,
       nieudanaPodwyzka: reguly.bezKonkurencjiPct > 0 || reguly.polowaPoPorazce ? nieudanaPodwyzka.get(o.id)?.c ?? null : null,
+      bbNaszOdH: reguly.remisRotacjaH > 0 ? bbNaszOd.get(o.id)?.h ?? null : null,
     });
     // CZ/SK/HU: cena w jednostkach rynku (CZK 1, HUF 5) i nigdy pod podłogą po zaokrągleniu.
     if (rz && d.zmiana) {

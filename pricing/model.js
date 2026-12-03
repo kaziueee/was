@@ -65,6 +65,12 @@
 //     a najniższą ceną, przy której w ostatnich 7 dniach straciliśmy BB (`nieudanaPodwyzka`). Kolejna porażka obniża
 //     tę cenę, więc próby się zbliżają; gdy połowa drogi to mniej niż próg podwyżki — stoimy (`top_sufit`). Po 7 dniach
 //     pamięć wygasa. Gdy trzymamy BB na cenie wyższej niż tamta porażka, rynek się zmienił — pamięci nie stosujemy.
+// 14. Remis z rotacją (Amazon, 2026-12-03, luka B1 — decyzja usera): ta sama cena landed co zwycięzca bez FBA, a Buy Box
+//     był nasz w ostatnich `remisRotacjaH` godzinach → stoimy (`remis_rotacja`). Przy remisie Amazon daje BB na zmianę,
+//     a obniżka o krok trzyma go tylko do odpowiedzi konkurenta — potem znowu remis. Reguła 8 tego nie łapała, bo każda
+//     obserwacja z naszym BB (rotacja) zerowała jej licznik: w tydzień 939 obniżek z remisu na 27 ofertach, w 934 BB był
+//     nasz w dobie przed obniżką (HASF3638 ES: 132 obniżki, 55,38 → 50,68 €). Gdy przez `remisRotacjaH` h BB ani razu
+//     nie był nasz — schodzimy o krok jak dotąd (i dalej pilnuje reguła 8).
 
 const DOMYSLNE_REGULY = {
   krok: 0.01,          // o ile schodzimy pod konkurenta; 0 = remis — ta sama cena (przebicie przy ofercie, worker)
@@ -81,6 +87,7 @@ const DOMYSLNE_REGULY = {
   ponadMaxPct: 0,        // reguła 12: o ile % ponad maksimum wolno podnieść przy dalekim konkurencie (0 = wcale)
   cofnijPrzyBrakuBb: false, // reguła 6 cofa podwyżkę także przy wyłączonym Buy Boxie (bbNasz = null)
   polowaPoPorazce: false,   // reguła 13: po nieudanej podwyżce następna próba w połowie drogi
+  remisRotacjaH: 0,         // reguła 14: remis z nie-FBA i nasz BB w tylu ostatnich godzinach = stoimy (0 = wyłączona)
 };
 
 const zaokr = (x) => Math.round(x * 100) / 100;
@@ -106,6 +113,7 @@ const zaokr = (x) => Math.round(x * 100) / 100;
 //   godzOdPodwyzki   — godziny od ostatniej WYSŁANEJ podwyżki tej oferty (null = nie było) — reguły 11 i 12
 //   nieudanaPodwyzka — najniższa cena, z której reguła 6 cofała się w ostatnich 7 dniach (null = nie było) — sufit
 //                      wolnych podwyżek (reguły 11 i 12)
+//   bbNaszOdH        — godziny od ostatniej obserwacji z NASZYM Buy Boxem (null = nie było / nie liczono) — reguła 14
 // Zwraca { cena, cel, zmiana, kod, powod } — `cena` to cena towaru do ustawienia w tym przebiegu,
 // `cel` to cena docelowa (bez limitu schodka); bez zmiany cel = cena.
 function decyzja(obs, pas, reguly = {}, kontekstWe = {}) {
@@ -252,6 +260,10 @@ function decyzja(obs, pas, reguly = {}, kontekstWe = {}) {
       : ustaw(cel, kod, powod));
     if (Math.abs(nasza - obs.bbCena) < 0.005 && obs.bbFba) {
       return zostaw('remis_fba', `ta sama cena co zwycięzca FBA (${obs.bbCena}) — obniżka nie gwarantuje Buy Boxa`);
+    }
+    const bbOdH = kontekst.bbNaszOdH;
+    if (Math.abs(nasza - obs.bbCena) < 0.005 && r.remisRotacjaH > 0 && bbOdH != null && bbOdH < r.remisRotacjaH) {
+      return zostaw('remis_rotacja', `ta sama cena co zwycięzca (${obs.bbCena}), a Buy Box był nasz ${bbOdH < 1 ? 'w ostatniej godzinie' : `${Math.floor(bbOdH)} h temu`} — Amazon dzieli go na zmianę, obniżka da go tylko do odpowiedzi konkurenta`);
     }
     const cel = zaokr(obs.bbCena - r.krok - wys);
     if (cel < min - 0.005) {

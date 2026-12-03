@@ -98,45 +98,57 @@ const stanNiezbednika = () => ({
 });
 
 // Pola kanału doklejane do każdej oferty — ekran nie zgaduje waluty ani nazwy z kodu rynku.
-const zKanalem = (o) => {
+// Dwie części (2026-12-03): macierz liczyła wszystko dla KAŻDEJ widocznej oferty (~37 tys.), choć pokazuje 200
+// wierszy — na SRV ~4,5 s głównego wątku na każde otwarcie (zasada 7). Lekkie pola (filtry, liczniki, pulpit) idą
+// dla wszystkich, szczegóły (linki, Niezbędnik, Top oferty) tylko dla ofert wysyłanych na ekran.
+// Obie dopisują W MIEJSCU — wiersz jest świeży z .all(), kopia 37 tys. obiektów kosztowała sama setki ms.
+const polaKanalu = (o) => {
   const k = kolumna(o.platforma, o.rynek) || {};
   // Marża i zysk z decyzji są liczone przy cenie SPRZED zmiany. Gdy platforma pokazuje już cenę,
   // którą wysłaliśmy, do następnego przebiegu (do 30 min) przy nowej cenie wisiałaby stara marża
   // (NERCHIBAN3 15.10: 35,99 RON i „zysk −2,57 zł” z ceny 25,99) — bierzemy policzone dla nowej.
   if (o.wyslano && o.cena > 0 && Math.abs(o.cena - o.cena_nowa) < 0.005 && o.zysk_nowa != null) {
-    o = { ...o, zysk: o.zysk_nowa, marza: o.marza_nowa };
+    o.zysk = o.zysk_nowa; o.marza = o.marza_nowa;
   }
-  function rytmOferty(of) {
-    const r = konkurencja.wpisyOferty(of, az.zRynkuOferty(of.rynek)?.def?.allegro).filter((w) => w.klasa !== 'pusty')
-      .map((w) => konkurencja.rytmWpisu(konkurencja.coH(of.konk_co_h), w));
-    return r.length ? r.reduce((a, x) => (x.h < a.h ? x : a)) : { h: konkurencja.coH(of.konk_co_h), powod: null };
-  }
-  return { ...o, kolumna: kluczKolumny(o.platforma, o.rynek), kanal_nazwa: k.nazwa || `${o.platforma} ${o.rynek}`,
-    waluta: k.waluta || '', tylko_odczyt: !!k.tylkoOdczyt, bez_konkurencji: !!k.bezKonkurencji, linki: linki(o),
+  return Object.assign(o, { kolumna: kluczKolumny(o.platforma, o.rynek), kanal_nazwa: k.nazwa || `${o.platforma} ${o.rynek}`,
+    waluta: k.waluta || '', tylko_odczyt: !!k.tylkoOdczyt, bez_konkurencji: !!k.bezKonkurencji,
     reczna_cena: reczna.obslugiwana(o.platforma, o.aktywna !== 0), wysylka_wstrzymana: wysylkaWstrzymana(k),
     // o ile automat przebija konkurenta: własne przy ofercie (0 = remis) albo null = krok kanału (POST /przebicie)
-    przebicie: { wlasne: o.konk_przebicie ?? null, domyslne: krokKanalu(o.platforma, k) },
+    przebicie: { wlasne: o.konk_przebicie ?? null, domyslne: krokKanalu(o.platforma, k) } });
+};
+const szczegolyOferty = (o) => {
+  function rytmOferty(wpisy) {
+    const r = wpisy.filter((w) => w.klasa !== 'pusty').map((w) => konkurencja.rytmWpisu(konkurencja.coH(o.konk_co_h), w));
+    return r.length ? r.reduce((a, x) => (x.h < a.h ? x : a)) : { h: konkurencja.coH(o.konk_co_h), powod: null };
+  }
+  const allegroOferta = o.platforma === 'allegro' || o.platforma === az.PLATFORMA;
+  // Wyniki dla wszystkich zapisów EAN-u (pricing/konkurencja-allegro.js eanyOferty) — jedno zapytanie na wynik i rytm.
+  const wpisy = allegroOferta && o.ean ? konkurencja.wpisyOferty(o, az.zRynkuOferty(o.rynek)?.def?.allegro) : null;
+  return Object.assign(o, { linki: linki(o),
     // Allegro: ustawienia sprawdzania konkurencji (Niezbędnik) i ostatni wynik dla EAN-u towaru.
-    ...(o.platforma === 'allegro' || o.platforma === az.PLATFORMA ? { konkurencja: {
+    ...(allegroOferta ? { konkurencja: {
       co_h: konkurencja.coH(o.konk_co_h), przebicie: konkurencja.przebicie(o.konk_przebicie), wlasne: o.konk_co_h != null || o.konk_przebicie != null,
       ean: o.ean || null, ean_zrodlo: o.ean_zrodlo || null, okno: konkurencja.okno(),
-      // Wyniki dla wszystkich zapisów EAN-u (pricing/konkurencja-allegro.js eanyOferty) — połączone.
-      wynik: o.ean ? konkurencja.podsumowanie(konkurencja.wpisyOferty(o, az.zRynkuOferty(o.rynek)?.def?.allegro), naszeKonta()) : null,
+      wynik: wpisy ? konkurencja.podsumowanie(wpisy, naszeKonta()) : null,
       // Faktyczny rytm (klasa i tryb przy zleceniu — konkurencja-allegro.js RYTMY; wpisy sprzed klas: stabilność):
       // najczęstszy z zapisów EAN-u, bez zapisów pustych (te sprawdzamy raz w tygodniu, nie mówią o ofercie).
-      rytm: o.ean ? rytmOferty(o) : null } } : {}),
+      rytm: wpisy ? rytmOferty(wpisy) : null } } : {}),
     // Allegro: raport „Czynniki Top oferty” (pricing/allegro-top.js) — cena Top oferty i co jeszcze blokuje.
     top: o.top_czas ? { ocena: o.top_ocena, cena: o.top_cena, roznica: o.top_roznica, cena_nasza: o.top_cena_nasza,
       czas: o.top_czas, aktualny: allegroTop.aktualny({ raport_czas: o.top_czas }), waznosc_h: allegroTop.WAZNOSC_H,
-      do_poprawy: allegroTop.doPoprawy(JSON.parse(o.top_czynniki || '{}')) } : null };
+      do_poprawy: allegroTop.doPoprawy(JSON.parse(o.top_czynniki || '{}')) } : null });
 };
+// Pełny zestaw pól (karta SKU, strategie) — na kopii, wołający mogą trzymać wiersz dalej.
+const zKanalem = (o) => szczegolyOferty(polaKanalu({ ...o }));
 
 // Filtry macierzy: zakres × sytuacja — pricing/filtry-cen.js (czyste, z testami).
 
 // Macierz pokazuje oferty aktywne i wstrzymane przez platformę (eMAG Invalid price / Blocked / Draft: aktywna = 0,
 // wstrzymana = 1) — te drugie bez automatu i obserwacji, ale z powodem, żeby dało się je naprawić (filtr „Zablokowane”).
 const WIDOCZNA = '(o.aktywna = 1 OR o.wstrzymana = 1)';
-// Ostatnia obserwacja i ostatnia decyzja każdej oferty — jedno zapytanie, korelowane po max(id).
+// Ostatnia obserwacja i ostatnia decyzja każdej oferty — jedno zapytanie, korelowane. Po (czas, id) z indeksu
+// (oferta_id, czas): jeden skok na koniec indeksu. MAX(id) przechodził wszystkie wpisy oferty (do ~3 tys.) — na SRV
+// 612 ms vs 94 ms przy 6,7 mln obserwacji; wynik identyczny dla wszystkich 37,5 tys. ofert (pomiar 2026-12-03).
 const SQL_OFERTY = `
   SELECT o.id, o.platforma, o.rynek, o.sku, o.asin, o.tw_id, o.symbol_gt, o.nazwa, o.ilosc, o.auto, o.aktywna, o.wstrzymana, o.walidacja, o.dopasowanie, o.genius, o.blokada,
          o.prowizja, o.min_reczne, o.max_reczne, o.kategoria, o.kategoria_nazwa, o.ean, o.ean_zrodlo, o.konk_co_h, o.konk_przebicie,
@@ -146,8 +158,8 @@ const SQL_OFERTY = `
          t.cena_ocena AS top_ocena, t.cena_top AS top_cena, t.roznica AS top_roznica, t.cena_nasza AS top_cena_nasza,
          t.czynniki AS top_czynniki, t.raport_czas AS top_czas
     FROM oferty o
-    LEFT JOIN obserwacje b ON b.id = (SELECT MAX(id) FROM obserwacje WHERE oferta_id = o.id)
-    LEFT JOIN decyzje d    ON d.id = (SELECT MAX(id) FROM decyzje WHERE oferta_id = o.id)
+    LEFT JOIN obserwacje b ON b.id = (SELECT id FROM obserwacje WHERE oferta_id = o.id ORDER BY czas DESC, id DESC LIMIT 1)
+    LEFT JOIN decyzje d    ON d.id = (SELECT id FROM decyzje WHERE oferta_id = o.id ORDER BY czas DESC, id DESC LIMIT 1)
     LEFT JOIN allegro_top t ON o.platforma = 'allegro' AND t.konto = o.rynek AND t.oferta = o.asin
    WHERE ${WIDOCZNA} AND o.tw_id IS NOT NULL AND o.ilosc > 0`;
 
@@ -176,7 +188,19 @@ function chipyKanalow(towary, pasuje) {
 
 // Towary macierzy (pricing/filtry-cen.js grupujTowary): druga i kolejna oferta towaru w tej samej kolumnie dostaje
 // własny wiersz pod towarem (`dodatkowe`). Wspólne dla macierzy i pulpitu (kafel liczy to samo, co macierz pokaże).
-const towaryMacierzy = () => filtry.grupujTowary(db.prepare(SQL_OFERTY).all().map(zKanalem), (o) => o.kolumna);
+const towaryMacierzy = () => filtry.grupujTowary(db.prepare(SQL_OFERTY).all().map(polaKanalu), (o) => o.kolumna);
+
+// Duża odpowiedź JSON skompresowana gzipem (macierz: ~5 MB → kilkaset KB). WMS nie ma kompresji globalnie, a desktop
+// biura chodzi po Wi-Fi; kompresja idzie w puli wątków libuv (zlib async), więc nie stoi w głównym wątku (zasada 7).
+const zlib = require('zlib');
+function jsonGzip(req, res, dane) {
+  const buf = Buffer.from(JSON.stringify(dane));
+  if (buf.length < 50_000 || !/\bgzip\b/.test(req.headers['accept-encoding'] || '')) return res.type('json').send(buf);
+  zlib.gzip(buf, { level: 5 }, (err, gz) => {
+    if (err) return res.type('json').send(buf);
+    res.set({ 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' }).type('json').send(gz);
+  });
+}
 
 // Express 4 nie łapie odrzuconych obietnic — wyjątek w handlerze async wywróciłby cały WMS.
 const asyncH = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -217,10 +241,11 @@ router.get('/macierz', asyncH(async (req, res) => {
   if (sytuacja !== 'wszystkie' && !q) {
     for (const t of pokazane) for (const o of filtry.ofertyTowaru(t)) o.trafienie = filtry.ofertaPasuje(o, zakres, sytuacja);
   }
+  for (const t of pokazane) for (const o of filtry.ofertyTowaru(t)) szczegolyOferty(o);
   if (stanGt === undefined) stanGt = await stanyGt(pokazane.map((t) => t.tw_id));
   for (const t of pokazane) t.stan_gt = stanGt ? stanGt(t.tw_id) : null;
 
-  res.json({
+  jsonGzip(req, res, {
     rynki: kolumnyW.map((k) => k.klucz),
     kolumny: kolumnyW.map((k) => ({ klucz: k.klucz, nazwa: k.nazwa, waluta: k.waluta, tylko_odczyt: !!k.tylkoOdczyt, wysylka_wstrzymana: wysylkaWstrzymana(k) })),
     kanal,

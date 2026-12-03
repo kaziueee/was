@@ -91,8 +91,12 @@ const coH = (v) => (CO_H.includes(Number(v)) ? Number(v) : DOMYSLNE.co_h);
 const przebicie = (v) => (v != null && Number(v) >= 0 && Number(v) <= PRZEBICIE_MAX ? Number(v) : DOMYSLNE.przebicie);
 const zBazy = (s) => (s ? Date.parse(String(s).replace(' ', 'T') + 'Z') : NaN);
 const doBazy = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' ');
-const godzinaPL = (t) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', hour: '2-digit', hourCycle: 'h23' }).format(new Date(t)));
-const dzienPL = (t) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Warsaw' }).format(new Date(t));
+// Formatery raz na proces: new Intl.DateTimeFormat kosztuje ~0,1 ms, a tryb() woła dzienPL przy każdym wpisie
+// Niezbędnika (macierz Cen: ~600 ms na otwarcie, gdy formater powstawał za każdym razem — 2026-12-03).
+const FMT_GODZINA = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Warsaw', hour: '2-digit', hourCycle: 'h23' });
+const FMT_DZIEN = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Warsaw' });
+const godzinaPL = (t) => Number(FMT_GODZINA.format(new Date(t)));
+const dzienPL = (t) => FMT_DZIEN.format(new Date(t));
 const wOknie = (t, [od, doH] = okno()) => { const h = godzinaPL(t); return h >= od && h < doH; };
 const kwota = (m) => { if (m?.amount == null || m.amount === '') return null; const n = Number(m.amount); return Number.isFinite(n) ? n : null; };
 

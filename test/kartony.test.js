@@ -114,11 +114,11 @@ test('pusty kod, zero i wartosc nierealna -> blad', () => {
 
 // --- sanity na realnej liscie seed (config KARTONY) ---
 
-test('realny seed: plaski 30x20x2 -> A-KleinPacket 1,64 kg (goly wymiar dalby 0,30)', () => {
-  assert.equal(dobierzKarton({ dlugosc: 30, szerokosc: 20, wysokosc: 2 }).kod, 'A-KleinPacket');
+test('realny seed: plaski 30x20x2 -> Foliopak 1,12 kg (goly wymiar dalby 0,30)', () => {
+  assert.equal(dobierzKarton({ dlugosc: 30, szerokosc: 20, wysokosc: 2 }).kod, 'Foliopak');
   assert.deepEqual(
     liczWageKartonZListy(KARTONY, { dlugosc: 30, szerokosc: 20, wysokosc: 2 }),
-    { waga: '1,64', wagaGt: '1.64', karton_kod: 'A-KleinPacket', zrodlo: 'karton' }
+    { waga: '1,12', wagaGt: '1.12', karton_kod: 'Foliopak', zrodlo: 'karton' }
   );
 });
 
@@ -130,17 +130,25 @@ test('progi DHL wyprowadzone z umowy, rosnaco', () => {
   assert.deepEqual(PROGI_DHL, [1, 3, 5, 10, 20, 31.5]);
 });
 
-test('karton podnosi prog: dotnij do wymiaru produktu + zapas (NERF7376 61x29x7)', () => {
-  // P0 70x38x8 = 5,32 kg (prog 10); docięty 62x30x8 = 3,72 kg (prog 5) -> FR -24,13 zl.
+test('P0 69,5x35,5x8 (2026-12) trzyma NERF7376 61x29x7 pod 5 kg - bez docinki', () => {
+  // Stary P0 70x38x8 = 5,32 kg wymagal docinki; nowy waży 4,93 kg i miesci sie w progu 5.
   const r = ocenDocinkeZListy(KARTONY, { dlugosc: 61, szerokosc: 29, wysokosc: 7 });
-  assert.equal(r.potrzebna, true);
   assert.equal(r.karton_kod, 'P0');
-  assert.equal(r.kg_przed, 5.32);
-  assert.equal(r.kg_po, 3.72);
+  assert.equal(r.kg_przed, 4.93);
+  assert.equal(r.potrzebna, false);
+});
+
+test('karton podnosi prog: dotnij do wymiaru produktu + zapas (55x30x9 w B5)', () => {
+  // B5 57x38x10 = 5,42 kg (prog 10); docięty 56x31x10 = 4,34 kg (prog 5) -> FR -24,13 zl.
+  const r = ocenDocinkeZListy(KARTONY, { dlugosc: 55, szerokosc: 30, wysokosc: 9 });
+  assert.equal(r.potrzebna, true);
+  assert.equal(r.karton_kod, 'B5');
+  assert.equal(r.kg_przed, 5.42);
+  assert.equal(r.kg_po, 4.34);
   assert.equal(r.rynek, 'FR');
   assert.equal(r.oszczednosc_zl, 24.13);
-  assert.equal(r.wymiary, '62x30x8');
-  assert.equal(r.polecenie, 'DOTNIJ P0 do 62x30x8');
+  assert.equal(r.wymiary, '56x31x10');
+  assert.equal(r.polecenie, 'DOTNIJ B5 do 56x31x10');
   assert.equal(r.tekst, 'tak'); // wartosc pola GT "Docinanie kartonu"
 });
 
@@ -152,8 +160,8 @@ test('zapas z kazdej strony wycina towar tuz pod progiem (SIM75818 50x26x15)', (
 });
 
 test('wymiary z przecinkiem w tekscie polecenia', () => {
-  const r = ocenDocinkeZListy(KARTONY, { dlugosc: 35, szerokosc: 25, wysokosc: 20.5 }); // C2 11,70 -> 36x26x21,5
-  assert.equal(r.polecenie, 'DOTNIJ C2 do 36x26x21,5');
+  const r = ocenDocinkeZListy(KARTONY, { dlugosc: 35, szerokosc: 25, wysokosc: 20.5 }); // P2 23,33 -> 36x26x21,5
+  assert.equal(r.polecenie, 'DOTNIJ P2 do 36x26x21,5');
 });
 
 test('ciezki towar: waga rzeczywista trzyma prog, docinka nic nie da', () => {
@@ -163,7 +171,7 @@ test('ciezki towar: waga rzeczywista trzyma prog, docinka nic nie da', () => {
 });
 
 test('wlasny karton (op. zbiorcze = 1): bez docinki, nawet gdy karton podnosi prog', () => {
-  const prod = { dlugosc: 61, szerokosc: 29, wysokosc: 7 };
+  const prod = { dlugosc: 55, szerokosc: 30, wysokosc: 9 };
   const r = ocenDocinkeZListy(KARTONY, prod, 0, { iloscZbiorcze: '1' });
   assert.equal(r.potrzebna, false);
   assert.equal(r.wlasny_karton, true);
@@ -198,7 +206,7 @@ test('od 5 kg w gore: docinamy tylko, gdy docięty spada do nizszego progu', () 
 test('wyjscie spoza progow (>31,5 kg) zawsze warte docinki', () => {
   const r = ocenDocinkeZListy(KARTONY, { dlugosc: 63, szerokosc: 59, wysokosc: 22 }); // XL 300 kg -> 22,08
   assert.equal(r.potrzebna, true);
-  assert.equal(r.karton_kod, 'XL-Pocztex');
+  assert.equal(r.karton_kod, 'XL');
   assert.equal(r.oszczednosc_zl, null);
 });
 

@@ -365,6 +365,11 @@ db.exec(`CREATE TABLE IF NOT EXISTS przerzuty (
   anulowano DATETIME
 )`);
 db.exec('CREATE INDEX IF NOT EXISTS idx_przerzuty_status ON przerzuty(status)');
+// zrodlo: 'sklep' = zamowienie ze strony /sklep/, 'hala' = przerzut zalozony na Zebrze („Do sklepu → Nowy”) -
+// pozycje powstaja ze skanow, a zamowiona ilosc to suma pobran
+if (!db.prepare('PRAGMA table_info(przerzuty)').all().some((k) => k.name === 'zrodlo')) {
+  db.exec("ALTER TABLE przerzuty ADD COLUMN zrodlo TEXT NOT NULL DEFAULT 'sklep'");
+}
 db.exec(`CREATE TABLE IF NOT EXISTS przerzuty_pozycje (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   przerzut_id INTEGER NOT NULL,

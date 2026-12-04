@@ -103,15 +103,22 @@ router.post('/', SKLEP, obsluz(async (req, res) => {
 router.get('/:id', SKLEP, obsluz(async (req) => przerzuty.szczegoly(req.params.id, { gt: req.query.gt === '1' })));
 
 // POST /:id/anuluj - sklep: tylko 'nowe'; magazyn (rola HALA): takze w zbiorce, dopoki nic nie pojechalo
+// POST /:id/anuluj { zbiorka? } - „Usuń” ze strony sklepu (i z Zebry). Zamówienie w zbiórce tylko z jawnym
+// zbiorka:true (front pyta: magazynier musi odłożyć pobrany towar) - zasada 5, nie sam ekran. Wysłanego nie da się.
 router.post('/:id/anuluj', SKLEP, obsluz(async (req) => {
-  if (['admin', 'biuro', 'magazynier'].includes(req.uzytkownik?.rola) && req.body?.zbiorka) {
-    przerzuty.anulujZbiorke(req.params.id, kto(req));
-  } else {
-    przerzuty.anuluj(req.params.id, kto(req));
-  }
+  przerzuty.anuluj(req.params.id, kto(req), { tezWZbiorce: req.body?.zbiorka === true });
 }));
 
 // --- hala (Zebra) ---
+
+// POST /hala - nowy przerzut zalozony na Zebrze (od razu w zbiorce tej osoby) → { id }
+router.post('/hala', HALA, obsluz(async (req, res) => {
+  res.status(201);
+  return { id: przerzuty.utworzZHali(kto(req)) };
+}));
+
+// POST /:id/hala-skan { kod } - skan w przerzucie z hali: pozycja istniejaca albo nowa → { pozycja_id }
+router.post('/:id/hala-skan', HALA, obsluz(async (req) => ({ pozycja_id: await przerzuty.pozycjaZeSkanu(req.params.id, req.body?.kod, kto(req)) })));
 
 router.post('/:id/zbiorka', HALA, obsluz(async (req) => {
   przerzuty.rozpocznij(req.params.id, kto(req), { przejmij: !!req.body?.przejmij });

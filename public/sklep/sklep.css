@@ -165,3 +165,5 @@ body.widok-przywozka .koszyk, body.widok-przywozka .koszyk-fab { display: none !
 .pw-nie-blad { margin-top: 4px; font-weight: 500; }
 .pw-nie-akcje { display: flex; gap: 6px; flex-shrink: 0; }
 .pw-nie-akcje .btn-glowny { width: auto; padding: 9px 14px; }
+.zam-usun { margin-left: auto; border-color: #f3b8b3; color: var(--minus); padding: 4px 12px; }
+.zam-usun:hover { background: #fdecea; }

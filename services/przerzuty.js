@@ -186,12 +186,18 @@ async function utworz({ pozycje, uwagi, mag_cel = 'MAG', kto }) {
   return id;
 }
 
-function anuluj(id, kto) {
+// „Usuń” zamówienie (status anulowane, audyt zostaje). Nowe - od ręki; w zbiórce - tylko z tezWZbiorce
+// (ktoś potwierdził, że pobrany towar wraca na półkę; pobrania przepadają). Wysłane - nigdy (MM jest w GT).
+function anuluj(id, kto, { tezWZbiorce = false } = {}) {
   const z = naglowek(id);
   if (!z) throw blad(404, 'Nie ma takiego zamówienia');
-  if (z.status !== 'nowe') throw blad(409, z.status === 'w_zbiorce'
-    ? `Zamówienie już zbiera ${z.zbiera || 'magazyn'} — anulować może tylko magazyn`
-    : 'Zamówienia w tym stanie nie da się anulować');
+  if (z.status === 'w_zbiorce') {
+    if (!tezWZbiorce) throw blad(409, `Zamówienie już zbiera ${z.zbiera || 'magazyn'} — potwierdź usunięcie`, { w_zbiorce: true, zbiera: z.zbiera });
+    return anulujZbiorke(id, kto);
+  }
+  if (z.status !== 'nowe') throw blad(409, z.status === 'wyslane'
+    ? 'Zamówienie już pojechało (MM jest w Subiekcie) — nie da się go usunąć'
+    : 'Zamówienia w tym stanie nie da się usunąć');
   db.prepare("UPDATE przerzuty SET status = 'anulowane', anulowal = ?, anulowano = CURRENT_TIMESTAMP WHERE id = ? AND status = 'nowe'").run(kto ?? null, z.id);
   audyt.zapisz({ uzytkownik: kto, akcja: 'przerzut_anulowany', magazyn: z.mag_cel, przed: { przerzut: z.id } });
 }
@@ -261,6 +267,33 @@ function rozpocznij(id, kto, { przejmij = false } = {}) {
   }
 }
 
+// --- przerzut z hali (Zebra „Do sklepu → Nowy”, prosba usera 2026-12-04) ---
+// Magazynier zaklada przerzut sam: chodzi po hali, skanuje towar, potwierdza ilosc (przy kilku miejscach najpierw
+// wybiera miejsce) i wysyla MM jak przy zamowieniu sklepu. Zamowienie powstaje od razu w zbiorce; pozycja powstaje
+// ze skanu z iloscia 0, a „zamowiona” ilosc rosnie z kazdym pobraniem (dodajPobranie) - limitem jest zrodlo
+// (polka / stan GT - rezerwacje), nie zamowienie. Wysylka, MM grupowe i walidacja stanow - bez zmian (wyslij).
+function utworzZHali(kto) {
+  const id = Number(db.prepare(`INSERT INTO przerzuty (mag_cel, status, utworzyl, zbiera, zbiorka_od, uwagi, zrodlo)
+    VALUES ('MAG', 'w_zbiorce', ?, ?, CURRENT_TIMESTAMP, 'Przerzut z hali', 'hala')`).run(kto ?? null, kto ?? null).lastInsertRowid);
+  audyt.zapisz({ uzytkownik: kto, akcja: 'przerzut_z_hali', magazyn: 'MAG', przed: { przerzut: id } });
+  return id;
+}
+
+// Skan w przerzucie z hali: towar wg GT (tw_Id), pozycja istniejaca albo nowa (ilosc 0). → id pozycji.
+async function pozycjaZeSkanu(id, kod, kto) {
+  const z = wymagajZbiorki(id, kto);
+  if (z.zrodlo !== 'hala') throw blad(409, 'Do zamówienia sklepu nie da się dokładać towaru z hali');
+  let tw;
+  try { tw = await gtProdukty.znajdzTowarPoKodzie(String(kod || '').trim()); } catch { throw blad(503, 'Subiekt nie odpowiada — nie da się rozpoznać kodu'); }
+  if (!tw) throw blad(404, `Nie znam kodu ${kod}`);
+  const jest = db.prepare('SELECT id FROM przerzuty_pozycje WHERE przerzut_id = ? AND artykul_gt_id = ?').get(z.id, String(tw.artykul_gt_id));
+  if (jest) return jest.id;
+  const r = (await query('SELECT tw_Rodzaj FROM tw__Towar WHERE tw_Id = @id', { id: Number(tw.artykul_gt_id) })).recordset[0];
+  if (Number(r?.tw_Rodzaj) !== 1) throw blad(409, `${String(tw.symbol).trim()} to zestaw albo usługa — weź jego składniki`);
+  return Number(db.prepare('INSERT INTO przerzuty_pozycje (przerzut_id, artykul_gt_id, symbol, nazwa, ean, ilosc) VALUES (?, ?, ?, ?, ?, 0)')
+    .run(z.id, String(tw.artykul_gt_id), String(tw.symbol || '').trim(), String(tw.nazwa || '').trim(), tw.ean ? String(tw.ean).trim() : null).lastInsertRowid);
+}
+
 function wymagajZbiorki(id, kto) {
   const z = naglowek(id);
   if (!z) throw blad(404, 'Nie ma takiego zamówienia');
@@ -298,7 +331,7 @@ async function zrodlaPozycji(id, pozId) {
   const zr = await zrodlaZPobraniami(z, p.artykul_gt_id);
   const pobrania = db.prepare('SELECT * FROM przerzuty_pobrania WHERE pozycja_id = ?').all(p.id);
   const pola = (await polaGt([p.artykul_gt_id])).get(String(p.artykul_gt_id)) || null;
-  return { pozycja: { ...p, ...M.stanPozycji(p, pobrania) }, ...zr, pola_gt: pola, pobrania };
+  return { pozycja: { ...p, ...M.stanPozycji(p, pobrania) }, ...zr, pola_gt: pola, pobrania, hala: z.zrodlo === 'hala' };
 }
 
 // Zrodla z odjetym tym, co TO zamowienie juz pobralo (a jeszcze nie wyslalo) - ekran pokazuje
@@ -325,7 +358,8 @@ async function dodajPobranie(id, pozId, { klucz, ilosc, bez_skanu = false }, kto
   const ilo = Number(ilosc);
   if (!Number.isInteger(ilo) || ilo <= 0) throw blad(400, 'Ilość musi być liczbą całkowitą > 0');
   const juzPoz = db.prepare('SELECT COALESCE(SUM(ilosc), 0) AS s FROM przerzuty_pobrania WHERE pozycja_id = ?').get(p.id).s;
-  if (juzPoz + ilo > p.ilosc) throw blad(409, `Zamówiono ${p.ilosc} szt., zebrano już ${juzPoz} — można dołożyć najwyżej ${Math.max(p.ilosc - juzPoz, 0)}`);
+  const zHali = z.zrodlo === 'hala';   // przerzut z hali: zamowione = to, co pobrano (limit daje zrodlo, nie zamowienie)
+  if (!zHali && juzPoz + ilo > p.ilosc) throw blad(409, `Zamówiono ${p.ilosc} szt., zebrano już ${juzPoz} — można dołożyć najwyżej ${Math.max(p.ilosc - juzPoz, 0)}`);
   const zr = await zrodlaZPobraniami(z, p.artykul_gt_id);
   const zrodlo = zr.zrodla.find((s) => s.klucz === klucz);
   if (!zrodlo) throw blad(409, 'Tego miejsca już nie ma na liście — odśwież pozycję');
@@ -337,6 +371,7 @@ async function dodajPobranie(id, pozId, { klucz, ilosc, bez_skanu = false }, kto
       zrodlo_dok, zrodlo_dok_id, opis, ilosc, kto, bez_skanu) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(z.id, p.id, String(p.artykul_gt_id), klucz, zrodlo.typ, zrodlo.magazyn, zrodlo.lok_id ?? null, zrodlo.kod ?? null,
       zrodlo.zrodlo_dok ?? null, zrodlo.zrodlo_dok_id ?? null, zrodlo.etykieta, ilo, kto ?? null, bez_skanu === true ? 1 : 0);
+  if (zHali) db.prepare('UPDATE przerzuty_pozycje SET ilosc = ? WHERE id = ?').run(juzPoz + ilo, p.id);
   // dolozenie towaru zdejmuje "brak" - magazynier jednak go znalazl
   if (p.brak) db.prepare('UPDATE przerzuty_pozycje SET brak = 0, brak_kto = NULL WHERE id = ?').run(p.id);
 }
@@ -347,6 +382,11 @@ function cofnijPobranie(id, pobranieId, kto) {
   if (!b) throw blad(404, 'Nie ma takiego pobrania');
   if (b.ruch_id) throw blad(409, 'To pobranie już pojechało MM-em — cofnięcie tylko przez Log zmian');
   db.prepare('DELETE FROM przerzuty_pobrania WHERE id = ?').run(b.id);
+  // przerzut z hali: „zamowione” = suma pobran, wiec cofniecie je zmniejsza
+  if (z.zrodlo === 'hala') {
+    db.prepare(`UPDATE przerzuty_pozycje SET ilosc = (SELECT COALESCE(SUM(ilosc), 0) FROM przerzuty_pobrania WHERE pozycja_id = ?) WHERE id = ?`)
+      .run(b.pozycja_id, b.pozycja_id);
+  }
 }
 
 function ustawBrak(id, pozId, brak, kto) {
@@ -423,6 +463,8 @@ async function wyslij(id, kto) {
         db.prepare('UPDATE przerzuty_pobrania SET ruch_id = ? WHERE id = ?').run(ruchId, b.id);
         ruchy.push({ ruchId, b, symbol });
       }
+      // przerzut z hali: zeskanowane, a nigdy niepobrane pozycje (ilosc 0) nie sa brakiem - po prostu znikaja
+      if (z.zrodlo === 'hala') db.prepare('DELETE FROM przerzuty_pozycje WHERE przerzut_id = ? AND ilosc = 0').run(z.id);
       // pozycje niezebrane do konca koncza jako brak - sklep widzi, czego nie dostal
       db.prepare(`UPDATE przerzuty_pozycje SET brak = 1, brak_kto = COALESCE(brak_kto, ?) WHERE przerzut_id = ?
         AND ilosc > (SELECT COALESCE(SUM(ilosc), 0) FROM przerzuty_pobrania b WHERE b.pozycja_id = przerzuty_pozycje.id)`).run(kto ?? null, z.id);
@@ -470,6 +512,6 @@ function anulujZbiorke(id, kto) {
 }
 
 module.exports = {
-  BladPrzerzutu, zrodlaTowaru, zapotrzebowanieSklepu, utworz, anuluj, anulujZbiorke, lista, szczegoly, rozpocznij,
+  BladPrzerzutu, zrodlaTowaru, zapotrzebowanieSklepu, utworz, utworzZHali, pozycjaZeSkanu, anuluj, anulujZbiorke, lista, szczegoly, rozpocznij,
   znajdzPozycjePoKodzie, zrodlaPozycji, dodajPobranie, cofnijPobranie, ustawBrak, wyslij,
 };

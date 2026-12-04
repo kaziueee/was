@@ -70,7 +70,7 @@
         b.className = `lista-poz ${z.status === 'w_zbiorce' ? 'st-warn' : 'st-info'}`;
         b.innerHTML = `<span class="poz-glowna">`
           + `<span class="poz-kod">#${z.id} → ${esc(z.mag_cel)}</span>`
-          + `<span class="poz-podpis">${esc(z.utworzyl || 'sklep')} · ${czas(z.utworzono)}</span>`
+          + `<span class="poz-podpis">${z.zrodlo === 'hala' ? 'z hali · ' : ''}${esc(z.utworzyl || 'sklep')} · ${czas(z.utworzono)}</span>`
           + (z.zbiera ? `<span class="poz-podpis">zbiera: <b>${esc(z.zbiera)}</b> · zebrano ${z.szt_zebrane} szt.</span>` : '')
           + (z.uwagi ? `<span class="poz-nazwa">„${esc(z.uwagi)}”</span>` : '')
           + `</span><span class="poz-prawa"><span class="poz-ilosc">${z.pozycji}</span><span class="poz-podpis">poz. · ${z.szt_zamowione} szt.</span></span>`;
@@ -81,6 +81,16 @@
       box.innerHTML = '';
       komunikat(e.message, 'blad');
     }
+  }
+
+  // „Nowy przerzut” (prośba usera 04.12): magazynier sam chodzi po hali i skanuje, co jedzie do sklepu —
+  // zamówienie powstaje od razu w jego zbiórce, pozycje dokładają się ze skanów (POST /:id/hala-skan)
+  async function nowyZHali() {
+    komunikat('');
+    try {
+      const d = await api('/api/przerzuty/hala', { method: 'POST', body: '{}' });
+      wejdzWZbiorke(d.id);
+    } catch (e) { komunikat(e.message, 'blad'); }
   }
 
   async function wejdzWZbiorke(id, przejmij = false) {
@@ -107,10 +117,14 @@
   function rysujZbiorke() {
     const z = biezace;
     pokazSekcje('zbiorka');
+    const zHali = z.zrodlo === 'hala';
     el('prz-tytul').textContent = `#${z.id} → ${z.mag_cel}`;
-    el('prz-podpis').textContent = `${z.zamkniete}/${z.pozycji} poz. · ${z.szt_zebrane}/${z.szt_zamowione} szt.`;
-    el('prz-uwagi').textContent = z.uwagi ? `Uwagi sklepu: ${z.uwagi}` : '';
-    el('prz-uwagi').classList.toggle('hidden', !z.uwagi);
+    el('prz-podpis').textContent = zHali ? `z hali · ${z.pozycji} poz. · ${z.szt_zebrane} szt.`
+      : `${z.zamkniete}/${z.pozycji} poz. · ${z.szt_zebrane}/${z.szt_zamowione} szt.`;
+    el('prz-uwagi').textContent = zHali ? 'Skanuj towar z półki — każdy zeskanowany produkt dochodzi do przerzutu.'
+      : (z.uwagi ? `Uwagi sklepu: ${z.uwagi}` : '');
+    el('prz-uwagi').classList.toggle('hidden', !zHali && !z.uwagi);
+    el('prz-skan').placeholder = zHali ? 'Skanuj towar z półki' : 'Skanuj towar z zamówienia';
     if (z.status !== 'w_zbiorce') {
       komunikat(`Zamówienie jest: ${z.status_opis}.`, 'info');
     }
@@ -148,9 +162,11 @@
     if (!biezace) return;
     komunikat('');
     try {
-      const d = await api(`/api/przerzuty/${biezace.id}/skan`, { method: 'POST', body: JSON.stringify({ kod }) });
+      // przerzut z hali: skan dokłada towar (albo trafia w istniejącą pozycję); ilość potwierdza człowiek — bez auto
+      const zHali = biezace.zrodlo === 'hala';
+      const d = await api(`/api/przerzuty/${biezace.id}/${zHali ? 'hala-skan' : 'skan'}`, { method: 'POST', body: JSON.stringify({ kod }) });
       beep(true);
-      wejdzWPozycje(biezace.id, d.pozycja_id, true, true);
+      wejdzWPozycje(biezace.id, d.pozycja_id, true, !zHali);
     } catch (e) { beep(false); komunikat(e.message, 'blad'); }
   }
 
@@ -187,7 +203,14 @@
   // Auto-zatwierdzenie (uwagi z hali 04.12): gdy zeskanowanych sztuk jest tyle, ile zostało do zebrania (1 skan przy
   // 1 szt., 2 skany przy 2 szt.), pobranie idzie samo — bez dotykania „Pobrane”. Tylko po skanie (potwierdzone)
   // i tylko gdy wybrane źródło ma tyle sztuk; inaczej magazynier wybiera źródło / ilość sam.
+  // ile wolno jeszcze wziąć na tę pozycję: zamówienie sklepu — „zostało”; przerzut z hali — bez limitu zamówienia
+  // (limit daje źródło: półka / stan GT − rezerwacje)
+  function zostaloPoz() {
+    return poz?.dane?.hala ? Infinity : (poz?.dane?.pozycja?.zostalo ?? 0);
+  }
+
   function autoZatwierdz() {
+    if (poz?.dane?.hala) return;   // z hali: ilość zawsze potwierdza człowiek
     const p = poz?.dane?.pozycja;
     const wyb = poz?.dane?.zrodla.find((s) => s.klucz === poz.wybrany);
     const ile = poz?.ilosc || 1;
@@ -212,24 +235,30 @@
   function rysujPozycje() {
     const d = poz.dane, p = d.pozycja;
     el('prz-tytul').textContent = p.symbol;
-    el('prz-podpis').textContent = `zamówienie #${poz.id}`;
+    el('prz-podpis').textContent = d.hala ? `przerzut z hali #${poz.id}` : `zamówienie #${poz.id}`;
     el('prz-karta').innerHTML = zdjecieHtml(p.artykul_gt_id)
       + `<span class="prz-k-txt"><span class="prz-k-naz">${esc(p.nazwa)}</span>`
-      + `<span class="prz-k-ile">zamówiono <b>${p.ilosc}</b> · zebrano <b>${p.zebrano}</b> · zostało <b>${p.zostalo}</b></span>`
+      + (d.hala ? `<span class="prz-k-ile">w przerzucie <b>${p.zebrano}</b> szt.</span>`
+        : `<span class="prz-k-ile">zamówiono <b>${p.ilosc}</b> · zebrano <b>${p.zebrano}</b> · zostało <b>${p.zostalo}</b></span>`)
       + (p.brak ? '<span class="prz-k-ile" style="color:var(--color-danger)">oznaczone: brak</span>' : '')
       + `</span>`;
     // źródła: domyślnie pierwsze, z którego jeszcze da się coś wziąć
     const zr = d.zrodla;
-    if (!poz.wybrany || !zr.some((s) => s.klucz === poz.wybrany && s.zostalo > 0)) poz.wybrany = zr.find((s) => s.zostalo > 0)?.klucz || null;
+    // Przerzut z hali: jedno miejsce = od razu zaznaczone (zostaje tylko ilość); kilka = magazynier wybiera sam
+    // (prośba usera 04.12). Zamówienie sklepu: domyślnie pierwsze z towarem, jak dotąd.
+    const zDostepne = zr.filter((s) => s.zostalo > 0);
+    if (!poz.wybrany || !zr.some((s) => s.klucz === poz.wybrany && s.zostalo > 0)) {
+      poz.wybrany = d.hala && zDostepne.length > 1 ? null : (zDostepne[0]?.klucz || null);
+    }
     const box = el('prz-zrodla');
-    box.innerHTML = '';
+    box.innerHTML = d.hala && zDostepne.length > 1 && !poz.wybrany ? '<p class="hint prz-wybierz">Wybierz miejsce, z którego bierzesz:</p>' : '';
     // Zbieramy wyłącznie z K4. Czego tu brakuje, a leży na paletach K4G, wisi na liście
     // Uzupełnień K4 (kanał „Sklep”) - po zjeździe na dół wraca tu jako zwykłe źródło K4.
     const naK4 = zr.reduce((a, s) => a + s.zostalo, 0);
     if (!zr.length) {
       box.innerHTML = `<p class="hint">Na K4 nie ma tego towaru do wydania (Subiekt: K4 ${d.stan.K4}${d.pola_gt?.k4 ? `; pole GT: ${esc(d.pola_gt.k4)}` : ''}).</p>`;
     }
-    if (d.k4g > 0 && naK4 < p.zostalo) {
+    if (d.k4g > 0 && naK4 < (d.hala ? 1 : p.zostalo)) {
       box.insertAdjacentHTML('beforeend', `<p class="hint prz-uzup">Na paletach K4G: <b>${d.k4g} szt.</b> — towar jest w <b>Uzupełnieniach K4</b> (kanał Sklep). `
         + 'Po zjeździe na K4 wróć tu i weź go z K4 albo oznacz brak.</p>');
     }
@@ -254,20 +283,20 @@
     }
     const wyb = zr.find((s) => s.klucz === poz.wybrany);
     // Ilość zawsze od 1 (prośba usera): więcej = kolejny skan, „+” albo wpisanie. Nigdy ponad to, co zostało i co jest w źródle.
-    const max = wyb ? Math.max(Math.min(p.zostalo, wyb.zostalo), 0) : 0;
+    const max = wyb ? Math.max(Math.min(zostaloPoz(), wyb.zostalo), 0) : 0;
     poz.ilosc = Math.min(Math.max(poz.ilosc || 1, 1), max || 1);
     const inp = el('prz-ilosc');
     inp.value = max ? poz.ilosc : '';
     inp.max = max;
     const zbiera = biezace?.status !== 'wyslane';
-    const mozna = !!wyb && p.zostalo > 0 && zbiera;
+    const mozna = !!wyb && zostaloPoz() > 0 && zbiera;
     // bez skanu też wolno (zdarta naklejka) — backend zapisuje to przy pobraniu (bez_skanu)
     el('prz-pobierz').disabled = !mozna;
     el('prz-pobierz').textContent = poz.potwierdzone ? 'Pobrane ✓' : 'Pobrane bez skanu';
     el('prz-pobierz').classList.toggle('prz-bez-skanu', !poz.potwierdzone);
     el('prz-poz-skan').placeholder = poz.potwierdzone ? 'Potwierdzone ✓ (skanuj następny)' : 'Zeskanuj towar, żeby potwierdzić';
     el('prz-brak').textContent = p.brak ? 'Cofnij brak' : (p.zebrano ? 'Brak reszty' : 'Brak');
-    el('prz-brak').classList.toggle('hidden', p.zostalo === 0 && !p.brak);
+    el('prz-brak').classList.toggle('hidden', !!d.hala || (p.zostalo === 0 && !p.brak));
     // zrobione pobrania (do cofnięcia, dopóki nie pojechały)
     el('prz-pobrania').innerHTML = d.pobrania.map((b) => `<div class="prz-pobr"><span>✓ ${b.ilosc} szt. · ${esc(b.opis || b.lok_kod || b.magazyn)}</span>`
       + (b.ruch_id ? '<span>wysłane</span>' : `<button type="button" data-cofnij="${b.id}">Cofnij</button>`) + '</div>').join('');
@@ -278,7 +307,8 @@
     if (!poz) return;
     komunikat('');
     try {
-      const d = await api(`/api/przerzuty/${poz.id}/skan`, { method: 'POST', body: JSON.stringify({ kod }) });
+      const zHali = !!poz.dane?.hala;
+      const d = await api(`/api/przerzuty/${poz.id}/${zHali ? 'hala-skan' : 'skan'}`, { method: 'POST', body: JSON.stringify({ kod }) });
       beep(true);
       if (Number(d.pozycja_id) === Number(poz.pid)) {
         if (poz.potwierdzone) {
@@ -289,13 +319,13 @@
           inp.value = poz.ilosc;
         }
         poz.potwierdzone = true;
-        el('prz-pobierz').disabled = !(poz.dane.zrodla.some((s) => s.klucz === poz.wybrany) && poz.dane.pozycja.zostalo > 0);
+        el('prz-pobierz').disabled = !(poz.dane.zrodla.some((s) => s.klucz === poz.wybrany) && zostaloPoz() > 0);
         el('prz-pobierz').textContent = 'Pobrane ✓';
         el('prz-pobierz').classList.remove('prz-bez-skanu');
         autoZatwierdz();
         el('prz-poz-skan').placeholder = 'Potwierdzone ✓ (skanuj następny)';
       } else {
-        wejdzWPozycje(poz.id, d.pozycja_id, true, true);
+        wejdzWPozycje(poz.id, d.pozycja_id, true, !zHali);
       }
     } catch (e) { beep(false); komunikat(e.message, 'blad'); }
   }
@@ -375,6 +405,7 @@
   onScan(el('prz-skan'), skanZbiorki);
   onScan(el('prz-poz-skan'), skanPozycji);
   el('prz-pobierz').addEventListener('click', pobierz);
+  el('prz-nowy').addEventListener('click', nowyZHali);
   const krok = (d) => {
     const inp = el('prz-ilosc');
     const max = Number(inp.max) || 0;

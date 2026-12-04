@@ -355,11 +355,14 @@
           <div class="zam-nag">
             <span class="zam-nr">#${z.id}</span>
             <span class="chip st-${z.status}">${esc(z.status_opis)}</span>
+            ${z.zrodlo === 'hala' ? '<span class="chip st-anulowane" title="przerzut założony przez magazyn na Zebrze">z hali</span>' : ''}
             <span>${z.pozycji} poz. · ${z.szt_zamowione} szt.</span>
             ${z.status === 'wyslane' || z.status === 'w_zbiorce' ? `<span class="male">zebrano ${z.szt_zebrane} szt.</span>` : ''}
             <span class="male">${esc(z.utworzyl || '')} · ${czas(z.utworzono)}</span>
             ${z.zbiera ? `<span class="male">zbiera: ${esc(z.zbiera)}</span>` : ''}
             ${z.wyslano ? `<span class="male">wysłane ${czas(z.wyslano)}</span>` : ''}
+            ${z.status === 'nowe' || z.status === 'w_zbiorce'
+              ? `<button type="button" class="btn-cichy zam-usun" data-anuluj="${z.id}" data-status="${z.status}" data-zbiera="${esc(z.zbiera || '')}" data-zebrano="${z.szt_zebrane || 0}">Usuń</button>` : ''}
           </div>
           <div class="zam-szcz hidden"></div>
         </div>`).join('');
@@ -372,9 +375,20 @@
   $('z-lista').addEventListener('click', async (e) => {
     const anul = e.target.closest('[data-anuluj]');
     if (anul) {
-      if (!confirm(`Anulować zamówienie #${anul.dataset.anuluj}?`)) return;
-      try { await api(`/api/przerzuty/${anul.dataset.anuluj}/anuluj`, { method: 'POST', body: '{}' }); komunikat('Zamówienie anulowane.', 'ok'); wczytajZamowienia(); odswiezLicznik(); }
-      catch (err) { komunikat(err.message); }
+      // zamówienie w zbiórce: magazyn już chodzi z wózkiem — usunięcie trzeba świadomie potwierdzić (backend
+      // bez zbiorka:true odmawia), a pobrany towar wraca na półkę
+      const id = anul.dataset.anuluj;
+      const wZbiorce = anul.dataset.status === 'w_zbiorce';
+      const pytanie = wZbiorce
+        ? `Zamówienie #${id} zbiera już ${anul.dataset.zbiera || 'magazyn'} (zebrano ${anul.dataset.zebrano} szt.).\n\nUsunąć je? Pobrany towar trzeba odłożyć z powrotem na półkę.`
+        : `Usunąć zamówienie #${id}?`;
+      if (!confirm(pytanie)) return;
+      try {
+        await api(`/api/przerzuty/${id}/anuluj`, { method: 'POST', body: JSON.stringify({ zbiorka: wZbiorce }) });
+        komunikat(`Zamówienie #${id} usunięte.`, 'ok');
+        wczytajZamowienia(); odswiezLicznik();
+        if (stan.widok !== 'zamowienia') wczytaj();
+      } catch (err) { komunikat(err.message); }
       return;
     }
     const nag = e.target.closest('.zam-nag');
@@ -400,7 +414,7 @@
             <td class="num">${p.ilosc}</td><td class="num">${p.zebrano}</td><td>${st}</td></tr>`;
         }).join('')}
         </tbody></table>
-        <div class="zam-akcje">${z.status === 'nowe' ? `<button class="btn-cichy" data-anuluj="${z.id}">Anuluj zamówienie</button>` : ''}</div>`;
+        <div class="zam-akcje"></div>`;
     } catch (err) {
       szcz.innerHTML = `<p class="brak-txt">${esc(err.message)}</p>`;
     }

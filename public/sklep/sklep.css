@@ -35,7 +35,7 @@ button, input, select, textarea { font: inherit; }
 .btn-cichy:hover { background: var(--miekki); }
 .btn-glowny { background: var(--granat); color: #fff; border: 0; border-radius: 8px; padding: 11px 14px; cursor: pointer; font-weight: 600; width: 100%; }
 .btn-glowny:disabled { opacity: .4; cursor: default; }
-.btn-dodaj { background: var(--granat); color: #fff; border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer; white-space: nowrap; min-width: 76px; }
+.btn-dodaj { background: var(--granat); color: #fff; border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer; white-space: nowrap; min-width: 86px; }
 .btn-dodaj.w-koszyku { background: var(--plus); }
 .opis { color: var(--szary); font-size: 12px; margin: 4px 0 10px; }
 .seg { display: inline-flex; border: 1px solid var(--linia); border-radius: 8px; overflow: hidden; background: #fff; }
@@ -51,6 +51,20 @@ button, input, select, textarea { font: inherit; }
 .tabela td { padding: 6px 8px; border-bottom: 1px solid var(--linia); vertical-align: middle; }
 .tabela tr:last-child td { border-bottom: 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* nagłówek kolumny z liczbami stoi tak samo jak liczby (bez tego `.tabela th` ciągnął go do lewej) */
+.tabela th.num, .zam-szcz th.num { text-align: right; }
+.btn-dodaj.do-odswiezenia { background: var(--uwaga); }
+.marza { margin-top: 2px; }
+.marza-strata { color: #b42318; }
+.cena-wiersz { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.cena-edytuj { border: 0; background: none; padding: 2px 4px; margin-right: -4px; font: inherit; color: inherit; cursor: pointer; border-radius: 4px; border-bottom: 1px dashed var(--linia); }
+.cena-edytuj:hover { background: var(--miekki); }
+.cena-wyr { border: 1px solid var(--linia); background: #fff; color: var(--granat); width: 22px; height: 22px; padding: 0; border-radius: 6px; cursor: pointer; font-weight: 700; line-height: 1; }
+.cena-wyr:hover { background: var(--granat); color: #fff; }
+.cena-form { display: flex; gap: 4px; justify-content: flex-end; }
+.cena-form input { width: 74px; padding: 4px 6px; border: 1px solid var(--granat); border-radius: 6px; text-align: right; }
+.cena-form button { border: 1px solid var(--linia); background: #fff; border-radius: 6px; width: 26px; cursor: pointer; }
+td.zapis { opacity: .5; pointer-events: none; }
 .k-zdj { width: 60px; }
 .zdj { width: 52px; height: 52px; object-fit: contain; border-radius: 6px; background: var(--miekki); cursor: zoom-in; display: block; }
 .zdj-brak { display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--szary); text-align: center; cursor: default; line-height: 1.1; }
@@ -111,5 +125,5 @@ button, input, select, textarea { font: inherit; }
   .zakladki .z-zam { margin-left: 0; }
 }
 @media (max-width: 600px) {
-  #th-miara, .tabela td.miara, .tabela th[data-sort="cena"], .tabela td.cena { display: none; }
+  #th-miara, .tabela td.miara, .tabela th[data-sort="spec"], .tabela td.spec { display: none; }
 }

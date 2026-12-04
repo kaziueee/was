@@ -103,7 +103,12 @@ const SORTY_KOLUMN = {
   net30: (a, b) => (b.net30 || 0) - (a.net30 || 0),
   dostawa: SORTY.nowosci,
   cena: (a, b) => (b.cena || 0) - (a.cena || 0),
+  spec: (a, b) => (b.spec || 0) - (a.spec || 0),
 };
+
+// Cena Detaliczna sklepu stacjonarnego (poziom 1) - zmienia ja strona /sklep/ (2026-12-04).
+const POZIOM_DETALICZNA = 1;
+const ROLE_CENY = ['admin', 'biuro', 'sklep'];   // magazynier zbiera, ale cen nie zmienia
 
 // Filtruje i sortuje katalog dla jednej zakladki. Grupy liczone PO filtrach zakladki, fraz i
 // "brak na MAG", ale PRZED filtrem grupy - inaczej lista grup zwijalaby sie do jednej wybranej.
@@ -210,7 +215,7 @@ function grupaMM(przerzutId, magazyn) {
 }
 
 module.exports = {
-  grupaMM,
+  grupaMM, POZIOM_DETALICZNA, ROLE_CENY,
   STATUSY, OTWARTE, WIDOKI, NOWOSCI_DNI, NOWY_TOWAR_DNI, HIT_MIN_SZT,
   zlozTekst, pasujeDoFrazy, dniMiedzy, propozycja, wWidoku, filtrujKatalog,
   stanPozycji, podsumujZbiorke, porownajZbiorke, sprawdzPobrania,

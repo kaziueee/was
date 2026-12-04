@@ -601,8 +601,10 @@ namespace GtBridge.Services
         // Poziomy, ktore most wolno zmienic, z nazwa i waluta, jakie MUSZA miec w tej bazie
         // (tw_Parametr.twp_NazwaCeny3 / twp_WalutaCeny3). Inna nazwa = inna konfiguracja Subiekta
         // i zapis poszedlby w obca cene - odmawiamy zamiast zgadywac.
+        // 1 = Detaliczna (strona sklepu stacjonarnego /sklep/, 2026-12-04), 3 = Specjalna (cena sklepu internetowego).
         private static readonly Dictionary<int, (string Nazwa, string Waluta)> PoziomyCenDozwolone = new()
         {
+            [1] = ("Detaliczna", "PLN"),
             [3] = ("Specjalna", "PLN"),
         };
 

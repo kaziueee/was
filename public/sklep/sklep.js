@@ -13,6 +13,10 @@
     wszystko: { tyt: 'Sprzedaż 30 d', sort: 'net30' },
   };
 
+  // marża handlowa od netto (backend liczy z kosztu zakupu; sam koszt do przeglądarki nie przychodzi)
+  const proc = (m) => (m == null ? '—' : `${String(Math.round(m * 10) / 10).replace('.', ',')}%`);
+  const marzaHtml = (m) => `<div class="male marza ${m != null && m < 0 ? 'marza-strata' : ''}" title="marża od netto">marża ${proc(m)}</div>`;
+
   const stan = { widok: 'nowosci', q: '', grupa: '', brakMag: false, dni: 30, sort: '', offset: 0, pozycje: [], total: 0, opisy: {}, zStatus: 'otwarte' };
   let koszyk = wczytajKoszyk();
   let zadanieNr = 0;
@@ -90,7 +94,7 @@
   // --- katalog ---
   async function wczytaj({ dalej = false, odswiez = false } = {}) {
     const nr = ++zadanieNr;
-    if (!dalej) { stan.offset = 0; $('lista').innerHTML = '<tr><td colspan="7" class="pusto">Ładuję…</td></tr>'; }
+    if (!dalej) { stan.offset = 0; $('lista').innerHTML = '<tr><td colspan="8" class="pusto">Ładuję…</td></tr>'; }
     const p = new URLSearchParams({ widok: stan.widok, q: stan.q, grupa: stan.grupa, dni: stan.dni, offset: stan.offset, limit: LIMIT });
     if (stan.brakMag && stan.widok !== 'hity' && stan.widok !== 'sklep') p.set('brakMag', '1');
     if (stan.sort) p.set('sort', stan.sort);
@@ -100,6 +104,7 @@
       if (nr !== zadanieNr) return;   // w międzyczasie ktoś kliknął inną zakładkę
       stan.pozycje = dalej ? stan.pozycje.concat(d.pozycje) : d.pozycje;
       stan.total = d.total;
+      stan.cenaEdycja = !!d.cena_edycja;
       rysujGrupy(d.grupy);
       rysujListe();
       const sp = d.sprzedaz_na ? '' : ' · dane sprzedaży jeszcze się liczą (do 10 min po starcie)';
@@ -135,7 +140,7 @@
   function rysujListe() {
     const tb = $('lista');
     if (!stan.pozycje.length) {
-      tb.innerHTML = '<tr><td colspan="7" class="pusto">Nic tu nie ma przy tych filtrach.</td></tr>';
+      tb.innerHTML = '<tr><td colspan="8" class="pusto">Nic tu nie ma przy tych filtrach.</td></tr>';
       return;
     }
     tb.innerHTML = stan.pozycje.map((p) => {
@@ -149,7 +154,8 @@
         <td class="num"><b>${szt(dost)}</b>${p.k4g > 0 ? `<div class="male" title="na paletach K4 Góra — magazyn zwiezie je na dół przed wysyłką">z palet ${szt(p.k4g)}</div>` : ''}</td>
         <td class="num ${p.mag <= 0 ? 'mag-zero' : ''}">${szt(p.mag)}</td>
         <td class="num miara">${miara(p)}</td>
-        <td class="num cena">${zl(p.cena)}</td>
+        <td class="num spec">${zl(p.spec)}${p.spec > 0 ? marzaHtml(p.marza_spec) : ''}</td>
+        <td class="num cena">${komorkaCeny(p)}</td>
         <td><div class="dodaj">
           <input type="number" min="1" max="${dost}" step="1" value="${k ? k.ilosc : p.propozycja}" aria-label="ilość">
           <button type="button" class="btn-dodaj ${k ? 'w-koszyku' : ''}">${k ? '✓ Zmień' : 'Dodaj'}</button>
@@ -157,9 +163,79 @@
     }).join('');
   }
 
+  // Detaliczna: cena (przycisk = edycja, gdy wolno) + ikona „=” (wyrównaj do Specjalnej) + szara marża.
+  function komorkaCeny(p) {
+    const rozna = p.spec > 0 && Math.abs((p.cena || 0) - p.spec) >= 0.005;
+    if (!stan.cenaEdycja) return `${zl(p.cena)}${p.cena > 0 ? marzaHtml(p.marza) : ''}`;
+    return `<div class="cena-wiersz">`
+      + (rozna ? `<button type="button" class="cena-wyr" title="Ustaw Detaliczną równo ze Specjalną (${zl(p.spec)})">=</button>` : '')
+      + `<button type="button" class="cena-edytuj" title="Zmień cenę Detaliczną">${zl(p.cena)}</button></div>`
+      + (p.cena > 0 ? marzaHtml(p.marza) : '');
+  }
+
+  function edytujCene(td, p) {
+    td.innerHTML = `<div class="cena-form"><input type="text" inputmode="decimal" value="${p.cena > 0 ? String(p.cena.toFixed(2)).replace('.', ',') : ''}" aria-label="nowa cena Detaliczna">`
+      + '<button type="button" class="cena-ok" title="Zapisz">✓</button><button type="button" class="cena-anuluj" title="Anuluj">✕</button></div>';
+    const inp = td.querySelector('input');
+    inp.focus(); inp.select();
+    const zapisz = () => zapiszCene(p, inp.value, td);
+    td.querySelector('.cena-ok').addEventListener('click', zapisz);
+    td.querySelector('.cena-anuluj').addEventListener('click', () => { td.innerHTML = komorkaCeny(p); });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); zapisz(); }
+      if (e.key === 'Escape') td.innerHTML = komorkaCeny(p);
+    });
+  }
+
+  // Zapis przez backend (Sfera). Ostrzeżenia (strata, marża < 30%, duży skok) wracają jako 409 z listą —
+  // pytamy i wysyłamy jeszcze raz z potwierdzeniem.
+  async function zapiszCene(p, wpisana, td, potwierdz = false) {
+    const przed = p.cena;
+    if (td) td.classList.add('zapis');
+    try {
+      const res = await fetch('/api/przerzuty/cena-detaliczna', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tw_id: p.tw_id, cena: String(wpisana).trim(), oczekiwana: przed ?? 0, potwierdz }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.status === 409 && d.potwierdzenie) {
+        if (td) td.classList.remove('zapis');
+        if (confirm(`${p.symbol}: nowa cena Detaliczna ${wpisana} zł\n\n• ${d.ostrzezenia.join('\n• ')}\n\nZapisać mimo to?`)) return zapiszCene(p, wpisana, td, true);
+        return;
+      }
+      if (!res.ok) {
+        if (d.zmieniona && d.cena != null) { p.cena = d.cena; p.marza = null; }
+        throw new Error(d.blad || `Błąd ${res.status}`);
+      }
+      p.cena = d.cena;
+      p.marza = d.marza;
+      komunikat(`Cena Detaliczna ${d.symbol}: ${zl(przed)} → ${zl(d.cena)} — zapisana w Subiekcie.`, 'ok');
+      odswiezKomorke(p, td);
+    } catch (e) {
+      komunikat(e.message);
+      odswiezKomorke(p, td);
+    }
+  }
+  // tylko komórka ceny — przerysowanie całej listy skasowałoby ilości wpisane w innych wierszach
+  function odswiezKomorke(p, td) {
+    const cel = td && td.isConnected ? td : document.querySelector(`#lista tr[data-tw="${p.tw_id}"] td.cena`);
+    if (!cel) return;
+    cel.classList.remove('zapis');
+    cel.innerHTML = komorkaCeny(p);
+  }
+
   $('lista').addEventListener('click', (e) => {
     const img = e.target.closest('[data-podglad]');
     if (img) { pokazPodglad(img.dataset.podglad); return; }
+    const cenaBtn = e.target.closest('.cena-edytuj, .cena-wyr');
+    if (cenaBtn) {
+      const tr = cenaBtn.closest('tr');
+      const p = stan.pozycje.find((x) => x.tw_id === Number(tr.dataset.tw));
+      if (!p) return;
+      if (cenaBtn.classList.contains('cena-wyr')) zapiszCene(p, String(p.spec.toFixed(2)).replace('.', ','), cenaBtn.closest('td'));
+      else edytujCene(cenaBtn.closest('td'), p);
+      return;
+    }
     const btn = e.target.closest('.btn-dodaj');
     if (!btn) return;
     const tr = btn.closest('tr');
@@ -168,6 +244,18 @@
     const ilo = Math.floor(Number(tr.querySelector('input').value));
     if (!p || !(ilo > 0)) return;
     dodajDoKoszyka(p, ilo);
+  });
+  // Towar już w koszyku, a ilość w wierszu inna niż w koszyku → przycisk „Aktualizuj” (klik aktualizuje koszyk).
+  $('lista').addEventListener('input', (e) => {
+    if (!e.target.matches('.dodaj input')) return;
+    const tr = e.target.closest('tr');
+    const k = wKoszyku(Number(tr.dataset.tw));
+    if (!k) return;
+    const btn = tr.querySelector('.btn-dodaj');
+    const inna = Math.floor(Number(e.target.value)) !== k.ilosc;
+    btn.textContent = inna ? 'Aktualizuj' : '✓ Zmień';
+    btn.classList.toggle('do-odswiezenia', inna);
+    btn.classList.toggle('w-koszyku', !inna);
   });
   $('lista').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && e.target.matches('.dodaj input')) e.target.closest('tr').querySelector('.btn-dodaj').click();

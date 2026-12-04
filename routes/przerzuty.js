@@ -7,18 +7,21 @@
 // Role (zamkiem jest backend, nie widocznosc ekranu - zasada 5):
 //   SKLEP - przeglad katalogu, skladanie i anulowanie zamowien: sklep, admin, biuro, magazynier,
 //   HALA  - zbiorka i wysylka MM: admin, magazynier, biuro (uczen nie wystawia MM, sklep nie
-//           zbiera z hali).
+//           zbiera z hali),
+//   CENY  - zmiana ceny Detalicznej ze strony sklepu: admin, biuro, sklep (M.ROLE_CENY).
 
 const express = require('express');
 const auth = require('../services/auth');
 const przerzuty = require('../services/przerzuty');
 const katalog = require('../services/przerzuty-katalog');
+const cenaDet = require('../services/przerzuty-cena');
 const M = require('../services/przerzuty-model');
 const { dzisLokalnie } = require('../services/sprzedaz-model');
 
 const router = express.Router();
 const SKLEP = auth.wymagajRoli('admin', 'biuro', 'magazynier', 'sklep');
 const HALA = auth.wymagajRoli('admin', 'biuro', 'magazynier');
+const CENY = auth.wymagajRoli(...M.ROLE_CENY);
 
 // Bledy serwisu niosa wlasny kod HTTP (BladPrzerzutu); reszta idzie do globalnego handlera.
 const obsluz = (fn) => async (req, res, next) => {
@@ -52,12 +55,17 @@ router.get('/katalog', SKLEP, obsluz(async (req) => {
     dni, dzis: dzisLokalnie(), sort: req.query.sort, offset: req.query.offset, limit: req.query.limit,
   });
   // ile juz jest w otwartych zamowieniach - zeby sklep nie zamawial drugi raz
-  for (const p of wynik.pozycje) {
+  const pozycje = wynik.pozycje.map(({ koszt, ...p }) => {   // koszt zakupu nie wychodzi do przegladarki - tylko marza
     const w = k.wZam.get(String(p.tw_id));
-    if (w) p.w_zamowieniu = w;
-  }
-  return { ...wynik, stan_na: new Date(k.czas).toISOString(), sprzedaz_na: k.sprzedaz_na, dni };
+    return w ? { ...p, w_zamowieniu: w } : p;
+  });
+  // przycisk edycji ceny: rola z prawem do cen i most, ktory umie zapisac Detaliczna (backend i tak sprawdza oba)
+  const cena_edycja = M.ROLE_CENY.includes(req.uzytkownik?.rola) && await cenaDet.mostUmie();
+  return { ...wynik, pozycje, cena_edycja, stan_na: new Date(k.czas).toISOString(), sprzedaz_na: k.sprzedaz_na, dni };
 }));
+
+// POST /cena-detaliczna { tw_id, cena, oczekiwana, potwierdz? } - cena Detaliczna (poziom 1) przez Sfere
+router.post('/cena-detaliczna', CENY, obsluz(async (req) => cenaDet.ustawDetaliczna(req.body || {}, kto(req))));
 
 // GET /?status=otwarte|wyslane|wszystkie
 router.get('/', SKLEP, obsluz(async (req) => {

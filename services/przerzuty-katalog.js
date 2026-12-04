@@ -2,7 +2,9 @@
 
 // Katalog dla sklepu (przerzuty K4/K4G -> MAG): kazdy towar z dostepnym stanem na K4 albo K4G,
 // z tym, czego sklep potrzebuje do decyzji: stan MAG, ostatnia dostawa, sprzedaz w sklepie
-// i w internecie, grupa, cena detaliczna, ile juz jest w otwartych zamowieniach.
+// i w internecie, grupa, ceny Detaliczna i Specjalna z marza, ile juz jest w otwartych zamowieniach.
+// Marza = marza handlowa od netto, koszt = srednia dostaw na stanie (services/cennik.js - ta sama liczba
+// co Cennik i ekran "Cena sklepu"); sam koszt nie wychodzi do przegladarki, tylko marza.
 //
 // Stany ZAWSZE z GT (Subiekt = master stanow) - kopia WMS nie mowi nic o MAG, a na K4 potrafi
 // byc nieaktualna. Zapytania do GT sa asynchroniczne (nie blokuja Zebr), zlozenie ~12 tys.
@@ -15,6 +17,9 @@ const { MAGAZYN_GT_ID } = require('../config/magazyny');
 const sprzedaz = require('./przerzuty-sprzedaz');
 const { OTWARTE } = require('./przerzuty-model');
 const zdjecia = require('./zdjecia');
+const { wycenaHurtem } = require('./cennik');
+const cenaModel = require('./cena-sklepu-model');
+const awarie = require('./awarie');
 
 const WAZNOSC_MS = 3 * 60 * 1000;
 const DOSTAWY_DNI = 120;                 // ile wstecz szukamy ostatniej dostawy (zakladka bierze 7-90 dni)
@@ -37,10 +42,11 @@ async function towaryZGt() {
       GROUP BY s.st_TowId
       HAVING SUM(CASE WHEN s.st_MagId IN (@k4, @k4g) THEN s.st_Stan - s.st_StanRez ELSE 0 END) > 0)
     SELECT t.tw_Id, t.tw_Symbol, t.tw_Nazwa, t.tw_PodstKodKresk AS ean, g.grt_Nazwa AS grupa,
-           c.tc_CenaBrutto1 AS cena, st.k4, st.k4g, st.mag
+           c.tc_CenaBrutto1 AS cena, c.tc_CenaBrutto3 AS spec, v.vat_Stawka AS vat, st.k4, st.k4g, st.mag
     FROM st
     JOIN tw__Towar t ON t.tw_Id = st.st_TowId
     LEFT JOIN tw_Cena c ON c.tc_IdTowar = t.tw_Id
+    LEFT JOIN sl_StawkaVAT v ON v.vat_Id = t.tw_IdVatSp
     LEFT JOIN sl_GrupaTw g ON g.grt_Id = t.tw_IdGrupa
     WHERE t.tw_Rodzaj = @rodzaj AND t.tw_Zablokowany = 0`, { k4, k4g, mag, rodzaj: RODZAJ_TOWAR });
   return r.recordset ?? r;
@@ -77,8 +83,32 @@ function wZamowieniach() {
   return new Map(r.map((w) => [String(w.tw), { szt: Number(w.szt), zam: String(w.zam || '').split(',').map(Number) }]));
 }
 
+// Koszt zakupu (Map tw_Id -> koszt netto > 0). Pad wyceny nie gasi katalogu - marza po prostu "—".
+async function koszty(ids) {
+  try {
+    const w = await wycenaHurtem(ids);
+    const m = new Map();
+    for (const [id, x] of w) if (x?.koszt > 0) m.set(id, Number(x.koszt));
+    return m;
+  } catch (e) {
+    awarie.blad('przerzuty', `koszt zakupu do katalogu: ${e.message}`);
+    return new Map();
+  }
+}
+
+// Ceny i marze jednego towaru (wspolne dla katalogu i latania pamieci po zmianie ceny).
+function ceny({ cena, spec, vat, koszt }) {
+  const v = vat == null ? 23 : Number(vat);
+  return {
+    cena, spec, vat: v,
+    marza: cena > 0 ? cenaModel.wycena(cena, koszt, v).marza : null,
+    marza_spec: spec > 0 ? cenaModel.wycena(spec, koszt, v).marza : null,
+  };
+}
+
 async function zbuduj() {
   const [towary, dostawy] = await Promise.all([towaryZGt(), dostawyZGt()]);
+  const koszt = await koszty(towary.map((w) => w.tw_Id));
   const sp = sprzedaz.gotowe();
   const pozycje = [];
   const widziane = new Set();
@@ -93,7 +123,8 @@ async function zbuduj() {
       nazwa: String(w.tw_Nazwa || '').trim(),
       ean: String(w.ean || '').trim() || null,
       grupa: String(w.grupa || '').trim(),
-      cena: w.cena == null ? null : Number(w.cena),
+      ...ceny({ cena: w.cena == null ? null : Number(w.cena), spec: w.spec == null ? null : Number(w.spec), vat: w.vat, koszt: koszt.get(w.tw_Id) }),
+      koszt: koszt.get(w.tw_Id) ?? null,
       k4: Math.max(Number(w.k4) || 0, 0),
       k4g: Math.max(Number(w.k4g) || 0, 0),
       mag: Number(w.mag) || 0,
@@ -127,4 +158,11 @@ async function katalog({ odswiez = false } = {}) {
   return { ...k, wZam: wZamowieniach() };
 }
 
-module.exports = { katalog };
+// Po zapisie ceny Detalicznej: podmien ja w pamieci, zeby sklep zobaczyl zmiane od razu (katalog zyje 3 min).
+function ustawCeneWPamieci(twId, cena) {
+  const p = pamiec?.pozycje.find((x) => x.tw_id === Number(twId));
+  if (p) Object.assign(p, ceny({ cena, spec: p.spec, vat: p.vat, koszt: p.koszt }));
+  return p || null;
+}
+
+module.exports = { katalog, ustawCeneWPamieci, ceny };

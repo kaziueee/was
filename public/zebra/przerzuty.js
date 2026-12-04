@@ -114,7 +114,10 @@
     }
     const box = el('prz-pozycje');
     box.innerHTML = '';
-    for (const p of z.pozycje) {
+    // zebrane i zamknięte „brakiem” na koniec (uwagi z hali 04.12) — na górze zostaje to, po co jeszcze trzeba iść;
+    // sort stabilny, więc w obu grupach dalej kolejność po lokalizacji z backendu
+    const zamknieta = (p) => (p.status === 'zebrane' || p.brak ? 1 : 0);
+    for (const p of [...z.pozycje].sort((a, b) => zamknieta(a) - zamknieta(b))) {
       const b = document.createElement('button');
       b.type = 'button';
       const st = p.status === 'zebrane' ? 'st-ok' : (p.brak ? 'st-err' : (p.zebrano ? 'st-warn' : 'st-neutral'));
@@ -145,7 +148,7 @@
     try {
       const d = await api(`/api/przerzuty/${biezace.id}/skan`, { method: 'POST', body: JSON.stringify({ kod }) });
       beep(true);
-      wejdzWPozycje(biezace.id, d.pozycja_id, true);
+      wejdzWPozycje(biezace.id, d.pozycja_id, true, true);
     } catch (e) { beep(false); komunikat(e.message, 'blad'); }
   }
 
@@ -170,14 +173,27 @@
   }
 
   // --- poziom 3: pozycja ---
-  function wejdzWPozycje(id, pid, potwierdzone) {
+  // zeSkanu = weszliśmy skanem towaru (to już jedna zeskanowana sztuka) — wtedy pozycja na 1 szt. zatwierdza się sama.
+  // Celowo NIE w stanie historii: powrót Wstecz/Dalej na pozycję niczego sam nie pobiera.
+  function wejdzWPozycje(id, pid, potwierdzone, zeSkanu = false) {
     const stan = { v: 'przerzuty', poziom: 'pozycja', id, pid, potw: !!potwierdzone };
     if (history.state?.poziom === 'pozycja') history.replaceState(stan, '');
     else history.pushState(stan, '');
-    otworzPozycje(stan);
+    otworzPozycje(stan, zeSkanu);
   }
 
-  async function otworzPozycje(stan) {
+  // Auto-zatwierdzenie (uwagi z hali 04.12): gdy zeskanowanych sztuk jest tyle, ile zostało do zebrania (1 skan przy
+  // 1 szt., 2 skany przy 2 szt.), pobranie idzie samo — bez dotykania „Pobrane”. Tylko po skanie (potwierdzone)
+  // i tylko gdy wybrane źródło ma tyle sztuk; inaczej magazynier wybiera źródło / ilość sam.
+  function autoZatwierdz() {
+    const p = poz?.dane?.pozycja;
+    const wyb = poz?.dane?.zrodla.find((s) => s.klucz === poz.wybrany);
+    const ile = poz?.ilosc || 1;
+    if (!p || !wyb || !poz.potwierdzone || biezace?.status === 'wyslane') return;
+    if (p.zostalo > 0 && ile >= p.zostalo && ile <= wyb.zostalo) pobierz();
+  }
+
+  async function otworzPozycje(stan, zeSkanu = false) {
     pokazSekcje('pozycja');
     komunikat('');
     poz = { id: stan.id, pid: stan.pid, potwierdzone: !!stan.potw, wybrany: null, dane: null };
@@ -187,6 +203,7 @@
     try {
       poz.dane = await api(`/api/przerzuty/${stan.id}/pozycje/${stan.pid}/zrodla`);
       rysujPozycje();
+      if (zeSkanu) autoZatwierdz();
     } catch (e) { el('prz-zrodla').innerHTML = ''; komunikat(e.message, 'blad'); }
   }
 
@@ -217,16 +234,18 @@
     for (const s of zr) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = `lista-poz mag-${s.magazyn.toLowerCase()} ${s.klucz === poz.wybrany ? 'wybrana' : ''} ${s.zostalo <= 0 ? 'zrodlo-puste' : ''}`;
+      // kompaktowa linia (uwagi z hali 04.12): trasę i tak wyznacza lista po lokalizacji, tu tylko potwierdzenie miejsca
+      b.className = `lista-poz prz-zr mag-${s.magazyn.toLowerCase()} ${s.klucz === poz.wybrany ? 'wybrana' : ''} ${s.zostalo <= 0 ? 'zrodlo-puste' : ''}`;
       // stan bez miejsca w WMS: na pierwszym planie adres z pól GT (tam człowiek go szuka), WMS tylko w podpisie
       const gtTekst = d.pola_gt?.k4;
       const glowny = s.typ === 'lok' ? s.kod
         : (s.rodzaj === 'nieprzypisane' ? (gtTekst || 'bez miejsca') : s.etykieta.replace(/^K4 /, ''));
-      const podpis = s.typ === 'lok' ? 'półka K4'
-        : (s.rodzaj === 'nieprzypisane' ? (gtTekst ? 'wg pól GT — WMS nie zna miejsca' : 'ani WMS, ani GT nie wie gdzie') : 'leży poza półką');
+      const podpis = s.typ === 'lok' ? 'półka'
+        : (s.rodzaj === 'nieprzypisane' ? (gtTekst ? 'wg GT' : 'nikt nie wie gdzie') : 'poza półką');
       // duży kod tylko dla MIEJSCA (półka albo adres z pól GT); źródło-dokument („przywózka · MM 77/2026”) zwykłą czcionką
       const toMiejsce = s.typ === 'lok' || (s.rodzaj === 'nieprzypisane' && !!gtTekst);
-      b.innerHTML = `<span class="poz-glowna"><span class="poz-kod ${toMiejsce ? 'prz-zr-kod' : ''}">${esc(glowny)}</span><span class="poz-podpis">${podpis}${s.pobrano ? ` · już wziąłeś ${s.pobrano}` : ''}</span></span>`
+      b.innerHTML = `<span class="poz-glowna"><span class="poz-kod ${toMiejsce ? 'prz-zr-kod' : ''}">${esc(glowny)}</span>`
+        + `<span class="poz-podpis">${podpis}${s.pobrano ? ` · wziąłeś ${s.pobrano}` : ''}</span></span>`
         + `<span class="poz-prawa"><span class="poz-ilosc">${s.zostalo}</span><span class="poz-podpis">szt.</span></span>`;
       b.addEventListener('click', () => { if (s.zostalo > 0) { poz.wybrany = s.klucz; rysujPozycje(); } });
       box.appendChild(b);
@@ -271,9 +290,10 @@
         el('prz-pobierz').disabled = !(poz.dane.zrodla.some((s) => s.klucz === poz.wybrany) && poz.dane.pozycja.zostalo > 0);
         el('prz-pobierz').textContent = 'Pobrane ✓';
         el('prz-pobierz').classList.remove('prz-bez-skanu');
+        autoZatwierdz();
         el('prz-poz-skan').placeholder = 'Potwierdzone ✓ (skanuj następny)';
       } else {
-        wejdzWPozycje(poz.id, d.pozycja_id, true);
+        wejdzWPozycje(poz.id, d.pozycja_id, true, true);
       }
     } catch (e) { beep(false); komunikat(e.message, 'blad'); }
   }

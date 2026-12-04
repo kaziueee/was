@@ -458,13 +458,13 @@ Most umiał tylko zakładać komplety. Doszła edycja (`Services/SferaKompletEdy
 
 Rozmontowanie w Subiekcie oddaje składniki według **aktualnego** `tw_Komplet`, nie według tego, z czego zestaw zmontowano. Przed zmianą składu sprawdź stan kompletu na K4; jeśli > 0: (1) skład jeszcze stary (albo przywróć usunięty składnik), (2) rozmontuj wszystkie sztuki i sprawdź PW, (3) zmień skład, (4) zmontuj tyle, ile trzeba pod otwarte ZK. Inaczej usunięty składnik „znika” ze stanu w papierach, choć leży na półce.
 
-## Nerf: blastery + tarcza / cele / strzałki — 18 zestawów (2026-12-03)
+## Nerf: blastery + tarcza / cele / strzałki — 19 zestawów (2026-12-03/04)
 
 **Analiza przed wyborem** (FS 365 dni, ok. 200 istniejących zestawów Nerf, średnia sprzedaż na zestaw): cele + strzałki (+opaska) 42 szt., tarcza + strzałki 35, sama tarcza 23, opaska + strzałki 22, same strzałki 15, pełny (kamizelka/okulary/bandana) 10. Przy blasterach Elite zestawy sprzedają w sumie 1–4× tyle co sam blaster (NERF0423: 299 vs 1369). Zestawy N1 słabo (3–24 szt./rok). **Stan liczony K4+K4G+MAG+LS (mag 4, 8, 1, 6)** — pierwsza wersja analizy pominęła K4G (mag 8) i zaniżyła stany (np. NERF4107 4 zamiast 332).
 
 Decyzje usera: blastery N1 tylko z tarczą (Jadestrike, Cobaltfury, Flarefusion, Triple Action, Frostfusion), para Jadestrike + Cobaltfury z tarczą i NERF8639 (50 strzałek N1); zwykła tarcza NERCHITAREL (nie z siatką). Elite: wariant Z1 = cele NERCEL1 + 3× NERCHIELIT10 (+ opaska NEROPA200 przy Corrupterze, Claw i Fortnite HR; Sharkfire 2× strzałki), Z2 = NERCHITAREL + 3× NERCHIELIT10.
 
-Sklep (poz. 3) = suma Specjalnych × 0,95 w dół do ,99; reszta poziomów = suma składników. Wymiary: pudło blastera + warstwa dodatków na wierzchu. `bez_wagi` (akcesoria nie mają wag opakowań w GT). Grupa 419, lokalizacja z pierwszego składnika (`lokalizacje-zestawow.js`). EAN-y z arkusza „eany GS1”, wiersze 596–613.
+Sklep (poz. 3) = suma Specjalnych × 0,95 w dół do ,99; reszta poziomów = suma składników. Wymiary: pudło blastera + warstwa dodatków na wierzchu. `bez_wagi` (akcesoria nie mają wag opakowań w GT). Grupa 419, lokalizacja z pierwszego składnika (`lokalizacje-zestawow.js`). EAN-y z arkusza „eany GS1”, wiersze 596–614.
 
 | Symbol | tw_Id | Skład | Sklep | EAN |
 |---|---|---|---|---|
@@ -482,9 +482,12 @@ Sklep (poz. 3) = suma Specjalnych × 0,95 w dół do ,99; reszta poziomów = sum
 | NERFG3142Z1 | 96962 | Flarefusion + tarcza | 103,99 | 5900805605989 |
 | NERF9840Z1 | 96961 | Triple Action Pack + tarcza | 122,99 | 5900805605996 |
 | NERG3157Z1 | 96966 | Frostfusion + tarcza | 127,99 | 5900805606009 |
+| NERF8621Z4 | 96969 | Pinpoint + tarcza (dopisany 04.12) | 98,99 | 5900805606054 |
 | NERF4107Z1 | 96953 | Fortnite HR + cele + 30 strz + opaska | 190,99 | 5900805606016 |
 | NERF4107Z2 | 96954 | Fortnite HR + tarcza + 30 strz | 205,99 | 5900805606023 |
 | NERE8964Z1 | 96949 | Infantry Pack + cele + 30 strz | 124,99 | 5900805606030 |
 | NERE8964Z2 | 96950 | Infantry Pack + tarcza + 30 strz | 148,99 | 5900805606047 |
 
-NERE8964 (sam Infantry Pack) nie ma oferty na Allegro — jest tylko na eMAG, Empiku i Kauflandzie. Do zrobienia: karty sklepu, miniatury, Allegro.
+NERE8964 (sam Infantry Pack) nie ma oferty na Allegro — jest tylko na eMAG, Empiku i Kauflandzie. NERF8621Z4: istniejący NERF8621Z1 (Pinpoint + tarcza + 3× NERF8636 za 99,99) ma strzałki N1 10 szt. na wyczerpaniu (5 szt.), stąd osobny zestaw bez strzałek.
+
+Miniatury (19 szt., 1000×1000) leżą w `miniatury-nerf/` w worktree — każda pokazuje wszystkie strzałki zestawu (własne z pudełka blastera w ich kolorze + dokładane). Do zrobienia: karty sklepu, Allegro.

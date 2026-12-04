@@ -112,7 +112,15 @@ async function wykonajRuchGTWewn(ruchId) {
     }
   }
 
-  if (!grupowy && ruch.typ === 'MM' && !ruch.dok_gt_numer) {
+  // Przywozka ze sklepu (PRZYW<nr>-MAG) idzie WYLACZNIE jednym MM grupowym: pojedynczy MM dostalby klucz
+  // 'WMS-RUCH:<id>', ktorego strefa przywozek na K4 nie widzi (gt-dokumenty), i towar zniknalby z rozkladania.
+  const tylkoGrupowo = /^PRZYW\d+-/.test(ruch.mm_grupa || '');
+  if (tylkoGrupowo && !grupowy && ruch.typ === 'MM' && !ruch.dok_gt_numer) {
+    dokOk = false;
+    bladDok = 'Most do Subiekta nie odpowiada albo nie umie MM wielopozycyjnych (wymaga aktualizacji).';
+  }
+
+  if (!grupowy && !tylkoGrupowo && ruch.typ === 'MM' && !ruch.dok_gt_numer) {
     // Zrodlo bez lokalizacji WMS: magazyn zewnetrzny (przyjecie z MAG/LS) albo nieprzypisana
     // pula magazynu WMS (dostawa lezy wg GT na K4, nie ma jeszcze miejsca w WMS).
     const magazynZrodlowy = zrodlo ? zrodlo.magazyn : (ruch.mag_zrodlo_zewnetrzny || ruch.mag_zrodlo_pula);
@@ -188,7 +196,7 @@ async function wykonajRuchGTWewn(ruchId) {
           operator: ruch.operator,
           // klucz idempotencji + kto/kiedy -> dok_Uwagi (data_ruchu = realny czas przesuniecia)
           uwagi: gtDokumenty.budujUwagiMM(ruchId, ruch.operator, ruch.data_ruchu,
-            ruch.przerzut_id ? dopisekPrzerzutu(ruch.przerzut_id, magazynDocelowy) : null),
+            dopisekRuchu(ruch, magazynDocelowy)),
         });
 
         if (odpowiedz.ok && odpowiedz.dane?.sukces) {
@@ -275,9 +283,12 @@ async function wykonajRuchGTWewn(ruchId) {
   return db.prepare('SELECT * FROM ruchy WHERE id = ?').get(ruchId);
 }
 
-// Opis w Uwagach MM z przerzutu: "Przerzut #12 do MAG".
-function dopisekPrzerzutu(przerzutId, magC) {
-  return `Przerzut #${przerzutId} do ${magC}`;
+// Opis w Uwagach MM: przerzut do sklepu "Przerzut #12 do MAG", przywozka ze sklepu "Przywozka #7 ze sklepu na K4"
+// (rozpoznana po grupie PRZYW<nr>-MAG, przerzuty-model.grupaPrzywozki). null = zwykly ruch.
+function dopisekRuchu(ruch, magC) {
+  const przyw = /^PRZYW(\d+)-/.exec(ruch.mm_grupa || '');
+  if (przyw) return `Przywozka #${przyw[1]} ze sklepu na ${magC}`;
+  return ruch.przerzut_id ? `Przerzut #${ruch.przerzut_id} do ${magC}` : null;
 }
 
 // --- MM grupowe ---------------------------------------------------------------------------------
@@ -295,6 +306,11 @@ function dopisekPrzerzutu(przerzutId, magC) {
 const grupyWToku = new Map();
 const ostatniBladGrupy = new Map();   // grupa -> { czas, blad }
 const PAUZA_PO_BLEDZIE_MS = 60 * 1000;
+
+// Reczne "Ponow" (strona sklepu) - czlowiek wlasnie kliknal, minutowa pauza po bledzie nie ma go blokowac.
+function wyczyscPauzeGrupy(grupa) {
+  ostatniBladGrupy.delete(grupa);
+}
 
 function dokumentGrupy(grupa) {
   if (grupyWToku.has(grupa)) return grupyWToku.get(grupa);
@@ -364,7 +380,8 @@ async function dokumentGrupyWewn(grupa) {
   const sumy = new Map();
   for (const r of ruchy) sumy.set(String(r.artykul_gt_id), (sumy.get(String(r.artykul_gt_id)) || 0) + Number(r.ilosc));
   const pozycje = [...sumy].map(([artykul_gt_id, ilosc]) => ({ artykul_gt_id, ilosc }));
-  const dopisek = `${pierwszy.przerzut_id ? `${dopisekPrzerzutu(pierwszy.przerzut_id, magC)} · ` : ''}${sumy.size} poz. (ruchy #${ids[0]}–#${ids[ids.length - 1]})`;
+  const opisGrupy = dopisekRuchu(pierwszy, magC);
+  const dopisek = `${opisGrupy ? `${opisGrupy} · ` : ''}${sumy.size} poz. (ruchy #${ids[0]}–#${ids[ids.length - 1]})`;
   const odpowiedz = await gtBridge.wystawMM({
     artykul_gt_id: '', ilosc: 0,   // celowo puste - stary most bez 'pozycje' sypnie sie, zamiast wystawic 1 pozycje
     pozycje,
@@ -399,4 +416,4 @@ async function dokumentGrupyWewn(grupa) {
   return { blad };
 }
 
-module.exports = { wykonajRuchGT };
+module.exports = { wykonajRuchGT, wyczyscPauzeGrupy };

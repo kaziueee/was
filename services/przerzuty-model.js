@@ -106,6 +106,26 @@ const SORTY_KOLUMN = {
   spec: (a, b) => (b.spec || 0) - (a.spec || 0),
 };
 
+// --- Przywozka ze sklepu na K4 (MAG -> K4, 2026-12-04) ---
+// Ile przywiezc jednego towaru z listy "Do przywiezienia z MAG" (stany jak w gt-produkty: { K4: {ilosc, rezerwacja}, ... }):
+// brak na K4 = rezerwacje K4 - (stan K4 + stan K4G) - to, czego hala nie pokryje nawet z palet - plus sztuki
+// na zestawy do zmontowania (plan montazu kaze je wiezc z MAG). Nigdy wiecej niz MAG ma dostepne
+// (stan - rezerwacje MAG, zasada 6 - inaczej Sfera odrzuci MM).
+function potrzebaPrzywozki(stany, naZestawy = 0) {
+  const n = (m, k) => Math.max(Number(stany?.[m]?.[k]) || 0, 0);
+  const brak = Math.max(n('K4', 'rezerwacja') - n('K4', 'ilosc') - n('K4G', 'ilosc'), 0);
+  const magDost = Math.max(n('MAG', 'ilosc') - n('MAG', 'rezerwacja'), 0);
+  return { potrzeba: Math.min(brak + Math.max(Number(naZestawy) || 0, 0), magDost), brak, na_zestawy: Math.max(Number(naZestawy) || 0, 0), mag_dost: magDost };
+}
+
+// Grupa MM przywozki: jeden dokument MAG -> K4 na wysylke. Klucz w Uwagach 'WMS-RUCH:PRZYW7-MAG' - zapytania
+// o przywozki na K4 (gt-dokumenty) przepuszczaja WLASNIE ten prefiks, bo towar przyjezdza bez polki i ma trafic
+// do strefy przywozek do rozlozenia (wlasne MM 'WMS-RUCH:<id>' z /ruchy/przyjecie kladzie od razu na polke).
+const PREFIKS_PRZYWOZKI = 'PRZYW';
+function grupaPrzywozki(id) {
+  return `${PREFIKS_PRZYWOZKI}${Number(id)}-MAG`;
+}
+
 // Cena Detaliczna sklepu stacjonarnego (poziom 1) - zmienia ja strona /sklep/ (2026-12-04).
 const POZIOM_DETALICZNA = 1;
 const ROLE_CENY = ['admin', 'biuro', 'sklep'];   // magazynier zbiera, ale cen nie zmienia
@@ -215,7 +235,7 @@ function grupaMM(przerzutId, magazyn) {
 }
 
 module.exports = {
-  grupaMM, POZIOM_DETALICZNA, ROLE_CENY,
+  grupaMM, POZIOM_DETALICZNA, ROLE_CENY, potrzebaPrzywozki, grupaPrzywozki, PREFIKS_PRZYWOZKI,
   STATUSY, OTWARTE, WIDOKI, NOWOSCI_DNI, NOWY_TOWAR_DNI, HIT_MIN_SZT,
   zlozTekst, pasujeDoFrazy, dniMiedzy, propozycja, wWidoku, filtrujKatalog,
   stanPozycji, podsumujZbiorke, porownajZbiorke, sprawdzPobrania,

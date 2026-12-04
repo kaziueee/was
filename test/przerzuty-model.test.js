@@ -88,3 +88,15 @@ test('grupaMM: jeden dokument na zamówienie i magazyn źródłowy, klucz bez zn
   assert.equal(M.grupaMM(3, 'K4%_'), 'PRZ3-K4');
   assert.notEqual(M.grupaMM(1, 'K4'), M.grupaMM(1, 'K4G'));
 });
+
+test('przywózka: brak na K4 ponad K4+K4G plus zestawy, nie więcej niż dostępne na MAG', () => {
+  const st = (k4, rez, k4g, mag, magRez = 0) => ({ K4: { ilosc: k4, rezerwacja: rez }, K4G: { ilosc: k4g }, MAG: { ilosc: mag, rezerwacja: magRez } });
+  assert.equal(M.potrzebaPrzywozki(st(0, 3, 0, 10)).potrzeba, 3);
+  assert.equal(M.potrzebaPrzywozki(st(1, 3, 1, 10)).potrzeba, 1, 'K4G pokrywa część — zjedzie z palet');
+  assert.equal(M.potrzebaPrzywozki(st(0, 3, 0, 2)).potrzeba, 2, 'najwyżej tyle, ile jest na MAG');
+  assert.equal(M.potrzebaPrzywozki(st(0, 3, 0, 5, 4)).potrzeba, 1, 'rezerwacje MAG blokują (zasada 6)');
+  assert.equal(M.potrzebaPrzywozki(st(5, 2, 0, 10), 4).potrzeba, 4, 'składnik zestawu bez braku na K4');
+  assert.equal(M.potrzebaPrzywozki(st(0, 0, 0, 0)).potrzeba, 0);
+  assert.equal(M.grupaPrzywozki(7), 'PRZYW7-MAG');
+  assert.ok(!M.grupaMM(12, 'K4').startsWith(M.PREFIKS_PRZYWOZKI), 'klucz przerzutu do sklepu nie łapie się na filtr przywózek');
+});

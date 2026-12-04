@@ -12,8 +12,12 @@ const DOMYSLNY_INTERWAL_MS = 5 * 60 * 1000; // 5 minut
 
 // Probuje ponowic kazdy ruch 'pending' (od najstarszego). Bledy pojedynczych
 // ruchow nie przerywaja calosci - zostaja zapisane w blad_opis przez wykonajRuchGT.
+// WYJATEK: przywozki ze sklepu (grupa PRZYW<nr>-MAG) - nieudana wysylka czeka w "Niewyslanych" na stronie
+// sklepu na reczne "Ponow" albo "Anuluj" (decyzja usera 2026-12-04). Automatyczne ponowienie po godzinie
+// wystawiloby MM, ktory ktos w miedzyczasie zrobil recznie w Subiekcie - towar pojechalby dwa razy.
 async function ponowPendingRuchy() {
-  const pending = db.prepare("SELECT id FROM ruchy WHERE status = 'pending' ORDER BY data_ruchu ASC").all();
+  const pending = db.prepare(`SELECT id FROM ruchy WHERE status = 'pending'
+    AND (mm_grupa IS NULL OR mm_grupa NOT LIKE 'PRZYW%') ORDER BY data_ruchu ASC`).all();
   for (const { id } of pending) {
     try {
       await wykonajRuchGT(id);

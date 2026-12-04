@@ -77,11 +77,15 @@
     stan.grupa = '';
     for (const b of document.querySelectorAll('#zakladki button')) b.classList.toggle('wl', b.dataset.widok === w);
     const zam = w === 'zamowienia';
-    $('sekcja-katalog').classList.toggle('hidden', zam);
+    const przyw = w === 'przywozka';
+    $('sekcja-katalog').classList.toggle('hidden', zam || przyw);
     $('sekcja-zamowienia').classList.toggle('hidden', !zam);
+    $('sekcja-przywozka').classList.toggle('hidden', !przyw);
+    document.body.classList.toggle('widok-przywozka', przyw);   // koszyk zamówień nic tu nie znaczy
     komunikat('');
     try { localStorage.setItem('sklep_widok', w); } catch { /* bez pamięci */ }
     if (zam) { wczytajZamowienia(); return; }
+    if (przyw) { wczytajPrzywozke(); return; }
     $('f-dni').classList.toggle('hidden', w !== 'nowosci');
     // w „Hitach” i „Sprzedanych u nas” brak na MAG wynika z definicji zakładki — przełącznik tylko by mylił
     $('f-brak-wrap').classList.toggle('hidden', w === 'hity' || w === 'sklep');
@@ -420,6 +424,242 @@
     } catch { /* licznik nie jest ważny */ }
   }
 
+  // --- przywózka ze sklepu na K4 (MAG -> K4) ---
+  // Lista z /api/przerzuty/przywozka (to, czego K4 brakuje, a jest na MAG). Znalezione sztuki trzymamy w localStorage
+  // tej przeglądarki, dopóki MM nie wyjdzie (kompletowanie bywa przerywane). Wysłać można pełne albo niepełne MM.
+  const PW_KLUCZ = 'sklep_przywozka_v1';
+  const pw = { pozycje: [], znalezione: wczytajZnalezione(), wysylka: false };
+  function wczytajZnalezione() {
+    try { return JSON.parse(localStorage.getItem(PW_KLUCZ) || '{}') || {}; } catch { return {}; }
+  }
+  function zapiszZnalezione() {
+    try { localStorage.setItem(PW_KLUCZ, JSON.stringify(pw.znalezione)); } catch { /* tylko w pamięci */ }
+  }
+  const pwIle = (tw) => Number(pw.znalezione[tw]?.ilosc) || 0;
+  const zdjecieDuze = (tw) => `<img class="zdj pw-zdj" src="/api/produkty/${Number(tw)}/zdjecie" alt="" loading="lazy" data-podglad="${Number(tw)}">`;
+
+  async function wczytajPrzywozke() {
+    $('pw-lista').innerHTML = '<p class="pusto">Ładuję listę z Subiekta…</p>';
+    try {
+      const d = await api('/api/przerzuty/przywozka');
+      pw.pozycje = d.pozycje;
+      // znalezione towary, których już nie ma na liście (ktoś przywiózł inną drogą) — nie trzymamy
+      for (const tw of Object.keys(pw.znalezione)) if (!pw.pozycje.some((p) => p.tw_id === Number(tw))) delete pw.znalezione[tw];
+      zapiszZnalezione();
+      rysujPrzywozke();
+      ustawLicznikPrzywozki(pw.pozycje.length);
+      if (d.zestawy_blad) komunikat('Nie udało się policzyć składników zestawów — lista może być niepełna.', 'info');
+    } catch (e) {
+      $('pw-lista').innerHTML = '';
+      komunikat(e.message);
+    }
+    wczytajHistoriePrzywozek();
+    fokusSkan();
+  }
+
+  function rysujPrzywozke() {
+    const box = $('pw-lista');
+    if (!pw.pozycje.length) {
+      box.innerHTML = '<p class="pusto">Hala ma wszystko, czego potrzebuje — nic nie trzeba wysyłać. 🎉</p>';
+    } else {
+      box.innerHTML = pw.pozycje.map((p) => {
+        const ile = pwIle(p.tw_id);
+        const st = ile >= p.potrzeba ? 'pw-ok' : ile > 0 ? 'pw-czesc' : '';
+        const dlaczego = [p.brak_k4 ? `brakuje na hali ${p.brak_k4}` : '', p.na_zestawy ? `na zestawy ${p.na_zestawy}` : '',
+          p.w_drodze ? `już wysłane ${p.w_drodze} (czeka na Subiekta)` : ''].filter(Boolean).join(' · ');
+        return `<div class="pw-karta ${st}" data-tw="${p.tw_id}">
+          ${zdjecieDuze(p.tw_id)}
+          <div class="pw-opis">
+            <div class="pw-nazwa">${esc(p.nazwa)}</div>
+            <div class="t-meta">${esc(p.symbol)}${p.ean ? ` · EAN ${esc(p.ean)}` : ' · <b>bez EAN-u</b>'}${p.grupa ? ' · ' + esc(p.grupa) : ''}</div>
+            <div class="male">${esc(dlaczego)} · na MAG ${szt(p.mag)}</div>
+          </div>
+          <div class="pw-ile">
+            <div class="pw-licz"><b>${ile}</b> / ${p.potrzeba}</div>
+            <div class="pw-ster">
+              <button type="button" data-pw="minus" title="o jedną mniej">−</button>
+              <button type="button" data-pw="plus" title="o jedną więcej">+</button>
+              <button type="button" data-pw="mam" class="pw-mam" title="Potwierdź ręcznie — mam wszystkie sztuki">Mam</button>
+            </div>
+            ${pw.znalezione[p.tw_id]?.reczne ? '<div class="male">potwierdzone ręcznie</div>' : ''}
+          </div>
+        </div>`;
+      }).join('');
+    }
+    rysujStopkePrzywozki();
+  }
+
+  function rysujStopkePrzywozki() {
+    const n = pw.pozycje.length;
+    const pelne = pw.pozycje.filter((p) => pwIle(p.tw_id) >= p.potrzeba).length;
+    const jakies = pw.pozycje.filter((p) => pwIle(p.tw_id) > 0).length;
+    const sztuk = pw.pozycje.reduce((s, p) => s + pwIle(p.tw_id), 0);
+    $('pw-podsum').innerHTML = n ? `Znalezione: <b>${pelne}</b> z ${n} pozycji · ${sztuk} szt.` : '';
+    const btn = $('pw-wyslij');
+    const wszystko = n > 0 && pelne === n;
+    btn.disabled = pw.wysylka || !jakies;
+    btn.classList.toggle('pw-niepelne', jakies > 0 && !wszystko);
+    btn.textContent = wszystko ? `Wyślij MM na K4 (${sztuk} szt.)` : jakies ? `Wyślij niepełne MM (${jakies} z ${n} poz.)` : 'Wyślij MM';
+  }
+
+  function ustawIle(tw, ilosc, reczne = false) {
+    const p = pw.pozycje.find((x) => x.tw_id === Number(tw));
+    if (!p) return;
+    const ile = Math.max(0, Math.min(Math.floor(ilosc), p.mag_dost || p.potrzeba));
+    if (ile <= 0) delete pw.znalezione[tw];
+    else pw.znalezione[tw] = { ilosc: ile, reczne: reczne || !!pw.znalezione[tw]?.reczne };
+    zapiszZnalezione();
+    rysujPrzywozke();
+  }
+
+  $('pw-lista').addEventListener('click', (e) => {
+    const img = e.target.closest('[data-podglad]');
+    if (img) { pokazPodglad(img.dataset.podglad); return; }
+    const b = e.target.closest('[data-pw]');
+    if (!b) return;
+    const tw = Number(b.closest('.pw-karta').dataset.tw);
+    const p = pw.pozycje.find((x) => x.tw_id === tw);
+    if (b.dataset.pw === 'plus') ustawIle(tw, pwIle(tw) + 1, true);
+    else if (b.dataset.pw === 'minus') ustawIle(tw, pwIle(tw) - 1);
+    else if (b.dataset.pw === 'mam') ustawIle(tw, p.potrzeba, true);
+    fokusSkan();
+  });
+
+  // Skaner przy komputerze wpisuje kod i Enter. Towar rozpoznaje backend (tw_Id wg Subiekta).
+  function fokusSkan() { if (stan.widok === 'przywozka' && !document.activeElement?.matches('input:not(#pw-skan), textarea')) $('pw-skan').focus(); }
+  let audio = null;
+  function dzwiek(ok) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = ok ? 1200 : 300; g.gain.value = 0.08;
+      o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + (ok ? 0.08 : 0.35));
+    } catch { /* bez dźwięku */ }
+  }
+  $('pw-skan').addEventListener('keydown', async (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const kod = $('pw-skan').value.trim();
+    $('pw-skan').value = '';
+    if (!kod) return;
+    try {
+      const t = await api('/api/przerzuty/przywozka/skan', { method: 'POST', body: JSON.stringify({ kod }) });
+      const p = pw.pozycje.find((x) => x.tw_id === t.tw_id);
+      if (!p) { dzwiek(false); komunikat(`${t.symbol} — ${t.nazwa}: tego towaru nie ma na liście do przywiezienia.`); return; }
+      // podwójny skan tej samej sztuki nie może wysłać za dużo — ponad potrzebę tylko świadomie, przyciskiem „+”
+      if (pwIle(p.tw_id) >= p.potrzeba) { dzwiek(false); komunikat(`${p.symbol}: masz już wszystkie potrzebne sztuki (${p.potrzeba}). Więcej dodasz przyciskiem „+”.`, 'info'); return; }
+      komunikat('');
+      ustawIle(p.tw_id, pwIle(p.tw_id) + 1);
+      dzwiek(true);
+      const karta = document.querySelector(`.pw-karta[data-tw="${p.tw_id}"]`);
+      if (karta) { karta.scrollIntoView({ block: 'center', behavior: 'smooth' }); karta.classList.add('pw-blysk'); setTimeout(() => karta.classList.remove('pw-blysk'), 900); }
+    } catch (err) {
+      dzwiek(false);
+      komunikat(err.message);
+    }
+  });
+
+  $('pw-wyczysc').addEventListener('click', () => {
+    if (Object.keys(pw.znalezione).length && !confirm('Wyczyścić wszystko, co zostało oznaczone jako znalezione?')) return;
+    pw.znalezione = {}; zapiszZnalezione(); rysujPrzywozke(); fokusSkan();
+  });
+  $('pw-odswiez').addEventListener('click', wczytajPrzywozke);
+
+  $('pw-wyslij').addEventListener('click', async () => {
+    const braki = pw.pozycje.filter((p) => pwIle(p.tw_id) < p.potrzeba);
+    if (braki.length) {
+      const lista = braki.slice(0, 15).map((p) => `• ${p.symbol} ${p.nazwa}: ${pwIle(p.tw_id)} z ${p.potrzeba}`).join('\n');
+      if (!confirm(`Wysłać NIEPEŁNE MM na K4?\n\nNie znaleziono:\n${lista}${braki.length > 15 ? `\n… i ${braki.length - 15} więcej` : ''}\n\nTo, czego brakuje, zostanie na liście.`)) return;
+    }
+    pw.wysylka = true;
+    rysujStopkePrzywozki();
+    try {
+      const d = await api('/api/przerzuty/przywozka/wyslij', { method: 'POST', body: JSON.stringify({
+        pozycje: pw.pozycje.map((p) => ({ tw_id: p.tw_id, potrzeba: p.potrzeba, ilosc: pwIle(p.tw_id), reczne: !!pw.znalezione[p.tw_id]?.reczne })),
+        uwagi: $('pw-uwagi').value.trim() || null,
+      }) });
+      pw.znalezione = {}; zapiszZnalezione();
+      $('pw-uwagi').value = '';
+      if (d.wyslana) {
+        komunikat(`Przywózka #${d.id} wysłana: ${d.dokumenty.join(', ')} · ${d.szt} szt. MAG → K4${d.pelna ? '' : ` (niepełna — brakowało ${d.braki.length} poz.)`}.`, 'ok');
+      } else {
+        komunikat(`Przywózka #${d.id} NIE została wysłana — Subiekt nie wystawił MM: ${d.blad || 'brak odpowiedzi'}. Czeka w „Niewysłanych” poniżej: spróbuj „Ponów próbę” albo anuluj i zrób MM ręcznie w Subiekcie.`);
+      }
+      await wczytajPrzywozke();
+    } catch (e) {
+      komunikat(e.message);
+    } finally {
+      pw.wysylka = false;
+      rysujStopkePrzywozki();
+    }
+  });
+
+  async function wczytajHistoriePrzywozek() {
+    const box = $('pw-historia');
+    try {
+      const d = await api('/api/przerzuty/przywozka/historia?limit=20');
+      // niewysłane osobno, na górze: każda czeka na decyzję człowieka (Ponów / Anuluj) — job ich nie ponawia
+      const nie = d.przywozki.filter((z) => z.stan === 'niewyslana');
+      $('pw-niewyslane').innerHTML = nie.length ? `<h3 class="pw-h pw-h-nie">Niewysłane (${nie.length})</h3>` + nie.map((z) => `
+        <div class="pw-nie" data-id="${z.id}">
+          <div><b>#${z.id}</b> · ${z.pozycje.filter((p) => p.ilosc > 0).length} poz. · ${z.szt} szt. · <span class="male">${esc(z.wyslal || '')} · ${czas(z.wyslano)}</span>
+            <div class="male">${esc(z.pozycje.filter((p) => p.ilosc > 0).map((p) => `${p.symbol} ×${p.ilosc}`).join(', '))}</div>
+            <div class="brak-txt pw-nie-blad">${esc(z.blad || 'MM jeszcze nie powstał')}</div></div>
+          <div class="pw-nie-akcje">
+            <button type="button" class="btn-glowny" data-pw-ponow="${z.id}" ${z.w_toku ? 'disabled' : ''}>${z.w_toku ? 'Wysyłam…' : 'Ponów próbę'}</button>
+            <button type="button" class="btn-cichy" data-pw-anuluj="${z.id}">Anuluj</button>
+          </div>
+        </div>`).join('') : '';
+      const reszta = d.przywozki.filter((z) => z.stan !== 'niewyslana');
+      if (!reszta.length) { box.innerHTML = '<p class="pusto">Nic jeszcze nie wysłano.</p>'; return; }
+      box.innerHTML = reszta.map((z) => {
+        const braki = z.pozycje.filter((p) => p.ilosc < p.potrzeba);
+        const dok = z.dokumenty.length ? esc(z.dokumenty.join(', ')) : '';
+        const chip = z.stan === 'anulowana' ? '<span class="chip st-anulowane">anulowana</span>'
+          : `<span class="chip ${z.pelna ? 'st-wyslane' : 'st-w_zbiorce'}">${z.pelna ? 'pełna' : 'niepełna'}</span>`;
+        return `<details class="zam pw-hist">
+          <summary class="zam-nag"><span class="zam-nr">#${z.id}</span>
+            ${chip}
+            <span>${z.pozycje.filter((p) => p.ilosc > 0).length} poz. · ${z.szt} szt.</span><span>${dok}</span>
+            <span class="male">${esc(z.wyslal || '')} · ${czas(z.wyslano)}</span></summary>
+          <div class="zam-szcz">${z.uwagi ? `<p class="male">Uwagi: ${esc(z.uwagi)}</p>` : ''}
+            <table><thead><tr><th>Towar</th><th class="num">Potrzeba</th><th class="num">Wysłano</th><th></th></tr></thead><tbody>
+            ${z.pozycje.map((p) => `<tr><td>${esc(p.nazwa)}<div class="male">${esc(p.symbol)}</div></td><td class="num">${p.potrzeba}</td><td class="num">${p.ilosc}</td>
+              <td>${p.ilosc < p.potrzeba ? `<span class="brak-txt">nie znaleziono ${p.potrzeba - p.ilosc}</span>` : (p.reczne ? '<span class="male">ręcznie</span>' : '')}</td></tr>`).join('')}
+            </tbody></table>${braki.length ? '' : ''}</div></details>`;
+      }).join('');
+    } catch (e) {
+      box.innerHTML = `<p class="brak-txt">${esc(e.message)}</p>`;
+    }
+  }
+
+  $('pw-niewyslane').addEventListener('click', async (e) => {
+    const pon = e.target.closest('[data-pw-ponow]');
+    const anu = e.target.closest('[data-pw-anuluj]');
+    if (!pon && !anu) return;
+    const id = (pon || anu).dataset.pwPonow || (pon || anu).dataset.pwAnuluj;
+    if (anu && !confirm(`Anulować przywózkę #${id}?\n\nMM nie zostanie wystawiony z WMS. Zrób tak, jeśli towar pojechał ręcznym MM w Subiekcie albo został na sklepie — wtedy znów pojawi się na liście.`)) return;
+    (pon || anu).disabled = true;
+    if (pon) pon.textContent = 'Wysyłam…';
+    try {
+      const d = await api(`/api/przerzuty/przywozka/${id}/${pon ? 'ponow' : 'anuluj'}`, { method: 'POST', body: '{}' });
+      if (anu) komunikat(`Przywózka #${id} anulowana.`, 'ok');
+      else if (d.wyslana) komunikat(`Przywózka #${id} wysłana: ${d.dokumenty.join(', ')}.`, 'ok');
+      else komunikat(`Przywózka #${id} dalej niewysłana: ${d.blad || 'brak odpowiedzi'}`);
+    } catch (err) {
+      komunikat(err.message);
+    }
+    await wczytajPrzywozke();
+  });
+
+  function ustawLicznikPrzywozki(n) {
+    $('licz-przyw').textContent = n;
+    $('licz-przyw').classList.toggle('hidden', !n);
+  }
+  async function odswiezLicznikPrzywozki() {
+    try { ustawLicznikPrzywozki((await api('/api/przerzuty/przywozka')).pozycje.length); } catch { /* licznik nie jest ważny */ }
+  }
+
   // --- filtry ---
   let tSzukaj = null;
   $('f-szukaj').addEventListener('input', () => {
@@ -444,10 +684,11 @@
   async function start() {
     rysujKoszyk();
     try { stan.opisy = (await api('/api/przerzuty/slowniki')).widoki; } catch (e) { komunikat(e.message); }
-    let w = 'nowosci';
+    let w = 'przywozka';   // pierwsza zakładka = domyślna przy pierwszym wejściu
     try { w = localStorage.getItem('sklep_widok') || w; } catch { /* bez pamięci */ }
-    ustawWidok(['nowosci', 'sklep', 'hity', 'wszystko', 'zamowienia'].includes(w) ? w : 'nowosci');
+    ustawWidok(['nowosci', 'sklep', 'hity', 'wszystko', 'zamowienia', 'przywozka'].includes(w) ? w : 'nowosci');
     odswiezLicznik();
+    odswiezLicznikPrzywozki();
   }
   // WMS.gotowe rozwiązuje się raz; po zmianie profilu (bez przeładowania) przychodzi samo zdarzenie
   let wystartowano = false;

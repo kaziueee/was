@@ -61,6 +61,11 @@ async function obsluguje(mozliwosc) {
   return mozliwosciPamiec.zbior.has(mozliwosc);
 }
 
+// Reczne "Ponow" (przywozka ze sklepu): czlowiek wlasnie wlaczyl most - nie czekamy minuty na wygasniecie pamieci.
+function zapomnijMozliwosci() {
+  mozliwosciPamiec = { czas: 0, zbior: new Set(), ok: false };
+}
+
 // GET /api/stan/:magId - stany magazynowe z GT (do joba rozjazdow)
 function pobierzStany(magId) {
   return wywolaj(`/api/stan/${encodeURIComponent(magId)}`);
@@ -103,4 +108,4 @@ function zmontuj(montaz) {
   return wywolaj('/api/montaz', { method: 'POST', body: JSON.stringify(montaz) });
 }
 
-module.exports = { wystawMM, obsluguje, pobierzStany, pobierzArtykul, zalozZk, usunZk, ustawNumerZk, ustawCene, zmontuj };
+module.exports = { wystawMM, obsluguje, zapomnijMozliwosci, pobierzStany, pobierzArtykul, zalozZk, usunZk, ustawNumerZk, ustawCene, zmontuj };

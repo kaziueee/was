@@ -18,6 +18,7 @@
       <div id="wms-badge-slot"></div>
     </div>
     <nav class="zakladki" id="zakladki">
+      <button data-widok="przywozka" class="z-przyw" title="Towar, którego brakuje na hali — skompletuj go w sklepie i wyślij MM na K4">Przywózka na K4 <span id="licz-przyw" class="licznik licznik-przyw hidden"></span></button>
       <button data-widok="nowosci">Nowości</button>
       <button data-widok="sklep">Sprzedane u nas</button>
       <button data-widok="hity">Hity bez MAG</button>
@@ -60,6 +61,25 @@
           <span id="licznik-wynikow"></span>
           <button type="button" id="wiecej" class="btn-cichy hidden">Pokaż więcej</button>
         </div>
+      </section>
+
+      <section id="sekcja-przywozka" class="hidden">
+        <div class="pw-gora">
+          <input type="text" id="pw-skan" placeholder="Zeskanuj znaleziony towar (EAN albo symbol)…" autocomplete="off" spellcheck="false">
+          <button type="button" id="pw-odswiez" class="btn-cichy" title="Pobierz świeżą listę z Subiekta">↻</button>
+        </div>
+        <p class="opis">Tego towaru brakuje na hali (K4), a jest u Was na MAG. Znajdź go na sklepie i zeskanuj — każdy skan to jedna sztuka.
+          Towar bez kodu kreskowego potwierdź przyciskiem „Mam”. Gdy czegoś nie da się znaleźć, wyślij niepełne MM — reszta zostanie na liście.</p>
+        <div id="pw-lista" class="pw-lista"></div>
+        <div class="pw-stopka">
+          <div id="pw-podsum" class="pw-podsum"></div>
+          <input type="text" id="pw-uwagi" placeholder="Uwagi dla K4 (opcjonalnie)" maxlength="500">
+          <button type="button" id="pw-wyczysc" class="btn-cichy">Wyczyść znalezione</button>
+          <button type="button" id="pw-wyslij" class="btn-glowny pw-wyslij" disabled>Wyślij MM</button>
+        </div>
+        <div id="pw-niewyslane"></div>
+        <h3 class="pw-h">Wysłane na K4</h3>
+        <div id="pw-historia"></div>
       </section>
 
       <section id="sekcja-zamowienia" class="hidden">

@@ -15,6 +15,7 @@ const auth = require('../services/auth');
 const przerzuty = require('../services/przerzuty');
 const katalog = require('../services/przerzuty-katalog');
 const cenaDet = require('../services/przerzuty-cena');
+const przywozka = require('../services/przywozka-sklep');
 const M = require('../services/przerzuty-model');
 const { dzisLokalnie } = require('../services/sprzedaz-model');
 
@@ -66,6 +67,24 @@ router.get('/katalog', SKLEP, obsluz(async (req) => {
 
 // POST /cena-detaliczna { tw_id, cena, oczekiwana, potwierdz? } - cena Detaliczna (poziom 1) przez Sfere
 router.post('/cena-detaliczna', CENY, obsluz(async (req) => cenaDet.ustawDetaliczna(req.body || {}, kto(req))));
+
+// --- przywozka ze sklepu na K4 (MAG -> K4) - services/przywozka-sklep.js ---
+// GET  /przywozka                lista do skompletowania (to, co K4 potrzebuje z MAG)
+// POST /przywozka/skan {kod}     kod ze skanera -> tw_Id wg GT
+// POST /przywozka/wyslij         { pozycje: [{tw_id, potrzeba, ilosc, reczne}], uwagi } -> MM MAG -> K4 (pelne albo niepelne)
+// GET  /przywozka/historia       ostatnie wysylki z numerami MM (stan: wyslana | niewyslana | anulowana)
+// POST /przywozka/:id/ponow       niewyslana -> jeszcze raz do mostu (job ponawiania przywozek nie rusza)
+// POST /przywozka/:id/anuluj      niewyslana -> usun z kolejki (np. towar pojechal recznym MM w Subiekcie)
+router.get('/przywozka', SKLEP, obsluz(async () => przywozka.lista()));
+router.post('/przywozka/skan', SKLEP, obsluz(async (req) => przywozka.skan(req.body?.kod)));
+router.post('/przywozka/wyslij', SKLEP, obsluz(async (req, res) => {
+  const w = await przywozka.wyslij(req.body || {}, kto(req));
+  res.status(201);
+  return w;
+}));
+router.get('/przywozka/historia', SKLEP, obsluz(async (req) => ({ przywozki: przywozka.historia({ limit: req.query.limit }) })));
+router.post('/przywozka/:id/ponow', SKLEP, obsluz(async (req) => przywozka.ponow(req.params.id, kto(req))));
+router.post('/przywozka/:id/anuluj', SKLEP, obsluz(async (req) => przywozka.anuluj(req.params.id, kto(req))));
 
 // GET /?status=otwarte|wyslane|wszystkie
 router.get('/', SKLEP, obsluz(async (req) => {

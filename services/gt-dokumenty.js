@@ -677,6 +677,11 @@ async function pobierzTowaryZPrzyjeciamiWewnK4() {
 // a kierunek czytamy z dok_MagId (zrodlo) + dok_OdbiorcaId (cel). Warunki takie same jak w
 // galezi UNION w pobierzDostawyK4 - musza zostac spojne, inaczej lista pokaze kandydata,
 // dla ktorego rozbicie nie znajdzie dokumentu (i odwrotnie).
+// Przywozki: MM spoza WMS ALBO przywozka wyslana ze strony sklepu (klucz 'WMS-RUCH:PRZYW<nr>-MAG',
+// przerzuty-model.grupaPrzywozki). Ta druga przyjezdza na K4 bez polki - ma trafic do strefy przywozek
+// i czekac na rozlozenie jak kazda inna, a nie zniknac razem z MM z /ruchy/przyjecie (te od razu na polke).
+const OBCE_ALBO_PRZYWOZKA_SKLEPU = "(ISNULL(dok.dok_Uwagi, '') NOT LIKE 'WMS-RUCH:%' OR dok.dok_Uwagi LIKE 'WMS-RUCH:PRZYW%')";
+
 async function pobierzTowaryZPrzywozkamiK4() {
   const od = odKiedy(OKNO_ZWROTY_PRZYWOZKI_DNI);
   const zewnGtIds = MAGAZYNY_ZEWNETRZNE.map((k) => MAGAZYN_GT_ID[k]).filter(Boolean);
@@ -696,7 +701,7 @@ async function pobierzTowaryZPrzywozkamiK4() {
     JOIN tw__Towar t ON t.tw_Id = o.ob_TowId AND t.tw_Rodzaj = @rodzaj
     WHERE dok.dok_Typ = @mmTyp AND dok.dok_OdbiorcaId = @mag
       AND dok.dok_MagId IN (${zewnPlaceholders})
-      AND ISNULL(dok.dok_Uwagi, '') NOT LIKE 'WMS-RUCH:%'
+      AND ${OBCE_ALBO_PRZYWOZKA_SKLEPU}
       AND ${zWyjatkami('dok.dok_DataWyst >= @od', 'dok', parametry)}
       AND ${bezKorektyRw('dok', 'o', parametry)}
   `, parametry);
@@ -766,7 +771,7 @@ async function pobierzDostawyK4(twIds) {
       JOIN sl_Magazyn mz ON mz.mag_Id = dok.dok_MagId
       WHERE dok.dok_Typ = @mmTyp AND dok.dok_OdbiorcaId = @mag
         AND dok.dok_MagId IN (${zewnPlaceholders})
-        AND ISNULL(dok.dok_Uwagi, '') NOT LIKE 'WMS-RUCH:%'
+        AND ${OBCE_ALBO_PRZYWOZKA_SKLEPU}
         AND ${zWyjatkami('dok.dok_DataWyst >= @odDrobne', 'dok', parametry)}
         AND ${bezKorektyRw('dok', 'o', parametry)}
         AND o.ob_TowId IN (${placeholders})

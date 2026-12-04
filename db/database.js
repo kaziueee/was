@@ -396,6 +396,33 @@ db.exec(`CREATE TABLE IF NOT EXISTS przerzuty_pobrania (
   czas DATETIME DEFAULT CURRENT_TIMESTAMP
 )`);
 db.exec('CREATE INDEX IF NOT EXISTS idx_przerzuty_pobr ON przerzuty_pobrania(przerzut_id)');
+// Przywozka ze sklepu na K4 (MAG -> K4, strona /sklep/, 2026-12-04): wpis powstaje przy WYSYLCE (kompletowanie
+// trwa w przegladarce sklepu). Pozycja z ilosc < potrzeba = czegos nie znaleziono (niepelne MM); ruch_id = MM.
+db.exec(`CREATE TABLE IF NOT EXISTS przywozki_sklep (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  wyslal TEXT,
+  wyslano DATETIME DEFAULT CURRENT_TIMESTAMP,
+  uwagi TEXT,
+  pelna INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'wyslana',   -- wyslana | anulowana (niewyslana = ruch bez dokumentu, liczona z ruchow)
+  anulowal TEXT,
+  anulowano DATETIME
+)`);
+db.exec(`CREATE TABLE IF NOT EXISTS przywozki_sklep_pozycje (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  przywozka_id INTEGER NOT NULL REFERENCES przywozki_sklep(id),
+  artykul_gt_id TEXT NOT NULL,
+  symbol TEXT,
+  nazwa TEXT,
+  potrzeba INTEGER NOT NULL DEFAULT 0,
+  ilosc INTEGER NOT NULL DEFAULT 0,
+  reczne INTEGER NOT NULL DEFAULT 0,
+  ruch_id INTEGER
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_przywozki_sklep_poz ON przywozki_sklep_pozycje(przywozka_id)');
+for (const [kol, typ] of [['status', "TEXT NOT NULL DEFAULT 'wyslana'"], ['anulowal', 'TEXT'], ['anulowano', 'DATETIME']]) {
+  if (!db.prepare('PRAGMA table_info(przywozki_sklep)').all().some((k) => k.name === kol)) db.exec(`ALTER TABLE przywozki_sklep ADD COLUMN ${kol} ${typ}`);
+}
 // ruch MM wystawiony z przerzutu - numer przerzutu idzie do Uwag dokumentu (ruchy-gt / budujUwagiMM)
 if (!db.prepare('PRAGMA table_info(ruchy)').all().some((k) => k.name === 'przerzut_id')) {
   db.exec('ALTER TABLE ruchy ADD COLUMN przerzut_id INTEGER');

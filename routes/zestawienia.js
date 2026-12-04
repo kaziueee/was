@@ -3,6 +3,7 @@ const gtProdukty = require('../services/gt-produkty');
 const gtDokumenty = require('../services/gt-dokumenty');
 const doRozlozenia = require('../services/do-rozlozenia');
 const gtZestawy = require('../services/gt-zestawy');
+const przywozkaMag = require('../services/przywozka-mag');
 const montaz = require('../services/montaz');
 const auth = require('../services/auth');
 
@@ -20,54 +21,26 @@ const router = express.Router();
 // GET /api/zestawienia/przywozka - obie tabele w jednym wywolaniu (jeden ekran = jedno pytanie
 // do serwera; front nie musi ich synchronizowac).
 //
-// Tabela 2 obejmuje tez SKLADNIKI zestawow, ktorych automat nie zmontowal (2026-12-02): ZK rezerwuje
-// zestaw, nie skladnik, wiec warunek na rezerwacji skladnika ich nie widzi. Ile przywiezc - z planu
-// montazu (gt-zestawy.pobierzSkladnikiDoPrzywiezienia: K4 -> K4G -> MAG). To samo liczy zestawienie
-// SQL „Przywozka” w Subiekcie (docs/subiekt-zestawienia/przywozka.sql). Pad samego planu nie gasi
-// tabeli - wraca bez skladnikow i z flaga `zestawy_blad`.
+// Tabela 2 = services/przywozka-mag.js (wspolna ze strona sklepu): towary + SKLADNIKI zestawow, ktorych
+// automat nie zmontowal. To samo liczy zestawienie SQL „Przywozka” w Subiekcie
+// (docs/subiekt-zestawienia/przywozka.sql).
 router.get('/przywozka', async (req, res) => {
-  let strefa, doPrzywiezienia, skladniki;
-  let zestawyBlad = false;
+  let strefa, lista;
   try {
-    [strefa, doPrzywiezienia, skladniki] = await Promise.all([
+    [strefa, lista] = await Promise.all([
       gtDokumenty.pobierzTowaryZPrzywozkamiK4().then((k) => doRozlozenia.zbierz(k, 'przywozki')),
-      gtProdukty.listujProdukty({ zestawienie: 'przywozka', limit: 500, sort: 'razem', dir: 'desc' }),
-      gtZestawy.pobierzSkladnikiDoPrzywiezienia('MAG').catch((err) => {
-        console.error('[zestawienia] skladniki zestawow do przywiezienia:', err.message);
-        zestawyBlad = true;
-        return [];
-      }),
+      przywozkaMag.doPrzywiezieniaZMag(),
     ]);
   } catch (err) {
     return res.status(503).json({ blad: 'Nie mozna pobrac danych z GT (baza niedostepna). Sprobuj ponownie.' });
   }
 
-  const produkty = doPrzywiezienia.produkty;
-  let razem = doPrzywiezienia.total;
-  const naZestawy = new Map(skladniki.map((s) => [Number(s.id), s]));
-  const juzSa = new Set(produkty.map((p) => Number(p.artykul_gt_id)));
-  const brakujace = [...naZestawy.keys()].filter((id) => !juzSa.has(id));
-  if (brakujace.length) {
-    try {
-      const dodatkowe = await gtProdukty.listujProdukty({ tylkoIdy: brakujace, limit: 500, sort: 'sku', dir: 'asc' });
-      produkty.push(...dodatkowe.produkty);
-      razem += dodatkowe.produkty.length;
-    } catch (err) {
-      console.error('[zestawienia] karty skladnikow zestawow:', err.message);
-      zestawyBlad = true;
-    }
-  }
-  for (const p of produkty) {
-    const s = naZestawy.get(Number(p.artykul_gt_id));
-    if (s) p.na_zestawy = { szt: s.szt, zestawy: s.zestawy };
-  }
-
   res.json({
     strefa: strefa.sort(doRozlozenia.wgLokalizacji),
-    do_przywiezienia: produkty,
+    do_przywiezienia: lista.produkty,
     razem_strefa: strefa.length,
-    razem_do_przywiezienia: razem,
-    zestawy_blad: zestawyBlad,
+    razem_do_przywiezienia: lista.razem,
+    zestawy_blad: lista.zestawy_blad,
   });
 });
 

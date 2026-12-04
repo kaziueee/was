@@ -250,9 +250,26 @@ function stanDostepny(stany, magazyny) {
   return magazyny.reduce((s, kod) => s + Math.max(0, (Number(stany[kod]?.ilosc) || 0) - (Number(stany[kod]?.rezerwacja) || 0)), 0);
 }
 
+// Która oferta z `oferty` to ta wystawiona (wpis `wystawienia`) — dla dopnijWystawione. Kandydaci: oferty tej samej
+// platformy i rynku, które mają id platformy wpisu albo jego SKU. Allegro: WYŁĄCZNIE po id oferty (`oferty.asin`).
+// Drugą ofertę tego samego SKU na koncie (druga karta produktu) sync zapisuje jako `SKU/<id>`, więc łączenie po SKU
+// trafiało w STARĄ ofertę, zanim sync zobaczył nową: włączało jej automat, a nowa zostawała bez (04.12: LPS
+// 19185213097, GHL40, JFM93). Pozostałe rynki: najpierw po id, potem po SKU — ale tylko gdy SKU wskazuje jedną ofertę;
+// niejednoznaczne = null (lepiej nie włączyć automatu, niż włączyć go na cudzej ofercie).
+function ofertaWystawienia(w, kandydaci) {
+  const id = w.id_platformy != null ? String(w.id_platformy) : null;
+  const tego = kandydaci.filter((o) => o.platforma === w.platforma && o.rynek === w.rynek);
+  const poId = id ? tego.filter((o) => o.asin != null && String(o.asin) === id) : [];
+  if (poId.length === 1) return poId[0];
+  if (w.platforma === 'allegro' || poId.length > 1) return null;
+  const sku = String(w.sku || '').toUpperCase();
+  const poSku = sku ? tego.filter((o) => String(o.sku || '').toUpperCase() === sku) : [];
+  return poSku.length === 1 ? poSku[0] : null;
+}
+
 module.exports = {
   RYNKI_WYSTAWIANIA, gotowyRynek, EMAG_VAT, EMAG_ID_START, EMAG_STALE, EMAG_ZAKRES, EMPIK_STALE, MAX_NA_RAZ,
   BEZ_FLAGI_SKLEPU, BEZ_CENY_3, nettoZBrutto, wagaGramy, wymiaryMm, ocenPozycje, powodyBlokady, ofertaEmag, wymiaryEmag, stanDostepny,
   klasaLogistycznaEmpik, ofertaEmpik, plikOfertEmpik, bledyImportuEmpik, ofertaAmazon, problemyAmazon,
-  KAUFLAND_STALE, ofertaKaufland,
+  KAUFLAND_STALE, ofertaKaufland, ofertaWystawienia,
 };

@@ -233,3 +233,22 @@ test('Kaufland: oferta po EAN-ie w centach, minimum = cena (bez Smart Pricing), 
   assert.match(wm.ofertaKaufland(p, { grupaWysylki: null, magazyn: 1 }).blad, /grupy wysyłki/);
   assert.match(wm.ofertaKaufland({ ...p, ilosc: 0 }, ust).blad, /stanu/);
 });
+
+test('ofertaWystawienia: Allegro tylko po id oferty — druga oferta tego samego SKU nie trafia w starą', () => {
+  const stara = { id: 1, platforma: 'allegro', rynek: 'EKAJTEK', sku: 'FPGHL40', asin: '18496332938' };
+  const nowa = { id: 2, platforma: 'allegro', rynek: 'EKAJTEK', sku: 'FPGHL40/19188390798', asin: '19188390798' };
+  const w = { platforma: 'allegro', rynek: 'EKAJTEK', sku: 'FPGHL40', id_platformy: '19188390798' };
+  assert.strictEqual(wm.ofertaWystawienia(w, [stara]), null);          // sync jeszcze nie widział nowej
+  assert.strictEqual(wm.ofertaWystawienia(w, [stara, nowa]), nowa);
+  assert.strictEqual(wm.ofertaWystawienia({ ...w, id_platformy: 19188390798 }, [nowa]), nowa);
+  assert.strictEqual(wm.ofertaWystawienia({ ...w, rynek: 'NATROPIE' }, [nowa]), null);
+});
+
+test('ofertaWystawienia: inne rynki — id przed SKU, niejednoznaczne SKU = brak', () => {
+  const a = { id: 1, platforma: 'kaufland', rynek: 'DE', sku: 'X1', asin: '111' };
+  const b = { id: 2, platforma: 'kaufland', rynek: 'DE', sku: 'x1', asin: '222' };
+  assert.strictEqual(wm.ofertaWystawienia({ platforma: 'kaufland', rynek: 'DE', sku: 'X1', id_platformy: '222' }, [a, b]), b);
+  assert.strictEqual(wm.ofertaWystawienia({ platforma: 'kaufland', rynek: 'DE', sku: 'X1', id_platformy: '999' }, [a]), a);
+  assert.strictEqual(wm.ofertaWystawienia({ platforma: 'kaufland', rynek: 'DE', sku: 'X1', id_platformy: '999' }, [a, b]), null);
+  assert.strictEqual(wm.ofertaWystawienia({ platforma: 'empik', rynek: 'PL', sku: 'E1', id_platformy: 'import:5' }, [{ id: 3, platforma: 'empik', rynek: 'PL', sku: 'E1', asin: null }]).id, 3);
+});

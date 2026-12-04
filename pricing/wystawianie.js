@@ -236,9 +236,19 @@ async function wystaw(pozycje, { kto = null, auto = true } = {}) {
 // automat włączony (te same warunki co POST /api/ceny/automat). Oferta wstrzymana przez platformę (Invalid price itd.)
 // też jest `widoczna` (z powodem w ofercie), ale automatu nie dostaje — repricer i tak by jej nie ruszył.
 function dopnijWystawione() {
-  const pary = db.prepare(`SELECT w.id AS w_id, w.kto, w.auto_po, w.tw_id AS w_tw, o.id, o.platforma, o.rynek, o.sku, o.tw_id, o.dopasowanie, o.auto, o.aktywna
-      FROM wystawienia w JOIN oferty o ON o.platforma = w.platforma AND o.rynek = w.rynek AND UPPER(o.sku) = UPPER(w.sku)
+  const kandydaci = db.prepare(`SELECT w.id AS w_id, w.kto, w.auto_po, w.tw_id AS w_tw, w.platforma AS w_platforma, w.rynek AS w_rynek,
+        w.sku AS w_sku, w.id_platformy, o.id, o.platforma, o.rynek, o.sku, o.asin, o.tw_id, o.dopasowanie, o.auto, o.aktywna
+      FROM wystawienia w JOIN oferty o ON o.platforma = w.platforma AND o.rynek = w.rynek
+       AND (o.asin = w.id_platformy OR UPPER(o.sku) = UPPER(w.sku))
      WHERE w.status IN ('wyslane', 'blad') AND w.id_platformy IS NOT NULL AND (o.aktywna = 1 OR o.wstrzymana = 1)`).all();
+  const poWpisie = new Map();
+  for (const k of kandydaci) poWpisie.set(k.w_id, [...(poWpisie.get(k.w_id) || []), k]);
+  const pary = [];
+  for (const lista of poWpisie.values()) {
+    const w = { platforma: lista[0].w_platforma, rynek: lista[0].w_rynek, sku: lista[0].w_sku, id_platformy: lista[0].id_platformy };
+    const o = wm.ofertaWystawienia(w, lista);
+    if (o) pary.push(o);
+  }
   const ustawW = db.prepare("UPDATE wystawienia SET status = 'widoczna', oferta_id = ? WHERE id = ?");
   const wlacz = db.prepare('UPDATE oferty SET auto = 1 WHERE id = ? AND auto = 0');
   let widoczne = 0, automat = 0;

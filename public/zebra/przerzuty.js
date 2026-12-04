@@ -47,6 +47,8 @@
     el('prz-sek-zbiorka').classList.toggle('hidden', poziom !== 'zbiorka');
     el('prz-sek-pozycja').classList.toggle('hidden', poziom !== 'pozycja');
     el('prz-wyslij').classList.toggle('hidden', poziom !== 'zbiorka');
+    // „Brak” w stopce obok Wstecz (uwagi z hali 04.12) — tylko na pozycji; rysujPozycje chowa go, gdy nie ma czego zamykać
+    if (poziom !== 'pozycja') el('prz-brak').classList.add('hidden');
   }
 
   // --- poziom 1: lista zamówień ---
@@ -264,7 +266,7 @@
     el('prz-pobierz').textContent = poz.potwierdzone ? 'Pobrane ✓' : 'Pobrane bez skanu';
     el('prz-pobierz').classList.toggle('prz-bez-skanu', !poz.potwierdzone);
     el('prz-poz-skan').placeholder = poz.potwierdzone ? 'Potwierdzone ✓ (skanuj następny)' : 'Zeskanuj towar, żeby potwierdzić';
-    el('prz-brak').textContent = p.brak ? 'Cofnij „brak”' : (p.zebrano ? 'Brak — więcej nie ma' : 'Brak — nie ma towaru');
+    el('prz-brak').textContent = p.brak ? 'Cofnij brak' : (p.zebrano ? 'Brak reszty' : 'Brak');
     el('prz-brak').classList.toggle('hidden', p.zostalo === 0 && !p.brak);
     // zrobione pobrania (do cofnięcia, dopóki nie pojechały)
     el('prz-pobrania').innerHTML = d.pobrania.map((b) => `<div class="prz-pobr"><span>✓ ${b.ilosc} szt. · ${esc(b.opis || b.lok_kod || b.magazyn)}</span>`
@@ -359,8 +361,10 @@
       const res = await fetch('/api/przerzuty?status=otwarte&limit=50');
       if (!res.ok) { el('przerzuty-licznik').classList.add('hidden'); return; }
       const n = ((await res.json()).zamowienia || []).length;
-      el('przerzuty-licznik').textContent = n;
-      el('przerzuty-licznik').classList.toggle('hidden', !n);
+      // liczba w nawiasie po prawej kafla — zamiast czerwonego paska; zero też widać, wyszarzone
+      el('przerzuty-licznik').textContent = `(${n})`;
+      el('przerzuty-licznik').classList.toggle('zero', !n);
+      el('przerzuty-licznik').classList.remove('hidden');
     } catch { /* licznik nieważny */ }
   }
   setInterval(odswiezLicznik, 60 * 1000);

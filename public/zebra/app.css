@@ -1197,7 +1197,9 @@ html, body {
 .zdj-podglad-hint, .zdj-podglad-zamknij { color: #fff; font-size: var(--font-label); }
 
 /* --- Przerzuty do sklepu (przerzuty.js) --- */
-.menu-licznik { display: inline-block; background: var(--color-danger); color: #fff; border-radius: 10px; padding: 0 8px; font-size: var(--font-label); margin-left: var(--space-1); }
+.btn-menu .menu-rzad { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); }
+.menu-licznik { font-weight: 700; color: var(--color-danger); }
+.menu-licznik.zero { color: var(--color-text-muted); font-weight: 600; }
 .prz-uwagi { background: var(--color-info-bg); color: var(--color-info); border-radius: var(--radius-small); padding: var(--space-2); margin: 0; font-size: var(--font-label); }
 .prz-karta { display: flex; gap: var(--space-3); align-items: center; }
 .prz-karta .zdj-mini { flex: 0 0 auto; }

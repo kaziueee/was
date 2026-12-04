@@ -25,7 +25,7 @@
       <button type="button" id="btn-go-sciezki" class="btn-menu">Ścieżki<span>obchód magazynu · zwroty</span></button>
       <button type="button" id="btn-go-przyjecia" class="btn-menu">Przyjęcia<span>PW · do sprawdzenia · przywózka</span></button>
       <!-- Przerzuty do sklepu (public/zebra/przerzuty.js): zamowienia sklepu ze strony /sklep/ - zbierz i wyslij MM na MAG -->
-      <button type="button" id="btn-go-przerzuty" class="btn-menu">Do sklepu <b id="przerzuty-licznik" class="menu-licznik hidden"></b><span>zbierz zamówienie sklepu · MM na MAG</span></button>
+      <button type="button" id="btn-go-przerzuty" class="btn-menu"><div class="menu-rzad">Do sklepu <b id="przerzuty-licznik" class="menu-licznik hidden"></b></div><span>zbierz zamówienie sklepu · MM na MAG</span></button>
       <button type="button" id="btn-go-historia" class="btn-menu">Historia ruchów<span>ostatnie operacje na Zebrze</span></button>
       <!-- Sprawdzarka: jedyny ekran magazynowy widoczny dla roli „uczen" poza Sciezkami
            (MENU_DLA_UCZNIA w ruch.js) - czysty podglad, bez zadnego zapisu. -->
@@ -516,11 +516,11 @@
         </div>
         <button type="button" id="prz-pobierz" class="btn-akcja">Pobrane ✓</button>
         <div id="prz-pobrania" class="prz-pobrania"></div>
-        <button type="button" id="prz-brak" class="btn-wstecz prz-brak">Brak — więcej nie ma</button>
       </section>
     </main>
     <footer class="ekran-stopka">
       <button type="button" id="prz-wstecz" class="btn-wstecz">← Wstecz</button>
+      <button type="button" id="prz-brak" class="btn-wstecz prz-brak hidden">Brak</button>
       <button type="button" id="prz-wyslij" class="btn-akcja hidden">Wyślij MM ▶</button>
     </footer>
   </div>

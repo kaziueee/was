@@ -1221,12 +1221,13 @@ html, body {
 .prz-poz-opis { font-size: var(--font-label); line-height: 1.25; color: var(--color-text-muted); }
 .prz-poz-opis b { color: var(--color-text); }
 /* źródło na pozycji: jedna niska linia „M2-A8 półka … 40 szt.” zamiast dużego kafla (mało miejsca na TC52) */
-.lista-poz.prz-zr { min-height: 0; padding: var(--space-2) var(--space-3); }
+/* waga informacji niska (uwagi z hali 04.12): zwykła czcionka, cienka ramka, wybrane = tylko delikatne tło */
+.lista-poz.prz-zr { min-height: 0; padding: 6px var(--space-3); border-left-width: 1px; border-color: var(--color-border); }
 .lista-poz.prz-zr .poz-glowna { flex-direction: row; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
-.lista-poz.prz-zr .poz-kod { font-size: var(--font-body); }
-.lista-poz.prz-zr .poz-kod.prz-zr-kod { font-size: 22px; font-weight: 800; }
+.lista-poz.prz-zr .poz-kod, .lista-poz.prz-zr .poz-kod.prz-zr-kod { font-size: var(--font-body); font-weight: 500; }
 .lista-poz.prz-zr .poz-prawa { flex-direction: row; align-items: baseline; gap: 4px; }
-.lista-poz.prz-zr .poz-ilosc { font-size: var(--font-body); }
+.lista-poz.prz-zr .poz-ilosc { font-size: var(--font-body); font-weight: 500; color: var(--color-text); }
+.lista-poz.prz-zr.wybrana { outline: none; background: var(--color-info-bg); border-color: var(--color-info); }
 .prz-pobrania { display: flex; flex-direction: column; gap: var(--space-1); }
 .prz-pobr { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); font-size: var(--font-label); background: var(--color-success-bg); border-radius: var(--radius-small); padding: var(--space-1) var(--space-2); }
 .prz-pobr button { border: 1px solid var(--color-border-strong); background: var(--color-surface); border-radius: var(--radius-small); min-height: 36px; padding: 0 var(--space-2); }

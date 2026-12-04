@@ -533,3 +533,25 @@ Miniatury (19 szt., 1000×1000) leżą w `miniatury-nerf/` w worktree — każda
 | NERE8964Z2 | 19188754281 | 139,99 | 19188770999 | 146,99 | 4c574c65-54a8-43c2-bbb0-3429f5cdf796 |
 | NERF8621Z4 | 19188754888 | 109,99 | 19188771673 | 115,49 | e37d2a31-f138-4571-83be-b945780ec2f7 |
 
+
+### Furby + Furby Minis 12-pak HASG1951 (2026-12-04)
+
+Pomysł usera: pojedynczy Furblet + 12-pak figurek, Złoty Blask + 12-pak i Złoty Blask + słabo sprzedający się Furblet + 12-pak. Furblety dobrane spośród tych, które mają ≥ 250 szt. i ≤ 9 szt. FS w 30 dni (Moo-Boo 540 szt. / 1 w 30 dni — on też idzie do trójki ze Złotym). HASG1951: Specjalna 48,99, 138 szt. dostępne, 35 szt. w 30 dni — **12-pak jest wąskim gardłem**, wszystkie 10 zestawów ciągnie z tej samej puli.
+
+| Symbol | tw_Id | Skład | EAN (wiersz) | Sklep | Allegro ekajtek |
+|---|---|---|---|---|---|
+| HASF9703-G1779Z2 | 96976 | Moo-Boo + 12-pak | 5900805606061 (615) | 79,99 | 78,99 |
+| HASG1435Z1 | 96977 | Boo-Kin + 12-pak | …6078 (616) | 79,99 | 78,99 |
+| HASF9703-G1402Z2 | 96972 | Bub-Lee + 12-pak | …6085 (617) | 93,99 | 102,99 |
+| HASF9703-G1613Z1 | 96974 | Loo-Lay + 12-pak | …6092 (618) | 83,99 | 82,99 |
+| HASF9703-G1399Z1 | 96971 | Too-Koo + 12-pak | …6108 (619) | 80,99 | 80,99 |
+| HASF9703-G1612Z2 | 96973 | Hoo-Lah + 12-pak | …6115 (620) | 83,99 | 82,99 |
+| HASG3364-G3368Z1 | 96980 | Ber-Ree + 12-pak | …6122 (621) | 77,99 | 77,99 |
+| HASF9703-G1698Z2 | 96975 | Bam-Boo + 12-pak | …6139 (622) | 76,99 | 78,99 |
+| HASG1938Z6 | 96978 | Złoty Blask + 12-pak | …6146 (623) | 245,99 | 278,99 |
+| HASG1938Z7 | 96979 | Złoty Blask + Moo-Boo + 12-pak | …6153 (624) | 278,99 | 313,99 |
+
+- Sklep = suma Specjalnych × 0,95 → pełne zł − 1 gr; Allegro jak w Furby z 25.11 (dwupak ok. 5 % pod sumą cen składników na ekajtek, Złoty = suma − 10 zł).
+- Wymiary: pudełka jedno na drugim (Furblet 13x10x6 na 12-paku 16x13x5 → 16x13x11; Ber-Ree 16x13x10; Złoty 24x23x18, z Furbletem obok 12-paka na Złotym 24x23x19). Baterie ręcznie: `3;LR44;T`, `4;AA;N`, `4;AA;N + 3;LR44;T` (12-pak bez baterii).
+- Lokalizacje skopiowane ze składnika 1 skryptem `lokalizacje-zestawow.js` (podgląd → `--zapisz`, tylko puste pola). Jednorazowy UPDATE pisany od ręki został zablokowany przez klasyfikator — do pól GT używać tego skryptu.
+- Miniatury lokalnie bez AI (wycięte zdjęcia ze sklepu: maskotki + 12 figurek u góry, pudełka pod nimi w realnych proporcjach) — kopie w notatkach `miniatury/furby-minis-2026-12-04/`.

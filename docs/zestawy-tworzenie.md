@@ -466,28 +466,30 @@ Decyzje usera: blastery N1 tylko z tarczą (Jadestrike, Cobaltfury, Flarefusion,
 
 Sklep (poz. 3) = suma Specjalnych × 0,95 w dół do ,99; reszta poziomów = suma składników. Wymiary: pudło blastera + warstwa dodatków na wierzchu. `bez_wagi` (akcesoria nie mają wag opakowań w GT). Grupa 419, lokalizacja z pierwszego składnika (`lokalizacje-zestawow.js`). EAN-y z arkusza „eany GS1”, wiersze 596–614.
 
-| Symbol | tw_Id | Skład | Sklep | EAN |
-|---|---|---|---|---|
-| NERF8962Z1 | 96957 | Corrupter + cele + 30 strz + opaska | 130,99 | 5900805605873 |
-| NERF8962Z2 | 96958 | Corrupter + tarcza + 30 strz | 144,99 | 5900805605880 |
-| NERF8645Z1 | 96955 | Sharkfire + cele + 20 strz | 74,99 | 5900805605897 |
-| NERF8645Z2 | 96956 | Sharkfire + tarcza + 30 strz | 106,99 | 5900805605903 |
-| NERF2464Z1 | 96951 | Claw Dual QS-4 + cele + 30 strz + opaska | 105,99 | 5900805605910 |
-| NERF2464Z2 | 96952 | Claw Dual QS-4 + tarcza + 30 strz | 119,99 | 5900805605927 |
-| NERF9715Z1 | 96959 | Optimus Primal + cele + 30 strz | 110,99 | 5900805605934 |
-| NERF9715Z2 | 96960 | Optimus Primal + tarcza + 30 strz | 133,99 | 5900805605941 |
-| NERG2863Z1 | 96963 | Jadestrike + tarcza | 88,99 | 5900805605958 |
-| NERG2864Z1 | 96965 | Cobaltfury + tarcza | 93,99 | 5900805605965 |
-| NERG2863Z2 | 96964 | Jadestrike + Cobaltfury + tarcza + 50 N1 | 163,99 | 5900805605972 |
-| NERFG3142Z1 | 96962 | Flarefusion + tarcza | 103,99 | 5900805605989 |
-| NERF9840Z1 | 96961 | Triple Action Pack + tarcza | 122,99 | 5900805605996 |
-| NERG3157Z1 | 96966 | Frostfusion + tarcza | 127,99 | 5900805606009 |
-| NERF8621Z4 | 96969 | Pinpoint + tarcza (dopisany 04.12) | 98,99 | 5900805606054 |
-| NERF4107Z1 | 96953 | Fortnite HR + cele + 30 strz + opaska | 190,99 | 5900805606016 |
-| NERF4107Z2 | 96954 | Fortnite HR + tarcza + 30 strz | 205,99 | 5900805606023 |
-| NERE8964Z1 | 96949 | Infantry Pack + cele + 30 strz | 124,99 | 5900805606030 |
-| NERE8964Z2 | 96950 | Infantry Pack + tarcza + 30 strz | 148,99 | 5900805606047 |
+| Symbol | tw_Id | Skład | Sklep | EAN | Karta sklepu |
+|---|---|---|---|---|---|
+| NERF8962Z1 | 96957 | Corrupter + cele + 30 strz + opaska | 130,99 | 5900805605873 | 38890 |
+| NERF8962Z2 | 96958 | Corrupter + tarcza + 30 strz | 144,99 | 5900805605880 | 38889 |
+| NERF8645Z1 | 96955 | Sharkfire + cele + 20 strz | 74,99 | 5900805605897 | 38891 |
+| NERF8645Z2 | 96956 | Sharkfire + tarcza + 30 strz | 106,99 | 5900805605903 | 38892 |
+| NERF2464Z1 | 96951 | Claw Dual QS-4 + cele + 30 strz + opaska | 105,99 | 5900805605910 | 38893 |
+| NERF2464Z2 | 96952 | Claw Dual QS-4 + tarcza + 30 strz | 119,99 | 5900805605927 | 38894 |
+| NERF9715Z1 | 96959 | Optimus Primal + cele + 30 strz | 110,99 | 5900805605934 | 38895 |
+| NERF9715Z2 | 96960 | Optimus Primal + tarcza + 30 strz | 133,99 | 5900805605941 | 38896 |
+| NERG2863Z1 | 96963 | Jadestrike + tarcza | 88,99 | 5900805605958 | 38897 |
+| NERG2864Z1 | 96965 | Cobaltfury + tarcza | 93,99 | 5900805605965 | 38898 |
+| NERG2863Z2 | 96964 | Jadestrike + Cobaltfury + tarcza + 50 N1 | 163,99 | 5900805605972 | 38899 |
+| NERFG3142Z1 | 96962 | Flarefusion + tarcza | 103,99 | 5900805605989 | 38900 |
+| NERF9840Z1 | 96961 | Triple Action Pack + tarcza | 122,99 | 5900805605996 | 38901 |
+| NERG3157Z1 | 96966 | Frostfusion + tarcza | 127,99 | 5900805606009 | 38902 |
+| NERF8621Z4 | 96969 | Pinpoint + tarcza (dopisany 04.12) | 98,99 | 5900805606054 | 38907 |
+| NERF4107Z1 | 96953 | Fortnite HR + cele + 30 strz + opaska | 190,99 | 5900805606016 | 38903 |
+| NERF4107Z2 | 96954 | Fortnite HR + tarcza + 30 strz | 205,99 | 5900805606023 | 38904 |
+| NERE8964Z1 | 96949 | Infantry Pack + cele + 30 strz | 124,99 | 5900805606030 | 38905 |
+| NERE8964Z2 | 96950 | Infantry Pack + tarcza + 30 strz | 148,99 | 5900805606047 | 38906 |
 
 NERE8964 (sam Infantry Pack) nie ma oferty na Allegro — jest tylko na eMAG, Empiku i Kauflandzie. NERF8621Z4: istniejący NERF8621Z1 (Pinpoint + tarcza + 3× NERF8636 za 99,99) ma strzałki N1 10 szt. na wyczerpaniu (5 szt.), stąd osobny zestaw bez strzałek.
 
-Miniatury (19 szt., 1000×1000) leżą w `miniatury-nerf/` w worktree — każda pokazuje wszystkie strzałki zestawu (własne z pudełka blastera w ich kolorze + dokładane). Do zrobienia: karty sklepu, Allegro.
+Miniatury (19 szt., 1000×1000) leżą w `miniatury-nerf/` w worktree — każda pokazuje wszystkie strzałki zestawu (własne z pudełka blastera w ich kolorze + dokładane). **Infantry Pack ma 20 strzałek, nie 12** (pudełko i skład na karcie 32005; jedno zdjęcie pokazuje tylko 12) — miniatury NERE8964Z1/Z2 poprawione na 50.
+
+**Karty sklepu (04.12): 38889–38907**, założone fetch-em z panelu (wzór = karta wyrzutni: kategorie, profil, producent, cechy; flagi i grupa NIE kopiowane). IsSet + karty składników: wyrzutnia, tarcza 23931, cele 21538, opaska 21539, strzałki 22570 („Strzałki do Nerf 30 sztuk” — jak w NERG1132Z2), N1 50 szt. 37794. Nazwy w formacie najnowszego rodzeństwa (NERG1132Z*): „Nerf ‹seria› Zestaw Pistolet/Karabin ‹model› ‹nr› + Elektroniczna Tarcza na 3 Cele + 30 strzałek” / „+ Piankowe Cele + Opaska na Strzałki + 30 strzałek”. Cechy: 145 = wymiary zestawu, 157 = strzałki „własne + dodatkowe” (np. „22 + 30”), przy tarczy 144 = Tak i 158 = „3 x 1,5V AA LR6 (brak w zestawie)”. Lokalizacja = `tw_Pole1` zestawu z GT. Paczkomat z wymiarów (bez Infantry 69 cm). NERF9840 nie ma kategorii na swojej karcie — zestaw dostał 615. Galeria: miniatura → zdjęcia wyrzutni (do 10) → tarcza 5 / cele 2 / opaska 2 / strzałki 1–2 / N1 50 szt. 3. Opis: wstęp z karty wyrzutni + co dokłada zestaw, „Wyjątkowe cechy zestawu:”, sekcje tarczy/celów/strzałek, „Zawartość zestawu:”, wymiary, wiek. Cena i stan 0 do BaseLinkera. Do zrobienia: Allegro.

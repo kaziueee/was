@@ -52,10 +52,16 @@ function formatCzasPL(dbTimestamp) {
 // Buduje tresc Uwag dokumentu MM (klucz + kto + kiedy). Czas bierzemy z data_ruchu (moment,
 // w ktorym magazynier zatwierdzil ruch), a NIE z chwili wystawienia - dzieki temu przy MM
 // ponowionym po godzinach dokument pokazuje realny czas przesuniecia, nie czas retry.
-function budujUwagiMM(ruchId, operator, dataRuchu) {
+// dopisek (opcjonalny) idzie na koniec - np. "Przerzut #12 do MAG" dla MM ze zbiorki dla sklepu,
+// zeby w Subiekcie bylo widac, ktore MM nalezy do jednego zamowienia sklepu. Klucz zostaje na
+// poczatku, wiec znajdzMMpoKluczu ("WMS-RUCH:<id> |%") dziala bez zmian.
+function budujUwagiMM(ruchId, operator, dataRuchu, dopisek = null) {
   const kto = (operator && String(operator).trim()) || 'WMS';
   const kiedy = formatCzasPL(dataRuchu);
-  return kiedy ? `${kluczRuchu(ruchId)} | ${kto} | ${kiedy}` : `${kluczRuchu(ruchId)} | ${kto}`;
+  const czlony = [kluczRuchu(ruchId), kto];
+  if (kiedy) czlony.push(kiedy);
+  if (dopisek) czlony.push(String(dopisek));
+  return czlony.join(' | ');
 }
 
 // Szuka dokumentu MM wystawionego dla danego ruchu WMS (po kluczu w dok_Uwagi). Zwraca

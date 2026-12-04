@@ -34,11 +34,31 @@ async function wywolaj(sciezka, opcje = {}) {
 // wpisuje ja do dok_Uwagi. Zawiera klucz idempotencji (przy ponowieniu po zgubionej
 // odpowiedzi HTTP odnajdujemy dokument zamiast wystawiac drugi) oraz slad kto/kiedy zrobil
 // przesuniecie. Format buduje services/gt-dokumenty.js (budujUwagiMM / znajdzMMpoKluczu).
-function wystawMM({ artykul_gt_id, magazyn_zrodlowy, magazyn_docelowy, magazyn_zrodlowy_id, magazyn_docelowy_id, ilosc, operator, uwagi }) {
+// pozycje (opcjonalne) = MM wielopozycyjne [{artykul_gt_id, ilosc}] - jeden dokument na grupe ruchow
+// (przerzut do sklepu). Wolno je wysylac TYLKO, gdy obsluguje('mm_pozycje'): stary most zignorowalby
+// pole i wystawil dokument z jedna pozycja (artykul_gt_id/ilosc).
+function wystawMM({ artykul_gt_id, magazyn_zrodlowy, magazyn_docelowy, magazyn_zrodlowy_id, magazyn_docelowy_id, ilosc, operator, uwagi, pozycje }) {
   return wywolaj('/api/mm', {
     method: 'POST',
-    body: JSON.stringify({ artykul_gt_id, magazyn_zrodlowy, magazyn_docelowy, magazyn_zrodlowy_id, magazyn_docelowy_id, ilosc, operator, uwagi }),
+    body: JSON.stringify({ artykul_gt_id, magazyn_zrodlowy, magazyn_docelowy, magazyn_zrodlowy_id, magazyn_docelowy_id, ilosc, operator, uwagi, pozycje }),
   });
+}
+
+// Co umie most (GET /api/zdrowie -> mozliwosci). Nowe sciezki wlaczamy dopiero, gdy most je zglosi -
+// Node i most da sie wdrazac w dowolnej kolejnosci. Pamiec 5 min (brak odpowiedzi: 1 min, false).
+let mozliwosciPamiec = { czas: 0, zbior: new Set(), ok: false };
+async function obsluguje(mozliwosc) {
+  const wiek = Date.now() - mozliwosciPamiec.czas;
+  if (wiek > (mozliwosciPamiec.ok ? 5 * 60 * 1000 : 60 * 1000)) {
+    try {
+      const res = await fetch(`${BASE_URL}/api/zdrowie`, { signal: AbortSignal.timeout(3000) });
+      const dane = res.ok ? await res.json() : null;
+      mozliwosciPamiec = { czas: Date.now(), zbior: new Set(Array.isArray(dane?.mozliwosci) ? dane.mozliwosci : []), ok: !!dane };
+    } catch {
+      mozliwosciPamiec = { czas: Date.now(), zbior: new Set(), ok: false };
+    }
+  }
+  return mozliwosciPamiec.zbior.has(mozliwosc);
 }
 
 // GET /api/stan/:magId - stany magazynowe z GT (do joba rozjazdow)
@@ -83,4 +103,4 @@ function zmontuj(montaz) {
   return wywolaj('/api/montaz', { method: 'POST', body: JSON.stringify(montaz) });
 }
 
-module.exports = { wystawMM, pobierzStany, pobierzArtykul, zalozZk, usunZk, ustawNumerZk, ustawCene, zmontuj };
+module.exports = { wystawMM, obsluguje, pobierzStany, pobierzArtykul, zalozZk, usunZk, ustawNumerZk, ustawCene, zmontuj };

@@ -14,7 +14,7 @@
 const gtZestawy = require('./gt-zestawy');
 const gtBridge = require('./gt-bridge');
 const { query } = require('./gt-sql');
-const { planMontazu, rozpiszMontaz } = require('./zestawy-model');
+const { planMontazu, rozpiszMontaz, zawieraSkladnik } = require('./zestawy-model');
 const { MAGAZYN_GT_ID } = require('../config/magazyny');
 const audyt = require('./audyt');
 const awarie = require('./awarie');
@@ -122,4 +122,29 @@ async function zmontuj({ twId, ilosc, operator, podglad = false }) {
   }
 }
 
-module.exports = { zmontuj, BladMontazu };
+// Automatyczny montaż po ściągnięciu składnika z K4G na K4 (Zebra → Uzupełnienia K4, kanał „Zestawy”,
+// prośba usera 2026-12-04). Plan liczy się od nowa z GT: montujemy każdy zestaw, który ma ten składnik
+// w składzie (także w podzestawie) i który da się TERAZ zmontować z K4 — po kolei, każdy przez zmontuj(),
+// czyli z tymi samymi limitami (z.K4, starsze ZK, rezerwacje) co przycisk „Zmontuj z K4”. Zestaw, któremu
+// brakuje jeszcze innych składników, tylko zgłaszamy. Błąd jednego zestawu nie zatrzymuje pozostałych.
+async function zmontujPoUzupelnieniu({ skladnikId, operator }) {
+  const sid = Number(skladnikId);
+  if (!(sid > 0)) throw new BladMontazu('Brak składnika.', 400);
+  let dane;
+  try { dane = await gtZestawy.pobierzDaneMontazu(); }
+  catch { throw new BladMontazu('GT niedostępne — nie da się sprawdzić zestawów. Zmontuj później z Zestawień.', 503); }
+  const dotyczy = planMontazu(dane).filter((p) => zawieraSkladnik(p.id, sid, dane.sklady));
+  const zmontowane = [], bledy = [];
+  for (const p of dotyczy.filter((x) => x.z.K4 > 0)) {
+    try {
+      zmontowane.push(await zmontuj({ twId: p.id, operator }));
+    } catch (e) {
+      bledy.push({ zestaw: p.id, symbol: p.symbol, blad: e.message });
+    }
+  }
+  const czekaja = dotyczy.filter((p) => !zmontowane.some((z) => z.zestaw === p.id) && !bledy.some((b) => b.zestaw === p.id))
+    .map((p) => ({ zestaw: p.id, symbol: p.symbol, do_zmontowania: p.do_zmontowania }));
+  return { zmontowane, bledy, czekaja };
+}
+
+module.exports = { zmontuj, zmontujPoUzupelnieniu, BladMontazu };

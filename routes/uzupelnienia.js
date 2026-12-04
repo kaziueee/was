@@ -1,5 +1,6 @@
 const express = require('express');
 const { pobierzUzupelnienia } = require('../services/uzupelnienia');
+const montaz = require('../services/montaz');
 
 const router = express.Router();
 
@@ -12,6 +13,19 @@ router.get('/', async (req, res, next) => {
     res.json({ pozycje, total: pozycje.length });
   } catch (err) {
     next(err);
+  }
+});
+
+// POST /api/uzupelnienia/montaz {artykul_gt_id, operator} - po sciagnieciu skladnika z K4G na K4 montuje
+// zestawy, ktore da sie juz zmontowac z K4 (services/montaz.js zmontujPoUzupelnieniu - plan od nowa z GT,
+// limity jak "Zmontuj z K4"). Sesja i blokada ucznia: router zamontowany z wymagajSesjiNaZapisie + blokujUcznia.
+router.post('/montaz', async (req, res) => {
+  const { artykul_gt_id, operator } = req.body ?? {};
+  try {
+    res.json(await montaz.zmontujPoUzupelnieniu({ skladnikId: artykul_gt_id, operator }));
+  } catch (err) {
+    if (err instanceof montaz.BladMontazu) return res.status(err.status).json({ blad: err.message });
+    res.status(500).json({ blad: `Montaz nie powiodl sie: ${err.message}` });
   }
 });
 

@@ -2103,7 +2103,7 @@ function renderujUzytkownicy(lista) {
     if (u.maPin) akc.appendChild(przyciskUser('Bez PIN', 'btn-small', () => zapiszUser(u.id, { usunPin: true })));
     const selRola = document.createElement('select');
     selRola.className = 'btn-small';
-    for (const [val, txt] of [['magazynier', 'Magazynier'], ['biuro', 'Biuro'], ['admin', 'Admin'], ['uczen', 'Uczeń']]) {
+    for (const [val, txt] of [['magazynier', 'Magazynier'], ['biuro', 'Biuro'], ['admin', 'Admin'], ['uczen', 'Uczeń'], ['sklep', 'Sklep']]) {
       const o = document.createElement('option'); o.value = val; o.textContent = txt; if (u.rola === val) o.selected = true; selRola.appendChild(o);
     }
     selRola.addEventListener('change', () => zapiszUser(u.id, { rola: selRola.value }));

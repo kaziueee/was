@@ -7,8 +7,10 @@
   'use strict';
 
   // Kolejnosc kanalow spojna z serwerem (services/kanaly.js) i desktopem.
+  // „Sklep” = zamówienia sklepu stacjonarnego (przerzuty K4 -> MAG): nie rezerwują w GT, a zbiera
+  // się je tylko z K4, więc to, czego tam brakuje, trzeba zwieźć stąd.
   const KANALY = [
-    'DHL Connect', 'InPost', 'DPD', 'DHL', 'UPS', 'One',
+    'Sklep', 'DHL Connect', 'InPost', 'DPD', 'DHL', 'UPS', 'One',
     'Orlen Paczka', 'Poczta Polska', 'Packeta', 'Emag', 'nieklasyfikowane',
   ];
   // Kolory kanalow (kafle + etykiety pod SKU). fg dobrany pod kontrast tla.
@@ -24,7 +26,11 @@
     'Emag': { bg: '#2E8B9E', fg: '#ffffff' },
     'UPS': { bg: '#5A3A22', fg: '#ffffff' },
     'nieklasyfikowane': { bg: '#6b7280', fg: '#ffffff' },
+    'Sklep': { bg: '#15803d', fg: '#ffffff' },
   };
+  // Ile ściągnąć, żeby K4 pokryło rezerwacje i zamówienia sklepu (backend: `potrzebne`;
+  // stary serwer bez tego pola - same rezerwacje).
+  function doSciagniecia(p) { return p.potrzebne ?? Math.max(0, p.rezerwacje - p.stan_k4); }
   const KOLOR_WSZYSTKIE = { bg: '#0d2f5b', fg: '#ffffff' };
   function kolorKanalu(k) { return KANAL_KOLORY[k] || { bg: '#6b7280', fg: '#ffffff' }; }
 
@@ -147,9 +153,9 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'lista-poz st-warn';
-      // ZAWSZE calosc potrzebna do pokrycia rezerwacji (rezerwacje - stan K4), nie ilosc
-      // wybranego kanalu - sciagniecie samej porcji kanalu nie pokrywa reszty rezerwacji.
-      const potrzebne = Math.max(0, p.rezerwacje - p.stan_k4);
+      // ZAWSZE calosc potrzebna do pokrycia rezerwacji i zamowien sklepu (minus stan K4), nie ilosc
+      // wybranego kanalu - sciagniecie samej porcji kanalu nie pokrywa reszty.
+      const potrzebne = doSciagniecia(p);
       btn.innerHTML = `<span class="poz-glowna">`
         + `<span class="poz-kod">${p.symbol}</span>`
         + `<span class="poz-nazwa">${p.nazwa || ''}</span>`
@@ -224,7 +230,11 @@
   // Blok info: hierarchia Z K4G -> DO K4. Najwazniejsze dla magazyniera: SKAD i DOKAD
   // (duza lokalizacja), po prawej ile tam jest; DO K4 dodatkowo rezerwacja w nawiasie.
   function renderujStany(p) {
-    const rez = p.rezerwacje ? ` <span class="uzup-kier-rez">(rez ${p.rezerwacje})</span>` : '';
+    // składnik zestawu nie ma tu żadnego dopisku (decyzja usera): wygląda jak zwykły towar,
+    // ile ściągnąć mówi pole ilości i podpowiedź pod nim
+    const rez = [p.rezerwacje ? `rez ${p.rezerwacje}` : '', p.sklep ? `sklep ${p.sklep}` : '']
+      .filter(Boolean).join(', ');
+    const rezHtml = rez ? ` <span class="uzup-kier-rez">(${rez})</span>` : '';
     el('uzup-stany').innerHTML = `
       <div class="uzup-kierunek uzup-od">
         <span class="uzup-kier-label">Z · K4G</span>
@@ -238,7 +248,7 @@
         <span class="uzup-kier-label">DO · K4</span>
         <div class="uzup-kier-rzad">
           <span class="uzup-kier-lok">${kodK4(p)}</span>
-          <span class="uzup-kier-ilosc">${p.stan_k4} szt.${rez}</span>
+          <span class="uzup-kier-ilosc">${p.stan_k4} szt.${rezHtml}</span>
         </div>
       </div>`;
   }
@@ -283,11 +293,11 @@
     aktualizujPrzycisk();
   }
 
-  // ilosc domyslna = BRAKUJE na K4 = rezerwacje - stan K4 (nie cala rezerwacja!).
+  // ilosc domyslna = BRAKUJE na K4 = rezerwacje + zamowienia sklepu - stan K4 (nie cala rezerwacja!).
   // Gdy K4 juz pokrywa rezerwacje (brakuje 0) - domyslnie 0, magazynier bierze sam zapas.
   // Ograniczona stanem zrodla; stepperem mozna podbic o zapas do max.
   function przeliczIlosc() {
-    const brakuje = Math.max(0, wybrany.rezerwacje - wybrany.stan_k4);
+    const brakuje = doSciagniecia(wybrany);
     const maxZrodlo = zrodlo ? zrodlo.ilosc : Infinity;
     const ile = Math.max(0, Math.min(brakuje, maxZrodlo));
     el('uzup-ilosc').value = ile > 0 ? ile : '';
@@ -361,10 +371,42 @@
       if (!res.ok) { komunikat(dane?.blad || `Błąd ${res.status}`, 'blad'); btn.disabled = false; return; }
       const dok = dane.dok_gt_numer ? ` (${dane.dok_gt_numer})` : '';
       const ogon = dane.status === 'ok' ? dok : ` — zapisano, oczekuje GT`;
-      pokazSukces(`Przeniesiono ${ile} szt. ${wybrany.symbol}: ${zrodloKod} → ${celKod}${ogon}`);
+      let tekst = `Przeniesiono ${ile} szt. ${wybrany.symbol}: ${zrodloKod} → ${celKod}${ogon}`;
+      // składnik do zestawów: po zjeździe na K4 backend od razu montuje to, co da się już zmontować z K4
+      // (RW składników + PW zestawu, jak „Zmontuj z K4”). Gdy MM jeszcze czeka na GT, składnika na K4
+      // w Subiekcie nie ma - montaż zostaje dla przycisku w Zestawieniach.
+      if (wybrany.zestawy > 0) {
+        if (dane.status === 'ok') {
+          komunikat('Montuję zestawy…', 'info');
+          tekst += `\n${await zmontujZestawy(wybrany.artykul_gt_id)}`;
+          komunikat('');
+        } else {
+          tekst += '\nZestawy zmontujesz, gdy MM wejdzie do Subiektu (Zestawienia → Zmontuj z K4).';
+        }
+      }
+      pokazSukces(tekst);
     } catch (err) {
       komunikat('Błąd połączenia z serwerem', 'blad');
       btn.disabled = false;
+    }
+  }
+
+  // POST /api/uzupelnienia/montaz -> jedna linia podsumowania na ekran sukcesu
+  async function zmontujZestawy(twId) {
+    try {
+      const res = await fetch('/api/uzupelnienia/montaz', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ artykul_gt_id: twId, operator: operator() }),
+      });
+      const d = await res.json();
+      if (!res.ok) return `Montaż: ${d?.blad || `błąd ${res.status}`}`;
+      const czesci = [];
+      for (const z of d.zmontowane) czesci.push(`Zmontowano ${z.symbol} ×${z.ilosc}${z.pary?.length ? ` (${z.pary.map((p) => p.pw_numer).filter(Boolean).join(', ')})` : ''}`);
+      for (const b of d.bledy) czesci.push(`${b.symbol}: ${b.blad}`);
+      for (const c of d.czekaja) czesci.push(`${c.symbol} czeka jeszcze na inne składniki`);
+      return czesci.join('\n') || 'Żaden zestaw nie czeka już na ten składnik.';
+    } catch {
+      return 'Montaż: brak połączenia — zmontuj z Zestawień.';
     }
   }
 

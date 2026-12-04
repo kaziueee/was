@@ -24,6 +24,8 @@
       <button type="button" id="btn-go-dostawy" class="btn-menu">Dostawy<span>rozłóż towar z faktur</span></button>
       <button type="button" id="btn-go-sciezki" class="btn-menu">Ścieżki<span>obchód magazynu · zwroty</span></button>
       <button type="button" id="btn-go-przyjecia" class="btn-menu">Przyjęcia<span>PW · do sprawdzenia · przywózka</span></button>
+      <!-- Przerzuty do sklepu (public/zebra/przerzuty.js): zamowienia sklepu ze strony /sklep/ - zbierz i wyslij MM na MAG -->
+      <button type="button" id="btn-go-przerzuty" class="btn-menu">Do sklepu <b id="przerzuty-licznik" class="menu-licznik hidden"></b><span>zbierz zamówienie sklepu · MM na MAG</span></button>
       <button type="button" id="btn-go-historia" class="btn-menu">Historia ruchów<span>ostatnie operacje na Zebrze</span></button>
       <!-- Sprawdzarka: jedyny ekran magazynowy widoczny dla roli „uczen" poza Sciezkami
            (MENU_DLA_UCZNIA w ruch.js) - czysty podglad, bez zadnego zapisu. -->
@@ -479,6 +481,50 @@
   </div>
   </div><!-- /widok-przywozki -->
 
+  <!-- Przerzuty do sklepu: lista zamowien sklepu -> zbiorka (pozycje w kolejnosci hali) -> pozycja
+       (skad wziac i ile). Zamowienie niczego nie rezerwuje; MM powstaja dopiero przy „Wyslij MM”. -->
+  <div id="widok-przerzuty" class="hidden">
+  <div class="ekran">
+    <header class="ekran-naglowek"><div class="ekran-sku"><h1 id="prz-tytul">Do sklepu</h1><span id="prz-podpis" class="ekran-podpis"></span></div></header>
+    <main class="ekran-tresc">
+      <div id="prz-komunikat" class="komunikat hidden"></div>
+
+      <section id="prz-sek-lista">
+        <div id="prz-lista" class="lista"></div>
+        <p id="prz-pusto" class="hint hidden">Sklep nic nie zamówił. 🎉</p>
+      </section>
+
+      <section id="prz-sek-zbiorka" class="hidden">
+        <div class="pole-skan">
+          <input type="text" id="prz-skan" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Skanuj towar z zamówienia">
+        </div>
+        <p id="prz-uwagi" class="prz-uwagi hidden"></p>
+        <div id="prz-pozycje" class="lista"></div>
+      </section>
+
+      <section id="prz-sek-pozycja" class="hidden">
+        <div id="prz-karta" class="prz-karta"></div>
+        <div class="pole-skan">
+          <input type="text" id="prz-poz-skan" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Zeskanuj towar, żeby potwierdzić">
+        </div>
+        <p class="pole-etykieta">Skąd bierzesz?</p>
+        <div id="prz-zrodla" class="lista"></div>
+        <div class="prz-ilosc-wiersz">
+          <label for="prz-ilosc" class="pole-etykieta">Ile</label>
+          <input type="number" id="prz-ilosc" inputmode="numeric" min="1" step="1">
+          <button type="button" id="prz-pobierz" class="btn-akcja">Pobrane ✓</button>
+        </div>
+        <div id="prz-pobrania" class="prz-pobrania"></div>
+        <button type="button" id="prz-brak" class="btn-wstecz prz-brak">Brak — więcej nie ma</button>
+      </section>
+    </main>
+    <footer class="ekran-stopka">
+      <button type="button" id="prz-wstecz" class="btn-wstecz">← Wstecz</button>
+      <button type="button" id="prz-wyslij" class="btn-akcja hidden">Wyślij MM ▶</button>
+    </footer>
+  </div>
+  </div><!-- /widok-przerzuty -->
+
   <div id="widok-pw" class="hidden">
   <div class="ekran">
     <header class="ekran-naglowek"><div class="ekran-sku"><h1>Przyjęcia wewn</h1></div></header>
@@ -575,5 +621,6 @@
   <script src="przyjecia-wewn.js"></script>
   <script src="do-sprawdzenia.js"></script>
   <script src="parametry.js"></script>
+  <script src="przerzuty.js"></script>
 </body>
 </html>

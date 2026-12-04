@@ -2056,6 +2056,8 @@ function pokazWidok(nazwa, stan) {
   if (dosp) dosp.classList.toggle('hidden', nazwa !== 'dosp');
   const parametry = el('widok-parametry');
   if (parametry) parametry.classList.toggle('hidden', nazwa !== 'parametry');
+  const przerzuty = el('widok-przerzuty');
+  if (przerzuty) przerzuty.classList.toggle('hidden', nazwa !== 'przerzuty');
   // Wyjscie z Ruchu unieważnia powrot poprzedniego wywolujacego - inaczej sukces w zupelnie
   // innym kontekscie odeslalby na liste, ktorej juz nie ma na ekranie.
   if (nazwa !== 'ruch') powrotDoZrodla = null;
@@ -2069,6 +2071,7 @@ function pokazWidok(nazwa, stan) {
   if (nazwa === 'przywozki' && window.przywozkiOtworz) window.przywozkiOtworz();
   if (nazwa === 'pw' && window.przyjeciaWewnOtworz) window.przyjeciaWewnOtworz();
   if (nazwa === 'dosp' && window.doSprawdzeniaOtworz) window.doSprawdzeniaOtworz();
+  if (nazwa === 'przerzuty' && window.przerzutyOtworz) window.przerzutyOtworz(stan);
 }
 window.pokazWidok = pokazWidok;
 
@@ -2097,7 +2100,7 @@ el('btn-pelny-ekran').addEventListener('click', () => {
 // stamtad do menu glownego - zamiast przeskakiwac od razu do menu glownego.
 // Widoki-SPA pushuja {v:<nazwa>} na wejsciu i przy podekranie, wiec Back cofa o jeden krok:
 // podekran -> menu widoku -> menu glowne. Nieznany/pusty stan = menu glowne.
-const WIDOKI_Z_HISTORIA = ['sciezki', 'zwroty', 'dostawy', 'przyjecia', 'przywozki', 'pw', 'dosp', 'parametry'];
+const WIDOKI_Z_HISTORIA = ['sciezki', 'zwroty', 'dostawy', 'przyjecia', 'przywozki', 'pw', 'dosp', 'parametry', 'przerzuty'];
 window.addEventListener('popstate', (e) => {
   const v = WIDOKI_Z_HISTORIA.includes(e.state?.v) ? e.state.v : 'menu';
   pokazWidok(v, e.state);   // caly wpis, bo niesie tez podekran (np. {v:'dostawy', dok})

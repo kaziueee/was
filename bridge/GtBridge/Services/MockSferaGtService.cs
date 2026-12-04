@@ -29,7 +29,8 @@ namespace GtBridge.Services
 
             var numer = $"MM {_licznikDokumentow++}/{DateTime.Now:yyyy}/MOCK";
             _stan.ZapiszOk($"MM {numer}");
-            return Task.FromResult(new DokumentResponse { Sukces = true, NumerDokumentu = numer });
+            var pozycji = request.Pozycje != null && request.Pozycje.Count > 0 ? request.Pozycje.Count : 1;
+            return Task.FromResult(new DokumentResponse { Sukces = true, NumerDokumentu = numer, Pozycji = pozycji });
         }
 
         public Task<DokumentResponse> TestPolaczeniaAsync()

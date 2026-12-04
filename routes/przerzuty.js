@@ -1,0 +1,118 @@
+'use strict';
+
+// /api/przerzuty - przerzuty towaru z K4/K4G do sklepu (MAG). Strona sklepu: /sklep/ (katalog,
+// koszyk, zamowienia); zbiorka i wysylka MM: Zebra (public/zebra/przerzuty.js).
+// Logika: services/przerzuty.js (+ czysty services/przerzuty-model.js).
+//
+// Role (zamkiem jest backend, nie widocznosc ekranu - zasada 5):
+//   SKLEP - przeglad katalogu, skladanie i anulowanie zamowien: sklep, admin, biuro, magazynier,
+//   HALA  - zbiorka i wysylka MM: admin, magazynier, biuro (uczen nie wystawia MM, sklep nie
+//           zbiera z hali).
+
+const express = require('express');
+const auth = require('../services/auth');
+const przerzuty = require('../services/przerzuty');
+const katalog = require('../services/przerzuty-katalog');
+const M = require('../services/przerzuty-model');
+const { dzisLokalnie } = require('../services/sprzedaz-model');
+
+const router = express.Router();
+const SKLEP = auth.wymagajRoli('admin', 'biuro', 'magazynier', 'sklep');
+const HALA = auth.wymagajRoli('admin', 'biuro', 'magazynier');
+
+// Bledy serwisu niosa wlasny kod HTTP (BladPrzerzutu); reszta idzie do globalnego handlera.
+const obsluz = (fn) => async (req, res, next) => {
+  try {
+    const wynik = await fn(req, res);
+    if (!res.headersSent) res.json(wynik ?? { ok: true });
+  } catch (e) {
+    if (e instanceof przerzuty.BladPrzerzutu) return res.status(e.kod).json({ blad: e.message, ...(e.dane || {}) });
+    next(e);
+  }
+};
+const kto = (req) => req.uzytkownik?.imie ?? null;
+
+// --- sklep ---
+
+router.get('/slowniki', SKLEP, (req, res) => {
+  res.json({ widoki: M.WIDOKI, statusy: M.STATUSY, nowosci_dni: M.NOWOSCI_DNI, hit_min: M.HIT_MIN_SZT });
+});
+
+// GET /katalog?widok=nowosci|sklep|hity|wszystko&q=&grupa=&brakMag=1&dni=30&sort=&offset=&limit=&odswiez=1
+router.get('/katalog', SKLEP, obsluz(async (req) => {
+  let k;
+  try {
+    k = await katalog.katalog({ odswiez: req.query.odswiez === '1' });
+  } catch (e) {
+    throw new przerzuty.BladPrzerzutu(503, 'Subiekt nie odpowiada — katalog niedostępny. Spróbuj za chwilę.');
+  }
+  const dni = Math.min(Math.max(Number(req.query.dni) || M.NOWOSCI_DNI, 1), 120);
+  const wynik = M.filtrujKatalog(k.pozycje, {
+    widok: req.query.widok, q: req.query.q, grupa: req.query.grupa, brakMag: req.query.brakMag === '1',
+    dni, dzis: dzisLokalnie(), sort: req.query.sort, offset: req.query.offset, limit: req.query.limit,
+  });
+  // ile juz jest w otwartych zamowieniach - zeby sklep nie zamawial drugi raz
+  for (const p of wynik.pozycje) {
+    const w = k.wZam.get(String(p.tw_id));
+    if (w) p.w_zamowieniu = w;
+  }
+  return { ...wynik, stan_na: new Date(k.czas).toISOString(), sprzedaz_na: k.sprzedaz_na, dni };
+}));
+
+// GET /?status=otwarte|wyslane|wszystkie
+router.get('/', SKLEP, obsluz(async (req) => {
+  const s = req.query.status;
+  const statusy = s === 'otwarte' ? M.OTWARTE : s === 'wyslane' ? ['wyslane'] : null;
+  return { zamowienia: przerzuty.lista({ statusy, limit: req.query.limit }) };
+}));
+
+// POST / { pozycje: [{tw_id, ilosc}], uwagi?, mag_cel? }
+router.post('/', SKLEP, obsluz(async (req, res) => {
+  const id = await przerzuty.utworz({ ...req.body, kto: kto(req) });
+  res.status(201);
+  return { id };
+}));
+
+router.get('/:id', SKLEP, obsluz(async (req) => przerzuty.szczegoly(req.params.id, { gt: req.query.gt === '1' })));
+
+// POST /:id/anuluj - sklep: tylko 'nowe'; magazyn (rola HALA): takze w zbiorce, dopoki nic nie pojechalo
+router.post('/:id/anuluj', SKLEP, obsluz(async (req) => {
+  if (['admin', 'biuro', 'magazynier'].includes(req.uzytkownik?.rola) && req.body?.zbiorka) {
+    przerzuty.anulujZbiorke(req.params.id, kto(req));
+  } else {
+    przerzuty.anuluj(req.params.id, kto(req));
+  }
+}));
+
+// --- hala (Zebra) ---
+
+router.post('/:id/zbiorka', HALA, obsluz(async (req) => {
+  przerzuty.rozpocznij(req.params.id, kto(req), { przejmij: !!req.body?.przejmij });
+  return przerzuty.szczegoly(req.params.id, { gt: true });
+}));
+
+router.post('/:id/skan', HALA, obsluz(async (req) => {
+  if (!req.body?.kod) throw new przerzuty.BladPrzerzutu(400, 'Brak kodu');
+  return { pozycja_id: await przerzuty.znajdzPozycjePoKodzie(req.params.id, req.body.kod) };
+}));
+
+router.get('/:id/pozycje/:pid/zrodla', HALA, obsluz(async (req) => przerzuty.zrodlaPozycji(req.params.id, req.params.pid)));
+
+// POST /:id/pozycje/:pid/pobranie { klucz, ilosc }
+router.post('/:id/pozycje/:pid/pobranie', HALA, obsluz(async (req) => {
+  await przerzuty.dodajPobranie(req.params.id, req.params.pid, req.body || {}, kto(req));
+  return przerzuty.zrodlaPozycji(req.params.id, req.params.pid);
+}));
+
+router.delete('/:id/pobrania/:bid', HALA, obsluz(async (req) => {
+  przerzuty.cofnijPobranie(req.params.id, req.params.bid, kto(req));
+}));
+
+// POST /:id/pozycje/:pid/brak { brak: true|false }
+router.post('/:id/pozycje/:pid/brak', HALA, obsluz(async (req) => {
+  przerzuty.ustawBrak(req.params.id, req.params.pid, req.body?.brak !== false, kto(req));
+}));
+
+router.post('/:id/wyslij', HALA, obsluz(async (req) => przerzuty.wyslij(req.params.id, kto(req))));
+
+module.exports = router;

@@ -343,6 +343,71 @@ db.exec(`CREATE TABLE IF NOT EXISTS sklep_karty (
   czas DATETIME DEFAULT CURRENT_TIMESTAMP
 )`);
 
+// Przerzuty do sklepu (MAG): sklep zamawia towar z K4/K4G, magazynier zbiera go Zebra i wysyla
+// MM. NIC nie rezerwuje (decyzja usera 2026-12-03) - zamowienie to lista zyczen, a o tym, co
+// faktycznie pojedzie, decyduja pobrania z polek i walidacja przy wysylce (services/przerzuty.js).
+//   przerzuty          - naglowek: kto zamowil, kto zbiera, status (PRZERZUT_STATUS w przerzuty-model)
+//   przerzuty_pozycje  - co zamowiono (tw_Id = tozsamosc; symbol/nazwa = kopia do pokazania)
+//   przerzuty_pobrania - co zebrano i SKAD (lokalizacja WMS albo pula magazynu z dokumentem);
+//                        jedno pobranie = jeden ruch MM przy wysylce (ruch_id)
+db.exec(`CREATE TABLE IF NOT EXISTS przerzuty (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  mag_cel TEXT NOT NULL DEFAULT 'MAG',
+  status TEXT NOT NULL DEFAULT 'nowe',
+  uwagi TEXT,
+  utworzyl TEXT,
+  utworzono DATETIME DEFAULT CURRENT_TIMESTAMP,
+  zbiera TEXT,
+  zbiorka_od DATETIME,
+  wyslal TEXT,
+  wyslano DATETIME,
+  anulowal TEXT,
+  anulowano DATETIME
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_przerzuty_status ON przerzuty(status)');
+db.exec(`CREATE TABLE IF NOT EXISTS przerzuty_pozycje (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  przerzut_id INTEGER NOT NULL,
+  artykul_gt_id TEXT NOT NULL,
+  symbol TEXT,
+  nazwa TEXT,
+  ean TEXT,
+  ilosc INTEGER NOT NULL,
+  brak INTEGER NOT NULL DEFAULT 0,
+  brak_kto TEXT
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_przerzuty_poz ON przerzuty_pozycje(przerzut_id)');
+db.exec(`CREATE TABLE IF NOT EXISTS przerzuty_pobrania (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  przerzut_id INTEGER NOT NULL,
+  pozycja_id INTEGER NOT NULL,
+  artykul_gt_id TEXT NOT NULL,
+  klucz TEXT NOT NULL,
+  typ TEXT NOT NULL,
+  magazyn TEXT NOT NULL,
+  lok_id INTEGER,
+  lok_kod TEXT,
+  zrodlo_dok TEXT,
+  zrodlo_dok_id INTEGER,
+  opis TEXT,
+  ilosc INTEGER NOT NULL,
+  ruch_id INTEGER,
+  kto TEXT,
+  czas DATETIME DEFAULT CURRENT_TIMESTAMP
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_przerzuty_pobr ON przerzuty_pobrania(przerzut_id)');
+// ruch MM wystawiony z przerzutu - numer przerzutu idzie do Uwag dokumentu (ruchy-gt / budujUwagiMM)
+if (!db.prepare('PRAGMA table_info(ruchy)').all().some((k) => k.name === 'przerzut_id')) {
+  db.exec('ALTER TABLE ruchy ADD COLUMN przerzut_id INTEGER');
+  console.log('Migracja: dodano kolumne przerzut_id do ruchy');
+}
+// mm_grupa: ruchy, ktore ida JEDNYM dokumentem MM (przerzut do sklepu: zamowienie + magazyn zrodlowy,
+// np. 'PRZ12-K4'). Klucz w Uwagach dokumentu = 'WMS-RUCH:<mm_grupa>' (services/ruchy-gt.js).
+if (!db.prepare('PRAGMA table_info(ruchy)').all().some((k) => k.name === 'mm_grupa')) {
+  db.exec('ALTER TABLE ruchy ADD COLUMN mm_grupa TEXT');
+  console.log('Migracja: dodano kolumne mm_grupa do ruchy');
+}
+
 // Seed z config/kartony.KARTONY gdy tabela pusta. kolejnosc = pozycja na liscie (1..N) -
 // startowo mniej wiecej wg objetosci jak plik, a admin moze ja przeciagnac gdzie chce.
 if (db.prepare('SELECT COUNT(*) AS c FROM kartony').get().c === 0) {

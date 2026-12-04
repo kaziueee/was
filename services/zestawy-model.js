@@ -238,28 +238,61 @@ function rozpiszMontaz(id, ilosc, { towary, sklady }) {
 // Bierzemy to, co plan montażu każe dowieźć z `mag` (kolejność K4 → K4G → MAG → LS już w nim jest),
 // sumujemy po zestawach (także podzestawach) — młodszy zestaw widzi pule po starszych, więc ta sama
 // sztuka nie liczy się dwa razy — i dla pewności ścinamy do dostępnych sztuk na `mag`.
-// → [{ id, symbol, szt, zestawy: [symbol zestawu…] }], po symbolu.
+// → [{ id, symbol, szt, zestawy: [symbol zestawu…], wg_zestawu: [[id zestawu, szt]] }], po symbolu.
+//   wg_zestawu = ile z tych sztuk idzie na który zestaw główny (po ścięciu do dostępnych — starsze
+//   zestawy z planu pierwsze); Uzupełnienia K4 przypisują je kurierom ZK zestawu.
 function skladnikiZMagazynu(plan, towary, mag = 'MAG') {
   const zbior = new Map();
-  function przejdz(wiersze, zestaw) {
+  function przejdz(wiersze, zestaw, zestawId) {
     for (const w of wiersze || []) {
-      if (w.zestaw) { przejdz(w.skladniki, zestaw); continue; }
+      if (w.zestaw) { przejdz(w.skladniki, zestaw, zestawId); continue; }
       const szt = (w.skad || []).filter((s) => s.mag === mag).reduce((a, s) => a + s.szt, 0);
       if (szt <= 0) continue;
-      const r = zbior.get(w.id) || { id: w.id, symbol: w.symbol, szt: 0, zestawy: [] };
+      const r = zbior.get(w.id) || { id: w.id, symbol: w.symbol, szt: 0, zestawy: [], wg_zestawu: [] };
       r.szt += szt;
       if (!r.zestawy.includes(zestaw)) r.zestawy.push(zestaw);
+      const wz = r.wg_zestawu.find((x) => x[0] === zestawId);
+      if (wz) wz[1] += szt; else r.wg_zestawu.push([zestawId, szt]);
       zbior.set(w.id, r);
     }
   }
-  for (const p of plan) przejdz(p.brakujace, p.symbol);
+  for (const p of plan) przejdz(p.brakujace, p.symbol, p.id);
   const wynik = [];
   for (const r of zbior.values()) {
     const dostepne = Math.max(0, Number((towary.get(r.id) || {})[mag]) || 0);
     r.szt = Math.min(r.szt, dostepne);
+    let zostalo = r.szt;
+    r.wg_zestawu = r.wg_zestawu.map(([id, s]) => { const b = Math.min(s, zostalo); zostalo -= b; return [id, b]; }).filter(([, s]) => s > 0);
     if (r.szt > 0) wynik.push(r);
   }
   return wynik.sort((a, b) => String(a.symbol).localeCompare(String(b.symbol)));
 }
 
-module.exports = { ileDoZlozenia, kosztZakupu, planMontazu, rozpiszMontaz, skladnikiZMagazynu, MAX_POZIOM_MONTAZU, ZRODLA_MONTAZU };
+// Rozdziela `szt` sztuk na kanały w proporcji `wagi` ({ kanal: ilosc }), metodą największych reszt —
+// suma zawsze równa `szt`. Puste wagi = wszystko do `domyslny`. Uzupełnienia K4: składnik zestawu
+// dostaje kurierów z ZK, które czekają na ten zestaw (magazyniera interesuje kurier, nie zestaw).
+function rozdzielNaKanaly(szt, wagi, domyslny = 'nieklasyfikowane') {
+  const n = Math.max(0, Math.round(Number(szt) || 0));
+  const wpisy = Object.entries(wagi || {}).filter(([, v]) => Number(v) > 0);
+  const suma = wpisy.reduce((a, [, v]) => a + Number(v), 0);
+  if (!n) return {};
+  if (!suma) return { [domyslny]: n };
+  const czesci = wpisy.map(([k, v]) => { const d = (n * Number(v)) / suma; return { k, cale: Math.floor(d), reszta: d - Math.floor(d) }; });
+  let brak = n - czesci.reduce((a, c) => a + c.cale, 0);
+  for (const c of [...czesci].sort((a, b) => b.reszta - a.reszta)) { if (brak <= 0) break; c.cale += 1; brak -= 1; }
+  const wynik = {};
+  for (const c of czesci) if (c.cale > 0) wynik[c.k] = c.cale;
+  return wynik;
+}
+
+// Czy zestaw `id` ma w składzie towar `skladnikId` — wprost albo w podzestawie (do MAX_POZIOM_MONTAZU,
+// jak plan montażu). Do automatycznego montażu po ściągnięciu składnika z K4G (Uzupełnienia K4).
+function zawieraSkladnik(id, skladnikId, sklady, poziom = 1) {
+  for (const { skladnik } of sklady.get(id) || []) {
+    if (Number(skladnik) === Number(skladnikId)) return true;
+    if (poziom < MAX_POZIOM_MONTAZU && zawieraSkladnik(skladnik, skladnikId, sklady, poziom + 1)) return true;
+  }
+  return false;
+}
+
+module.exports = { ileDoZlozenia, kosztZakupu, planMontazu, rozpiszMontaz, skladnikiZMagazynu, zawieraSkladnik, rozdzielNaKanaly, MAX_POZIOM_MONTAZU, ZRODLA_MONTAZU };

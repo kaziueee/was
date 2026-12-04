@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -289,7 +290,10 @@ namespace GtBridge.Services
         {
             // Log przed i po KAZDYM MM - to jedyny slad, ktory przezyje restart mostu. Kluczem
             // laczacym z WMS sa Uwagi ("WMS-RUCH:<id>"), stad ida do linii logu.
-            var etykieta = $"MM tw={request.ArtykulGtId} x{request.Ilosc} mag {request.MagazynZrodlowyId}->{request.MagazynDocelowyId} [{request.Uwagi}]";
+            var wielo = request.Pozycje != null && request.Pozycje.Count > 0;
+            var etykieta = wielo
+                ? $"MM {request.Pozycje!.Count} poz. ({string.Join(", ", request.Pozycje.Select(p => $"{p.ArtykulGtId}x{p.Ilosc}"))}) mag {request.MagazynZrodlowyId}->{request.MagazynDocelowyId} [{request.Uwagi}]"
+                : $"MM tw={request.ArtykulGtId} x{request.Ilosc} mag {request.MagazynZrodlowyId}->{request.MagazynDocelowyId} [{request.Uwagi}]";
             var zegar = Stopwatch.StartNew();
             Dziennik.Zapisz("mm", $"START {etykieta}");
             try
@@ -302,9 +306,26 @@ namespace GtBridge.Services
                     dok.MagazynNadawczyId = request.MagazynZrodlowyId;
                     dok.MagazynOdbiorczyId = request.MagazynDocelowyId;
 
-                    long towarId = long.Parse(request.ArtykulGtId);
-                    dynamic pozycja = dok.Pozycje.Dodaj(towarId);
-                    pozycja.IloscJm = request.Ilosc;
+                    // MM wielopozycyjne: kazda pozycja osobna linia (ten sam towar moze wystapic
+                    // kilka razy - kazda linia to jeden ruch WMS). Pojedyncze: jak dotad.
+                    int liczba = 0;
+                    if (wielo)
+                    {
+                        foreach (var p in request.Pozycje!)
+                        {
+                            if (p.Ilosc <= 0) throw new ArgumentException($"Pozycja MM z iloscia {p.Ilosc} (tw {p.ArtykulGtId})");
+                            dynamic poz = dok.Pozycje.Dodaj(long.Parse(p.ArtykulGtId));
+                            poz.IloscJm = p.Ilosc;
+                            liczba++;
+                        }
+                    }
+                    else
+                    {
+                        long towarId = long.Parse(request.ArtykulGtId);
+                        dynamic pozycja = dok.Pozycje.Dodaj(towarId);
+                        pozycja.IloscJm = request.Ilosc;
+                        liczba = 1;
+                    }
 
                     // Uwagi dokumentu (Faza A#3): gotowy tekst z Node ("WMS-RUCH:<id> | kto | kiedy").
                     // Zawiera klucz idempotencji (jesli odpowiedz HTTP zaginie, ponowienie odnajdzie
@@ -321,7 +342,7 @@ namespace GtBridge.Services
                     dok.Zapisz();
 
                     string numer = dok.NumerPelny;
-                    return new DokumentResponse { Sukces = true, NumerDokumentu = numer };
+                    return new DokumentResponse { Sukces = true, NumerDokumentu = numer, Pozycji = liczba };
                   }
                   catch (Exception ex) when (CzyZerwanie(ex))
                   {

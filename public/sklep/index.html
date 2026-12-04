@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Zamówienia do sklepu</title>
+  <link rel="icon" href="/icons/icon.svg">
+  <meta name="theme-color" content="#1d3557">
+  <link rel="stylesheet" href="sklep.css">
+</head>
+<!-- Strona sklepu stacjonarnego (rola „sklep”): przegląd towaru z K4/K4G i zamówienie przerzutu na MAG.
+     Zamówienie NICZEGO nie rezerwuje — trafia na Zebrę, magazynier zbiera je z półek i wysyła MM
+     (routes/przerzuty.js, services/przerzuty.js). -->
+<body>
+  <header class="gora">
+    <div class="gora-r1">
+      <div class="tytul"><h1>Zamówienia do sklepu</h1><span class="podtytul">towar z K4 i K4 Góra → sklep (MAG)</span></div>
+      <div id="wms-badge-slot"></div>
+    </div>
+    <nav class="zakladki" id="zakladki">
+      <button data-widok="nowosci">Nowości</button>
+      <button data-widok="sklep">Sprzedane u nas</button>
+      <button data-widok="hity">Hity bez MAG</button>
+      <button data-widok="wszystko">Wszystko z K4</button>
+      <button data-widok="zamowienia" class="z-zam">Moje zamówienia <span id="licz-otwarte" class="licznik hidden"></span></button>
+    </nav>
+  </header>
+
+  <div class="uklad">
+    <main class="lewa">
+      <div id="komunikat" class="komunikat hidden" role="status"></div>
+
+      <section id="sekcja-katalog">
+        <div class="filtry">
+          <input type="search" id="f-szukaj" placeholder="Szukaj: nazwa, symbol, EAN…" autocomplete="off">
+          <select id="f-grupa"><option value="">Wszystkie grupy</option></select>
+          <select id="f-dni" class="hidden" title="Dostawy z ostatnich dni">
+            <option value="7">7 dni</option><option value="14">14 dni</option><option value="30" selected>30 dni</option><option value="60">60 dni</option><option value="90">90 dni</option>
+          </select>
+          <label class="przelacznik" id="f-brak-wrap"><input type="checkbox" id="f-brak"> tylko brak na MAG</label>
+          <button type="button" id="f-odswiez" class="btn-cichy" title="Pobierz świeże stany z Subiekta">↻</button>
+        </div>
+        <p class="opis" id="opis-widoku"></p>
+        <div class="tabela-wrap">
+          <table class="tabela" id="tabela">
+            <thead><tr>
+              <th class="k-zdj"></th>
+              <th data-sort="nazwa">Towar</th>
+              <th data-sort="k4" class="num" title="Do wydania z magazynu: K4 + K4 Góra (stan − rezerwacje). Towar z palet K4G magazyn zwozi na dół przed wysyłką.">Na magazynie</th>
+              <th data-sort="mag" class="num">MAG</th>
+              <th id="th-miara" class="num"></th>
+              <th data-sort="cena" class="num">Cena det.</th>
+              <th class="k-dodaj">Do zamówienia</th>
+            </tr></thead>
+            <tbody id="lista"></tbody>
+          </table>
+        </div>
+        <div class="stopka-listy">
+          <span id="licznik-wynikow"></span>
+          <button type="button" id="wiecej" class="btn-cichy hidden">Pokaż więcej</button>
+        </div>
+      </section>
+
+      <section id="sekcja-zamowienia" class="hidden">
+        <div class="filtry">
+          <div class="seg" id="z-filtr">
+            <button data-s="otwarte" class="wl">Otwarte</button><button data-s="wyslane">Wysłane</button><button data-s="wszystkie">Wszystkie</button>
+          </div>
+          <button type="button" id="z-odswiez" class="btn-cichy">↻</button>
+        </div>
+        <div id="z-lista"></div>
+      </section>
+    </main>
+
+    <aside class="koszyk" id="koszyk">
+      <div class="koszyk-nag">
+        <h2>Koszyk</h2>
+        <button type="button" id="koszyk-zwin" class="btn-cichy tylko-waski" aria-label="zwiń koszyk">✕</button>
+      </div>
+      <div id="koszyk-lista" class="koszyk-lista"></div>
+      <p id="koszyk-pusto" class="pusto">Dodaj towar z listy — zamówienie trafi na Zebrę do magazynu. Nic nie jest rezerwowane: pojedzie to, co magazyn zbierze z półek.</p>
+      <textarea id="koszyk-uwagi" rows="2" placeholder="Uwagi dla magazynu (opcjonalnie)"></textarea>
+      <button type="button" id="koszyk-wyslij" class="btn-glowny" disabled>Wyślij zamówienie</button>
+      <button type="button" id="koszyk-wyczysc" class="btn-cichy">Wyczyść koszyk</button>
+    </aside>
+  </div>
+  <button type="button" id="koszyk-fab" class="koszyk-fab tylko-waski">🛒 <span id="fab-licz">0</span></button>
+
+  <div class="podglad hidden" id="podglad"><img alt=""></div>
+  <script src="/shared/auth.js"></script>
+  <script src="sklep.js"></script>
+</body>
+</html>

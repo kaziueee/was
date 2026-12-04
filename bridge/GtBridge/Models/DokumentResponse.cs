@@ -25,5 +25,9 @@ namespace GtBridge.Models
         // Czyta to services/ruchy-kolejka.js po stronie Node. Null przy sukcesie.
         [JsonPropertyName("rodzaj")]
         public string? Rodzaj { get; set; }
+
+        // MM: ile pozycji ma zapisany dokument (Node sprawdza przy MM wielopozycyjnym, ze poszly wszystkie)
+        [JsonPropertyName("pozycji")]
+        public int? Pozycji { get; set; }
     }
 }

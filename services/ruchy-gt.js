@@ -98,7 +98,21 @@ async function wykonajRuchGTWewn(ruchId) {
   // Ile razy Sfera odmowila temu ruchowi (licznik z bazy; brak polaczenia z mostem go nie rusza).
   let odmowySfery = ruch.mm_odmowy ?? 0;
 
-  if (ruch.typ === 'MM' && !ruch.dok_gt_numer) {
+  // MM grupowe (przerzut do sklepu): jeden dokument na grupe ruchow - o ile most je umie. Po
+  // dokumencie grupy ten ruch ma juz numer (albo blad), a reszta (pola GT, status) idzie jak zawsze.
+  let grupowy = false;
+  if (ruch.typ === 'MM' && !ruch.dok_gt_numer && ruch.mm_grupa && await gtBridge.obsluguje('mm_pozycje')) {
+    grupowy = true;
+    const w = await dokumentGrupy(ruch.mm_grupa);
+    const swiezy = db.prepare('SELECT dok_gt_numer, mm_odmowy FROM ruchy WHERE id = ?').get(ruchId);
+    odmowySfery = swiezy?.mm_odmowy ?? odmowySfery;
+    if (!swiezy?.dok_gt_numer) {
+      dokOk = false;
+      bladDok = w?.blad || 'MM grupowe nie powstalo';
+    }
+  }
+
+  if (!grupowy && ruch.typ === 'MM' && !ruch.dok_gt_numer) {
     // Zrodlo bez lokalizacji WMS: magazyn zewnetrzny (przyjecie z MAG/LS) albo nieprzypisana
     // pula magazynu WMS (dostawa lezy wg GT na K4, nie ma jeszcze miejsca w WMS).
     const magazynZrodlowy = zrodlo ? zrodlo.magazyn : (ruch.mag_zrodlo_zewnetrzny || ruch.mag_zrodlo_pula);
@@ -173,7 +187,8 @@ async function wykonajRuchGTWewn(ruchId) {
           ilosc: ruch.ilosc,
           operator: ruch.operator,
           // klucz idempotencji + kto/kiedy -> dok_Uwagi (data_ruchu = realny czas przesuniecia)
-          uwagi: gtDokumenty.budujUwagiMM(ruchId, ruch.operator, ruch.data_ruchu),
+          uwagi: gtDokumenty.budujUwagiMM(ruchId, ruch.operator, ruch.data_ruchu,
+            ruch.przerzut_id ? dopisekPrzerzutu(ruch.przerzut_id, magazynDocelowy) : null),
         });
 
         if (odpowiedz.ok && odpowiedz.dane?.sukces) {
@@ -258,6 +273,130 @@ async function wykonajRuchGTWewn(ruchId) {
   }
 
   return db.prepare('SELECT * FROM ruchy WHERE id = ?').get(ruchId);
+}
+
+// Opis w Uwagach MM z przerzutu: "Przerzut #12 do MAG".
+function dopisekPrzerzutu(przerzutId, magC) {
+  return `Przerzut #${przerzutId} do ${magC}`;
+}
+
+// --- MM grupowe ---------------------------------------------------------------------------------
+// Ruchy z tym samym mm_grupa (przerzut do sklepu: zamowienie + magazyn zrodlowy) ida JEDNYM
+// dokumentem MM z pozycja na kazdy ruch. Klucz w Uwagach: 'WMS-RUCH:<mm_grupa>' (np.
+// 'WMS-RUCH:PRZ12-K4') - prefiks WMS-RUCH: zostaje, bo zapytania o reczne wydania do sklepu
+// i przywozki odsiewaja nasze MM wlasnie po nim (gt-dokumenty: NOT LIKE 'WMS-RUCH:%'), a po
+// dwukropku stoi tekst, nie liczba, wiec nie myli sie z kluczem pojedynczego ruchu ('WMS-RUCH:<id> |').
+//
+// Idempotencja jak przy pojedynczym MM: po nieudanej/zgubionej odpowiedzi (mm_proby > 0) najpierw
+// szukamy dokumentu po kluczu grupy - i po kluczach pojedynczych ruchow, gdyby ktorys poszedl
+// osobno, zanim most zaczal umiec MM wielopozycyjne. Blad = wszystkie ruchy grupy zostaja pending
+// (odmowa Sfery liczy sie kazdemu do limitu). Kolejne wywolania tej samej grupy przez minute
+// oddaja ten sam blad bez pytania mostu - inaczej petla po ruchach grupy wolalaby Sfere N razy.
+const grupyWToku = new Map();
+const ostatniBladGrupy = new Map();   // grupa -> { czas, blad }
+const PAUZA_PO_BLEDZIE_MS = 60 * 1000;
+
+function dokumentGrupy(grupa) {
+  if (grupyWToku.has(grupa)) return grupyWToku.get(grupa);
+  const p = dokumentGrupyWewn(grupa).finally(() => grupyWToku.delete(grupa));
+  grupyWToku.set(grupa, p);
+  return p;
+}
+
+const RUCH_ZRODLO_CEL = `
+  SELECT r.*, COALESCE(lz.magazyn, r.mag_zrodlo_zewnetrzny, r.mag_zrodlo_pula) AS mag_z,
+         COALESCE(lc.magazyn, r.mag_cel_zewnetrzny) AS mag_c
+  FROM ruchy r
+  LEFT JOIN lokalizacje lz ON lz.id = r.lok_zrodlo_id
+  LEFT JOIN lokalizacje lc ON lc.id = r.lok_cel_id`;
+
+async function dokumentGrupyWewn(grupa) {
+  const ostatni = ostatniBladGrupy.get(grupa);
+  if (ostatni && Date.now() - ostatni.czas < PAUZA_PO_BLEDZIE_MS) return { blad: ostatni.blad };
+
+  let ruchy = db.prepare(`${RUCH_ZRODLO_CEL} WHERE r.mm_grupa = ? AND r.typ = 'MM' AND r.status = 'pending'
+    AND r.dok_gt_numer IS NULL ORDER BY r.id`).all(grupa);
+  if (!ruchy.length) return { blad: null };
+  const magZ = ruchy[0].mag_z, magC = ruchy[0].mag_c;
+  if (ruchy.some((r) => r.mag_z !== magZ || r.mag_c !== magC)) {
+    const blad = `Grupa ${grupa} miesza kierunki MM - ruchy zostaja w kolejce do wyjasnienia`;
+    awarie.blad('most-gt', blad, { grupa, ruchy: ruchy.map((r) => r.id) });
+    return { blad };
+  }
+  const magZId = MAGAZYN_GT_ID[magZ], magCId = MAGAZYN_GT_ID[magC];
+  if (!magZId || !magCId) return { blad: `Nieznany magazyn dla MM grupowego (${magZ} -> ${magC})` };
+
+  const zapiszNumer = (ids, numer, dokId) => {
+    const st = db.prepare('UPDATE ruchy SET dok_gt_numer = ?, dok_gt_id = ? WHERE id = ? AND dok_gt_numer IS NULL');
+    for (const id of ids) st.run(numer, dokId ?? null, id);
+  };
+
+  if (ruchy.some((r) => r.mm_proby > 0)) {
+    // pojedyncze dokumenty sprzed MM grupowego (most bez 'mm_pozycje' wystawial MM per ruch)
+    for (const r of ruchy.filter((x) => x.mm_proby > 0)) {
+      const sam = await gtDokumenty.znajdzMMpoKluczu(r.id);
+      if (sam && sam.blad) return { blad: `GT SQL niedostepny - prewencja duplikatu MM wstrzymana: ${sam.blad}` };
+      if (sam) {
+        zapiszNumer([r.id], sam.dok_NrPelny, sam.dok_Id);
+        awarie.blad('most-gt', `Adoptowano pojedynczy MM ${sam.dok_NrPelny} dla ruchu #${r.id} z grupy ${grupa}`, { ruchId: r.id });
+      }
+    }
+    const istn = await gtDokumenty.znajdzMMpoKluczu(grupa);
+    if (istn && istn.blad) return { blad: `GT SQL niedostepny - prewencja duplikatu MM wstrzymana: ${istn.blad}` };
+    if (istn) {
+      const zostaly = db.prepare('SELECT id, ilosc FROM ruchy WHERE mm_grupa = ? AND dok_gt_numer IS NULL AND status = ?').all(grupa, 'pending');
+      const suma = zostaly.reduce((a, r) => a + Number(r.ilosc), 0);
+      zapiszNumer(zostaly.map((r) => r.id), istn.dok_NrPelny, istn.dok_Id);
+      awarie.blad('most-gt', `Adoptowano istniejacy MM grupowy ${istn.dok_NrPelny} (${grupa})`
+        + (Math.abs(suma - istn.ilosc) > 0.001 ? ` - UWAGA: suma ruchow ${suma} vs dokument ${istn.ilosc}` : ''), { grupa });
+      return { blad: null };
+    }
+    ruchy = db.prepare(`${RUCH_ZRODLO_CEL} WHERE r.mm_grupa = ? AND r.typ = 'MM' AND r.status = 'pending'
+      AND r.dok_gt_numer IS NULL ORDER BY r.id`).all(grupa);
+    if (!ruchy.length) return { blad: null };
+  }
+
+  const ids = ruchy.map((r) => r.id);
+  const pierwszy = ruchy[0];
+  db.prepare(`UPDATE ruchy SET mm_proby = mm_proby + 1 WHERE id IN (${ids.map(() => '?').join(',')})`).run(...ids);
+  // Jedna linia na towar (ten sam towar z polki i ze strefy / z palety to dla sklepu jedna pozycja).
+  // Ruchy zostaja osobne; reconciliacja porownuje sume ruchow (numer, towar) z suma w dokumencie.
+  const sumy = new Map();
+  for (const r of ruchy) sumy.set(String(r.artykul_gt_id), (sumy.get(String(r.artykul_gt_id)) || 0) + Number(r.ilosc));
+  const pozycje = [...sumy].map(([artykul_gt_id, ilosc]) => ({ artykul_gt_id, ilosc }));
+  const dopisek = `${pierwszy.przerzut_id ? `${dopisekPrzerzutu(pierwszy.przerzut_id, magC)} · ` : ''}${sumy.size} poz. (ruchy #${ids[0]}–#${ids[ids.length - 1]})`;
+  const odpowiedz = await gtBridge.wystawMM({
+    artykul_gt_id: '', ilosc: 0,   // celowo puste - stary most bez 'pozycje' sypnie sie, zamiast wystawic 1 pozycje
+    pozycje,
+    magazyn_zrodlowy: magZ, magazyn_docelowy: magC, magazyn_zrodlowy_id: magZId, magazyn_docelowy_id: magCId,
+    operator: pierwszy.operator,
+    uwagi: gtDokumenty.budujUwagiMM(grupa, pierwszy.operator, pierwszy.data_ruchu, dopisek),
+  });
+
+  if (odpowiedz.ok && odpowiedz.dane?.sukces && odpowiedz.dane.numer_dokumentu) {
+    const numer = odpowiedz.dane.numer_dokumentu;
+    if (odpowiedz.dane.pozycji != null && Number(odpowiedz.dane.pozycji) !== pozycje.length) {
+      awarie.blad('most-gt', `MM grupowy ${numer} (${grupa}) ma ${odpowiedz.dane.pozycji} poz., a wyslano ${pozycje.length} - sprawdz dokument`, { grupa, ids });
+    }
+    const znal = await gtDokumenty.znajdzMMpoKluczu(grupa);
+    zapiszNumer(ids, numer, znal && !znal.blad ? znal.dok_Id : null);
+    ostatniBladGrupy.delete(grupa);
+    return { blad: null };
+  }
+
+  let blad;
+  if (odpowiedz.ok && odpowiedz.dane?.sukces) {
+    blad = 'Sfera zwrocila sukces bez numeru dokumentu MM - grupa wstrzymana (sprawdz recznie zanim ponowisz)';
+  } else {
+    const klasyfikacja = klasyfikujOdpowiedzMostu(odpowiedz);
+    blad = klasyfikacja.opis;
+    if (klasyfikacja.odSfery) {
+      db.prepare(`UPDATE ruchy SET mm_odmowy = mm_odmowy + 1 WHERE id IN (${ids.map(() => '?').join(',')})`).run(...ids);
+    }
+  }
+  awarie.blad('most-gt', `MM grupowe nieudane (${grupa}): ${blad}`, { grupa, ids, z: magZ, do: magC, http: odpowiedz.status });
+  ostatniBladGrupy.set(grupa, { czas: Date.now(), blad });
+  return { blad };
 }
 
 module.exports = { wykonajRuchGT };

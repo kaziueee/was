@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
 namespace GtBridge.Models
@@ -36,5 +37,22 @@ namespace GtBridge.Models
         // MM po zgubionej odpowiedzi HTTP) oraz slad kto/kiedy zrobil przesuniecie.
         [JsonPropertyName("uwagi")]
         public string? Uwagi { get; set; }
+
+        // MM wielopozycyjne (przerzuty do sklepu: jeden dokument na zamowienie i magazyn zrodlowy).
+        // Gdy niepuste, ArtykulGtId/Ilosc sa ignorowane i dokument dostaje WSZYSTKIE pozycje w tej
+        // kolejnosci (ten sam towar moze wystapic kilka razy; Node i tak scala pozycje po towarze). Node uzywa
+        // tego pola tylko wtedy, gdy /api/zdrowie zglasza "mm_pozycje" (stary most ignorowalby pole
+        // i wystawil MM z jedna pozycja).
+        [JsonPropertyName("pozycje")]
+        public List<MmPozycja>? Pozycje { get; set; }
+    }
+
+    public class MmPozycja
+    {
+        [JsonPropertyName("artykul_gt_id")]
+        public string ArtykulGtId { get; set; } = "";
+
+        [JsonPropertyName("ilosc")]
+        public decimal Ilosc { get; set; }
     }
 }

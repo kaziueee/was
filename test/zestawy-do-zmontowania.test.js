@@ -143,7 +143,7 @@ test('do przywiezienia z MAG: tylko sztuki, które plan bierze z MAG, sumowane p
   ]);
   const plan = planMontazu({ zestawy: [{ id: 100, zamowione: 3, zk: [] }, { id: 200, zamowione: 1, zk: [] }], towary, sklady });
   // Z1: A potrzeba 3 → K4 1, K4G 1, MAG 1. Z2 widzi już pule po Z1: A potrzeba 2 → MAG 2. B z K4G, C z LS.
-  assert.deepStrictEqual(skladnikiZMagazynu(plan, towary, 'MAG'), [{ id: 1, symbol: 'A', szt: 3, zestawy: ['Z1', 'Z2'] }]);
+  assert.deepStrictEqual(skladnikiZMagazynu(plan, towary, 'MAG'), [{ id: 1, symbol: 'A', szt: 3, zestawy: ['Z1', 'Z2'], wg_zestawu: [[100, 1], [200, 2]] }]);
 });
 
 test('do przywiezienia z MAG: suma ścięta do dostępnych na MAG, podzestaw rozwijany do składników', () => {
@@ -160,5 +160,29 @@ test('do przywiezienia z MAG: suma ścięta do dostępnych na MAG, podzestaw roz
   ]);
   const plan = planMontazu({ zestawy: [{ id: 100, zamowione: 1, zk: [] }, { id: 200, zamowione: 1, zk: [] }], towary, sklady });
   // każdy zestaw osobno chce 2 szt. A z MAG (razem 4), na MAG są 3
-  assert.deepStrictEqual(skladnikiZMagazynu(plan, towary, 'MAG'), [{ id: 1, symbol: 'A', szt: 3, zestawy: ['Z1', 'Z2'] }]);
+  assert.deepStrictEqual(skladnikiZMagazynu(plan, towary, 'MAG'), [{ id: 1, symbol: 'A', szt: 3, zestawy: ['Z1', 'Z2'], wg_zestawu: [[100, 2], [200, 1]] }]);
+});
+
+test('zawieraSkladnik: wprost, w podzestawie, nie głębiej niż MAX_POZIOM_MONTAZU', () => {
+  const { zawieraSkladnik } = require('../services/zestawy-model');
+  const sklady = new Map([
+    [1, [{ skladnik: 10, liczba: 1 }, { skladnik: 2, liczba: 1 }]],   // zestaw 1 = towar 10 + podzestaw 2
+    [2, [{ skladnik: 20, liczba: 2 }, { skladnik: 3, liczba: 1 }]],   // podzestaw 2 = towar 20 + podzestaw 3
+    [3, [{ skladnik: 30, liczba: 1 }]],
+  ]);
+  assert.equal(zawieraSkladnik(1, 10, sklady), true);
+  assert.equal(zawieraSkladnik(1, '20', sklady), true, 'w podzestawie, id jako tekst');
+  assert.equal(zawieraSkladnik(1, 30, sklady), false, 'trzeci poziom plan montażu liczy jak towar');
+  assert.equal(zawieraSkladnik(1, 99, sklady), false);
+  assert.equal(zawieraSkladnik(7, 10, sklady), false, 'zestaw bez składu');
+});
+
+test('rozdzielNaKanaly: proporcjonalnie do kurierów ZK, suma zawsze równa, bez kanałów = nieklasyfikowane', () => {
+  const { rozdzielNaKanaly } = require('../services/zestawy-model');
+  assert.deepStrictEqual(rozdzielNaKanaly(16, { InPost: 2 }), { InPost: 16 });
+  const r = rozdzielNaKanaly(10, { InPost: 2, DPD: 1 });
+  assert.strictEqual(r.InPost + r.DPD, 10);
+  assert.deepStrictEqual(r, { InPost: 7, DPD: 3 });
+  assert.deepStrictEqual(rozdzielNaKanaly(5, {}), { nieklasyfikowane: 5 });
+  assert.deepStrictEqual(rozdzielNaKanaly(0, { InPost: 1 }), {});
 });

@@ -1,0 +1,353 @@
+// Przerzuty do sklepu na Zebrze: zamówienia złożone przez sklep na stronie /sklep/.
+// Trzy poziomy w jednym widoku (historia przeglądarki niesie poziom, więc sprzętowy Back cofa o krok):
+//   lista    - otwarte zamówienia (nowe / w zbiórce),
+//   zbiorka  - pozycje zamówienia w kolejności chodzenia po K4 (po kodzie),
+//   pozycja  - skąd wziąć (półka WMS / strefa z dokumentem / stan bez miejsca) i ile.
+// Pobranie niczego nie zmienia w stanach - dopiero „Wyślij MM” zamienia pobrania w ruchy MM na MAG.
+// Wszystkie limity (ile jest na półce, stan GT − rezerwacja) liczy backend (/api/przerzuty).
+(() => {
+  let biezace = null;      // szczegóły zamówienia na poziomie „zbiorka”
+  let poz = null;          // { id, pid, dane, wybrany, potwierdzone } na poziomie „pozycja”
+  let audioCtx = null;
+
+  function komunikat(t, typ) {
+    const box = el('prz-komunikat');
+    if (!t) { box.classList.add('hidden'); return; }
+    box.textContent = t;
+    box.className = `komunikat ${typ || ''}`;
+  }
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const czas = (s) => {
+    if (!s) return '';
+    const d = new Date(String(s).replace(' ', 'T') + 'Z');
+    return isNaN(d) ? '' : d.toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  };
+
+  function beep(ok) {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = ok ? 1200 : 300;
+      g.gain.value = 0.2;
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + (ok ? 0.12 : 0.4));
+    } catch { /* dźwięk opcjonalny */ }
+  }
+
+  async function api(url, opcje = {}) {
+    const res = await fetch(url, { ...opcje, headers: { 'Content-Type': 'application/json', ...(opcje.headers || {}) } });
+    let dane = null;
+    try { dane = await res.json(); } catch { /* brak body */ }
+    if (!res.ok) { const e = new Error(dane?.blad || `Błąd ${res.status}`); e.dane = dane; e.status = res.status; throw e; }
+    return dane;
+  }
+
+  function pokazSekcje(poziom) {
+    el('prz-sek-lista').classList.toggle('hidden', poziom !== 'lista');
+    el('prz-sek-zbiorka').classList.toggle('hidden', poziom !== 'zbiorka');
+    el('prz-sek-pozycja').classList.toggle('hidden', poziom !== 'pozycja');
+    el('prz-wyslij').classList.toggle('hidden', poziom !== 'zbiorka');
+  }
+
+  // --- poziom 1: lista zamówień ---
+  async function otworzListe() {
+    pokazSekcje('lista');
+    el('prz-tytul').textContent = 'Do sklepu';
+    el('prz-podpis').textContent = 'zamówienia sklepu (MAG)';
+    const box = el('prz-lista');
+    box.innerHTML = '<p class="hint">Ładuję…</p>';
+    el('prz-pusto').classList.add('hidden');
+    try {
+      const d = await api('/api/przerzuty?status=otwarte');
+      box.innerHTML = '';
+      el('prz-pusto').classList.toggle('hidden', d.zamowienia.length > 0);
+      // najstarsze na górze - sklep czeka najdłużej
+      for (const z of d.zamowienia.slice().reverse()) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `lista-poz ${z.status === 'w_zbiorce' ? 'st-warn' : 'st-info'}`;
+        b.innerHTML = `<span class="poz-glowna">`
+          + `<span class="poz-kod">#${z.id} → ${esc(z.mag_cel)}</span>`
+          + `<span class="poz-podpis">${esc(z.utworzyl || 'sklep')} · ${czas(z.utworzono)}</span>`
+          + (z.zbiera ? `<span class="poz-podpis">zbiera: <b>${esc(z.zbiera)}</b> · zebrano ${z.szt_zebrane} szt.</span>` : '')
+          + (z.uwagi ? `<span class="poz-nazwa">„${esc(z.uwagi)}”</span>` : '')
+          + `</span><span class="poz-prawa"><span class="poz-ilosc">${z.pozycji}</span><span class="poz-podpis">poz. · ${z.szt_zamowione} szt.</span></span>`;
+        b.addEventListener('click', () => wejdzWZbiorke(z.id));
+        box.appendChild(b);
+      }
+    } catch (e) {
+      box.innerHTML = '';
+      komunikat(e.message, 'blad');
+    }
+  }
+
+  async function wejdzWZbiorke(id, przejmij = false) {
+    komunikat('');
+    try {
+      biezace = await api(`/api/przerzuty/${id}/zbiorka`, { method: 'POST', body: JSON.stringify({ przejmij }) });
+      history.pushState({ v: 'przerzuty', poziom: 'zbiorka', id }, '');
+      rysujZbiorke();
+    } catch (e) {
+      if (e.dane?.mozna_przejac && confirm(`${e.message}. Przejąć zbiórkę?`)) return wejdzWZbiorke(id, true);
+      komunikat(e.message, 'blad');
+    }
+  }
+
+  // --- poziom 2: zbiórka ---
+  async function otworzZbiorke(id) {
+    pokazSekcje('zbiorka');
+    try {
+      biezace = await api(`/api/przerzuty/${id}?gt=1`);
+      rysujZbiorke();
+    } catch (e) { komunikat(e.message, 'blad'); }
+  }
+
+  function rysujZbiorke() {
+    const z = biezace;
+    pokazSekcje('zbiorka');
+    el('prz-tytul').textContent = `#${z.id} → ${z.mag_cel}`;
+    el('prz-podpis').textContent = `${z.zamkniete}/${z.pozycji} poz. · ${z.szt_zebrane}/${z.szt_zamowione} szt.`;
+    el('prz-uwagi').textContent = z.uwagi ? `Uwagi sklepu: ${z.uwagi}` : '';
+    el('prz-uwagi').classList.toggle('hidden', !z.uwagi);
+    if (z.status !== 'w_zbiorce') {
+      komunikat(`Zamówienie jest: ${z.status_opis}.`, 'info');
+    }
+    const box = el('prz-pozycje');
+    box.innerHTML = '';
+    for (const p of z.pozycje) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      const st = p.status === 'zebrane' ? 'st-ok' : (p.brak ? 'st-err' : (p.zebrano ? 'st-warn' : 'st-neutral'));
+      const miejsce = p.miejsce && !p.miejsce.wg_gt ? `📍 ${p.miejsce.magazyn} ${p.miejsce.kod}`
+        : (p.pola_gt?.k4 ? `📍 wg GT: ${esc(p.pola_gt.k4)}` : '📍 brak miejsca na K4');
+      const inne = p.miejsca_wms.filter((m) => !(p.miejsce && m.kod === p.miejsce.kod)).map((m) => `${m.kod} (${m.ilosc})`);
+      b.className = `lista-poz ${st}`;
+      b.innerHTML = zdjecieHtml(p.artykul_gt_id)
+        + `<span class="poz-glowna"><span class="poz-kod">${esc(p.symbol)}</span><span class="poz-nazwa">${esc(p.nazwa)}</span>`
+        + `<span class="poz-podpis poz-lok">${esc(miejsce)}${inne.length ? ` · też ${esc(inne.join(', '))}` : ''}</span></span>`
+        + `<span class="poz-prawa"><span class="poz-ilosc">${p.zebrano}/${p.ilosc}</span>`
+        + `<span class="poz-rez">${p.status === 'zebrane' ? '✓' : (p.brak ? 'brak' : '')}</span></span>`;
+      b.addEventListener('click', () => wejdzWPozycje(z.id, p.id, false));
+      box.appendChild(b);
+    }
+    const ile = z.pozycje.reduce((s, p) => s + p.pobrania.filter((x) => !x.ruch_id).length, 0);
+    el('prz-wyslij').disabled = z.status !== 'w_zbiorce' || ile === 0;
+    el('prz-wyslij').textContent = z.gotowe ? 'Wyślij MM ▶' : `Wyślij MM (${z.zamkniete}/${z.pozycji}) ▶`;
+    if (z.status === 'w_zbiorce') fokusBezKlawiatury(el('prz-skan'));
+  }
+
+  async function skanZbiorki(kod) {
+    if (!biezace) return;
+    komunikat('');
+    try {
+      const d = await api(`/api/przerzuty/${biezace.id}/skan`, { method: 'POST', body: JSON.stringify({ kod }) });
+      beep(true);
+      wejdzWPozycje(biezace.id, d.pozycja_id, true);
+    } catch (e) { beep(false); komunikat(e.message, 'blad'); }
+  }
+
+  async function wyslij() {
+    const z = biezace;
+    if (!z) return;
+    if (!z.gotowe && !confirm(`Nie zamknięto ${z.otwarte} poz. — to, czego nie zebrano, pójdzie do sklepu jako brak. Wysłać?`)) return;
+    el('prz-wyslij').disabled = true;
+    komunikat('Wysyłam…', 'info');
+    try {
+      const d = await api(`/api/przerzuty/${z.id}/wyslij`, { method: 'POST', body: '{}' });
+      beep(true);
+      history.replaceState({ v: 'przerzuty', poziom: 'lista' }, '');
+      await otworzListe();
+      komunikat(`Wysłano #${z.id}: ${d.szt} szt. K4 → ${z.mag_cel}. Dokumenty MM w Subiekcie powstają w tle (Historia ruchów).`, 'ok');
+    } catch (e) {
+      beep(false);
+      komunikat(e.message, 'blad');
+      el('prz-wyslij').disabled = false;
+      otworzZbiorke(z.id);
+    }
+  }
+
+  // --- poziom 3: pozycja ---
+  function wejdzWPozycje(id, pid, potwierdzone) {
+    const stan = { v: 'przerzuty', poziom: 'pozycja', id, pid, potw: !!potwierdzone };
+    if (history.state?.poziom === 'pozycja') history.replaceState(stan, '');
+    else history.pushState(stan, '');
+    otworzPozycje(stan);
+  }
+
+  async function otworzPozycje(stan) {
+    pokazSekcje('pozycja');
+    komunikat('');
+    poz = { id: stan.id, pid: stan.pid, potwierdzone: !!stan.potw, wybrany: null, dane: null };
+    el('prz-zrodla').innerHTML = '<p class="hint">Ładuję…</p>';
+    el('prz-karta').innerHTML = '';
+    el('prz-pobrania').innerHTML = '';
+    try {
+      poz.dane = await api(`/api/przerzuty/${stan.id}/pozycje/${stan.pid}/zrodla`);
+      rysujPozycje();
+    } catch (e) { el('prz-zrodla').innerHTML = ''; komunikat(e.message, 'blad'); }
+  }
+
+  function rysujPozycje() {
+    const d = poz.dane, p = d.pozycja;
+    el('prz-tytul').textContent = p.symbol;
+    el('prz-podpis').textContent = `zamówienie #${poz.id}`;
+    el('prz-karta').innerHTML = zdjecieHtml(p.artykul_gt_id)
+      + `<span class="prz-k-txt"><span class="prz-k-naz">${esc(p.nazwa)}</span>`
+      + `<span class="prz-k-ile">zamówiono <b>${p.ilosc}</b> · zebrano <b>${p.zebrano}</b> · zostało <b>${p.zostalo}</b></span>`
+      + (p.brak ? '<span class="prz-k-ile" style="color:var(--color-danger)">oznaczone: brak</span>' : '')
+      + `</span>`;
+    // źródła: domyślnie pierwsze, z którego jeszcze da się coś wziąć
+    const zr = d.zrodla;
+    if (!poz.wybrany || !zr.some((s) => s.klucz === poz.wybrany && s.zostalo > 0)) poz.wybrany = zr.find((s) => s.zostalo > 0)?.klucz || null;
+    const box = el('prz-zrodla');
+    box.innerHTML = '';
+    // Zbieramy wyłącznie z K4. Czego tu brakuje, a leży na paletach K4G, wisi na liście
+    // Uzupełnień K4 (kanał „Sklep”) - po zjeździe na dół wraca tu jako zwykłe źródło K4.
+    const naK4 = zr.reduce((a, s) => a + s.zostalo, 0);
+    if (!zr.length) {
+      box.innerHTML = `<p class="hint">Na K4 nie ma tego towaru do wydania (Subiekt: K4 ${d.stan.K4}${d.pola_gt?.k4 ? `; pole GT: ${esc(d.pola_gt.k4)}` : ''}).</p>`;
+    }
+    if (d.k4g > 0 && naK4 < p.zostalo) {
+      box.insertAdjacentHTML('beforeend', `<p class="hint prz-uzup">Na paletach K4G: <b>${d.k4g} szt.</b> — towar jest w <b>Uzupełnieniach K4</b> (kanał Sklep). `
+        + 'Po zjeździe na K4 wróć tu i weź go z K4 albo oznacz brak.</p>');
+    }
+    for (const s of zr) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `lista-poz mag-${s.magazyn.toLowerCase()} ${s.klucz === poz.wybrany ? 'wybrana' : ''} ${s.zostalo <= 0 ? 'zrodlo-puste' : ''}`;
+      // stan bez miejsca w WMS: na pierwszym planie adres z pól GT (tam człowiek go szuka), WMS tylko w podpisie
+      const gtTekst = d.pola_gt?.k4;
+      const glowny = s.typ === 'lok' ? s.kod
+        : (s.rodzaj === 'nieprzypisane' ? (gtTekst || 'bez miejsca') : s.etykieta.replace(/^K4 /, ''));
+      const podpis = s.typ === 'lok' ? 'półka K4'
+        : (s.rodzaj === 'nieprzypisane' ? (gtTekst ? 'wg pól GT — WMS nie zna miejsca' : 'ani WMS, ani GT nie wie gdzie') : 'leży poza półką');
+      b.innerHTML = `<span class="poz-mag">${s.magazyn}</span>`
+        + `<span class="poz-glowna"><span class="poz-kod">${esc(glowny)}</span><span class="poz-podpis">${podpis}${s.pobrano ? ` · już wziąłeś ${s.pobrano}` : ''}</span></span>`
+        + `<span class="poz-prawa"><span class="poz-ilosc">${s.zostalo}</span><span class="poz-podpis">szt.</span></span>`;
+      b.addEventListener('click', () => { if (s.zostalo > 0) { poz.wybrany = s.klucz; rysujPozycje(); } });
+      box.appendChild(b);
+    }
+    const wyb = zr.find((s) => s.klucz === poz.wybrany);
+    const domyslna = wyb ? Math.max(Math.min(p.zostalo, wyb.zostalo), 0) : 0;
+    const inp = el('prz-ilosc');
+    inp.value = domyslna || '';
+    inp.max = wyb ? Math.min(p.zostalo, wyb.zostalo) : 0;
+    const zbiera = biezace?.status !== 'wyslane';
+    const mozna = !!wyb && p.zostalo > 0 && zbiera;
+    el('prz-pobierz').disabled = !mozna || !poz.potwierdzone;
+    el('prz-pobierz').textContent = poz.potwierdzone ? 'Pobrane ✓' : 'Zeskanuj towar';
+    el('prz-poz-skan').placeholder = poz.potwierdzone ? 'Potwierdzone ✓ (skanuj następny)' : 'Zeskanuj towar, żeby potwierdzić';
+    el('prz-brak').textContent = p.brak ? 'Cofnij „brak”' : (p.zebrano ? 'Brak — więcej nie ma' : 'Brak — nie ma towaru');
+    el('prz-brak').classList.toggle('hidden', p.zostalo === 0 && !p.brak);
+    // zrobione pobrania (do cofnięcia, dopóki nie pojechały)
+    el('prz-pobrania').innerHTML = d.pobrania.map((b) => `<div class="prz-pobr"><span>✓ ${b.ilosc} szt. · ${esc(b.opis || b.lok_kod || b.magazyn)}</span>`
+      + (b.ruch_id ? '<span>wysłane</span>' : `<button type="button" data-cofnij="${b.id}">Cofnij</button>`) + '</div>').join('');
+    fokusBezKlawiatury(el('prz-poz-skan'));
+  }
+
+  async function skanPozycji(kod) {
+    if (!poz) return;
+    komunikat('');
+    try {
+      const d = await api(`/api/przerzuty/${poz.id}/skan`, { method: 'POST', body: JSON.stringify({ kod }) });
+      beep(true);
+      if (Number(d.pozycja_id) === Number(poz.pid)) {
+        if (poz.potwierdzone) {
+          // drugi skan tego samego = „jeszcze jedna sztuka” - podbij ilość
+          const inp = el('prz-ilosc');
+          const max = Number(inp.max) || 0;
+          inp.value = Math.min((Number(inp.value) || 0) + 1, max || 1);
+        }
+        poz.potwierdzone = true;
+        el('prz-pobierz').disabled = !(poz.dane.zrodla.some((s) => s.klucz === poz.wybrany) && poz.dane.pozycja.zostalo > 0);
+        el('prz-pobierz').textContent = 'Pobrane ✓';
+        el('prz-poz-skan').placeholder = 'Potwierdzone ✓ (skanuj następny)';
+      } else {
+        wejdzWPozycje(poz.id, d.pozycja_id, true);
+      }
+    } catch (e) { beep(false); komunikat(e.message, 'blad'); }
+  }
+
+  async function pobierz() {
+    const ilo = Math.floor(Number(el('prz-ilosc').value));
+    if (!(ilo > 0) || !poz?.wybrany) return;
+    el('prz-pobierz').disabled = true;
+    try {
+      poz.dane = await api(`/api/przerzuty/${poz.id}/pozycje/${poz.pid}/pobranie`, {
+        method: 'POST', body: JSON.stringify({ klucz: poz.wybrany, ilosc: ilo }),
+      });
+      beep(true);
+      if (poz.dane.pozycja.zostalo === 0) {
+        // pozycja domknięta - wracamy do listy (tam doczyta się na nowo)
+        history.back();
+        return;
+      }
+      komunikat(`Pobrano ${ilo} szt. Zostało ${poz.dane.pozycja.zostalo}.`, 'ok');
+      rysujPozycje();
+    } catch (e) {
+      beep(false);
+      komunikat(e.message, 'blad');
+      rysujPozycje();
+    }
+  }
+
+  async function cofnij(bid) {
+    try {
+      await api(`/api/przerzuty/${poz.id}/pobrania/${bid}`, { method: 'DELETE' });
+      await otworzPozycje({ id: poz.id, pid: poz.pid, potw: poz.potwierdzone });
+      komunikat('Pobranie cofnięte — odłóż towar na miejsce.', 'info');
+    } catch (e) { komunikat(e.message, 'blad'); }
+  }
+
+  async function brak() {
+    const p = poz?.dane?.pozycja;
+    if (!p) return;
+    const nowy = !p.brak;
+    if (nowy && !confirm(p.zebrano ? `Zamknąć pozycję z ${p.zebrano} z ${p.ilosc} szt.?` : 'Oznaczyć pozycję jako brak towaru?')) return;
+    try {
+      await api(`/api/przerzuty/${poz.id}/pozycje/${poz.pid}/brak`, { method: 'POST', body: JSON.stringify({ brak: nowy }) });
+      if (nowy) history.back();
+      else otworzPozycje({ id: poz.id, pid: poz.pid, potw: poz.potwierdzone });
+    } catch (e) { komunikat(e.message, 'blad'); }
+  }
+
+  // --- wejście z routera (pokazWidok('przerzuty', stanHistorii)) ---
+  function otworz(stan) {
+    komunikat('');
+    const poziom = stan?.poziom || 'lista';
+    if (poziom === 'zbiorka' && stan.id) otworzZbiorke(stan.id);
+    else if (poziom === 'pozycja' && stan.id && stan.pid) otworzPozycje(stan);
+    else otworzListe();
+  }
+  window.przerzutyOtworz = otworz;
+
+  // --- licznik na kaflu menu: otwarte zamówienia sklepu ---
+  async function odswiezLicznik() {
+    if (el('widok-menu').classList.contains('hidden') || !window.WMS?.token()) return;
+    try {
+      const res = await fetch('/api/przerzuty?status=otwarte&limit=50');
+      if (!res.ok) { el('przerzuty-licznik').classList.add('hidden'); return; }
+      const n = ((await res.json()).zamowienia || []).length;
+      el('przerzuty-licznik').textContent = n;
+      el('przerzuty-licznik').classList.toggle('hidden', !n);
+    } catch { /* licznik nieważny */ }
+  }
+  setInterval(odswiezLicznik, 60 * 1000);
+  window.WMS?.gotowe.then(odswiezLicznik);
+  window.addEventListener('wms-zalogowano', odswiezLicznik);
+
+  polaSkanuBezKlawiatury(el('prz-skan'), el('prz-poz-skan'));
+  onScan(el('prz-skan'), skanZbiorki);
+  onScan(el('prz-poz-skan'), skanPozycji);
+  el('prz-pobierz').addEventListener('click', pobierz);
+  el('prz-ilosc').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pobierz(); } });
+  el('prz-ilosc').addEventListener('focus', () => el('prz-ilosc').select());
+  el('prz-brak').addEventListener('click', brak);
+  el('prz-wyslij').addEventListener('click', wyslij);
+  el('prz-pobrania').addEventListener('click', (e) => { const b = e.target.closest('[data-cofnij]'); if (b) cofnij(b.dataset.cofnij); });
+  el('btn-go-przerzuty').addEventListener('click', () => {
+    history.pushState({ v: 'przerzuty', poziom: 'lista' }, '');
+    pokazWidok('przerzuty', { v: 'przerzuty', poziom: 'lista' });
+  });
+  el('prz-wstecz').addEventListener('click', () => history.back());
+})();

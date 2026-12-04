@@ -25,6 +25,21 @@ const TIMEOUT_OBRAZU_MS = 15000;
 
 class ZdjeciaNiedostepne extends Error {}
 
+// Ile zapytan naraz do Sellasist (API i CDN). Lista sklepu (/sklep/) prosi o 100 miniatur na raz;
+// bez limitu pierwsze wejscie odpalalo 100 zapytan rownoczesnie, czesc wpadala w timeout i ramki
+// zostawaly puste. Kolejka jest wspolna dla ekranow i rozgrzewania w tle.
+const MAX_ROWNOLEGLE = 4;
+let biegnie = 0;
+const czekajace = [];
+async function wKolejce(fn) {
+  if (biegnie >= MAX_ROWNOLEGLE) await new Promise((r) => czekajace.push(r));
+  biegnie++;
+  try { return await fn(); } finally {
+    biegnie--;
+    czekajace.shift()?.();
+  }
+}
+
 function skonfigurowane() {
   return Boolean(process.env.SELLASIST_ACCOUNT && process.env.SELLASIST_API_KEY);
 }
@@ -73,12 +88,17 @@ async function pobierz(url, opcje, timeoutMs) {
 async function adresZSellasist(symbol) {
   if (!skonfigurowane()) throw new ZdjeciaNiedostepne('Sellasist nieskonfigurowany (SELLASIST_ACCOUNT / SELLASIST_API_KEY)');
   const url = `https://${process.env.SELLASIST_ACCOUNT}.sellasist.pl/api/v1/products?symbol=${encodeURIComponent(symbol)}`;
-  const { odp, bufor } = await pobierz(url, {
+  const { odp, bufor } = await wKolejce(() => pobierz(url, {
     headers: { apiKey: process.env.SELLASIST_API_KEY, accept: 'application/json' },
-  }, TIMEOUT_API_MS);
-  if (odp.status === 404) return null; // "No records found"
-  if (!odp.ok) throw new ZdjeciaNiedostepne(`Sellasist HTTP ${odp.status}`);
-  const lista = JSON.parse(bufor.toString('utf8'));
+  }, TIMEOUT_API_MS));
+  const tekst = bufor.toString('utf8');
+  let lista;
+  try { lista = JSON.parse(tekst); } catch { lista = undefined; }
+  // 404 z JSON-em ("No records found") = Sellasist nie zna towaru. 404 z golym tekstem ("404 page
+  // not found") = zly adres konta / API - to awaria, nie "brak zdjecia": inaczej zapisalibysmy
+  // "brak" na dobe dla kazdego towaru, o ktory ktos zapytal (tak wygladalo to na Macu z innym kontem).
+  if (odp.status === 404 && lista !== undefined) return null;
+  if (!odp.ok || lista === undefined) throw new ZdjeciaNiedostepne(`Sellasist HTTP ${odp.status}${lista === undefined ? ' (odpowiedz nie-JSON)' : ''}`);
   // Filtr symbol= jest dokladny, ale API potrafi oddac ten sam produkt kilka razy - bierzemy
   // pierwszy ze zgodnym symbolem i niepustym zdjeciem.
   const szukany = normalizujSymbol(symbol);
@@ -132,7 +152,7 @@ async function zdjecieDlaSymbolu(symbol, rozmiar) {
   if (zapisany && zapisany.zrodlo === zrodlo && await istnieje(plik)) return wczytaj(k, rozmiar, meta);
 
   try {
-    const { odp, bufor } = await pobierz(zrodlo, {}, TIMEOUT_OBRAZU_MS);
+    const { odp, bufor } = await wKolejce(() => pobierz(zrodlo, {}, TIMEOUT_OBRAZU_MS));
     const typ = odp.headers.get('content-type') || '';
     if (!odp.ok || !typ.startsWith('image/')) throw new ZdjeciaNiedostepne(`obraz HTTP ${odp.status} ${typ}`);
     if (bufor.length > LIMIT_BAJTOW) throw new ZdjeciaNiedostepne(`obraz za duzy (${bufor.length} B)`);
@@ -160,4 +180,31 @@ function pobierzZdjecie(symbol, rozmiar) {
   return wToku.get(id);
 }
 
-module.exports = { pobierzZdjecie, ZdjeciaNiedostepne, skonfigurowane, KATALOG };
+// Rozgrzewanie w tle: miniatury dla listy symboli (katalog sklepu, pozycje zamowienia), zeby
+// ekran listy dostal je z dysku od reki. Symbole MUSZA byc swieze z GT (tozsamosc - zob. naglowek).
+// Po jednym na raz (zostawia kolejke wolna dla ekranow), bez duplikatow; blad = pomijamy, ekran
+// i tak sprobuje sam. Wiekszosc symboli ma aktualny cache, wiec przebieg to glownie odczyt meta.
+const doRozgrzania = new Set();
+let rozgrzewa = false;
+function rozgrzej(symbole) {
+  if (!skonfigurowane()) return;
+  for (const s of symbole) if (s) doRozgrzania.add(String(s));
+  if (rozgrzewa) return;
+  rozgrzewa = true;
+  (async () => {
+    try {
+      while (doRozgrzania.size) {
+        const s = doRozgrzania.values().next().value;
+        doRozgrzania.delete(s);
+        try {
+          const k = klucz(s);
+          const meta = await czytajMeta(k);
+          if (czyAktualny(meta) && (!meta.url || (meta.pliki?.mini && await istnieje(sciezkaPliku(k, 'mini'))))) continue;
+          await pobierzZdjecie(s, 'mini');
+        } catch { /* ekran sprobuje sam */ }
+      }
+    } finally { rozgrzewa = false; }
+  })();
+}
+
+module.exports = { pobierzZdjecie, rozgrzej, ZdjeciaNiedostepne, skonfigurowane, KATALOG };

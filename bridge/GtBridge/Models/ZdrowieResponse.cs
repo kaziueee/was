@@ -36,5 +36,10 @@ namespace GtBridge.Models
 
         [JsonPropertyName("start_procesu")]
         public DateTime StartProcesu { get; set; }
+
+        // Co ten most umie ponad podstawe - Node wlacza nowe sciezki dopiero, gdy je tu zobaczy,
+        // wiec Node i most mozna wdrazac w dowolnej kolejnosci. "mm_pozycje" = MM wielopozycyjne.
+        [JsonPropertyName("mozliwosci")]
+        public string[] Mozliwosci { get; set; } = new[] { "mm_pozycje" };
     }
 }

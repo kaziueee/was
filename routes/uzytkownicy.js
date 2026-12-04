@@ -5,7 +5,7 @@ const auth = require('../services/auth');
 const router = express.Router();
 
 // 'biuro' = magazynier + Cennik i Zadanie sprzedazowe (auth.wymagajRoli w app.js)
-const ROLE = ['admin', 'magazynier', 'biuro', 'uczen'];
+const ROLE = ['admin', 'magazynier', 'biuro', 'uczen', 'sklep'];   // sklep = strona /sklep/ (przerzuty do MAG)
 
 // bez haszy PIN na zewnatrz
 function publiczny(u) {

@@ -140,6 +140,24 @@ function blokujUcznia(przepusc = []) {
   };
 }
 
+// Rola 'sklep' (pracownik sklepu stacjonarnego, strona /sklep/) = przeglad towaru i zamowienia
+// przerzutow do sklepu. Zapisy (POST/PUT/DELETE/PATCH) wolno jej WYLACZNIE pod wymienionymi
+// prefiksami - reszta API to robota hali (ruchy, MM, lokalizacje), a wymagajSesjiNaZapisie
+// przepuszcza kazdego zalogowanego. Allow-lista, wiec nowa trasa jest dla sklepu domyslnie zamknieta.
+// Odczyty zostaja otwarte jak dla kazdego (stany, zdjecia); koszt zakupu i tak stoi za wymagajRoli.
+function ograniczSklep(przepusc = []) {
+  return function (req, res, next) {
+    if (!['POST', 'PUT', 'DELETE', 'PATCH'].includes(req.method)) return next();
+    const t = tokenZadania(req);
+    if (!t) return next();
+    const s = sesjaZTokenu(t);
+    if (!s || s.rola !== 'sklep') return next();
+    const sciezka = req.path.replace(/\/+$/, '') || '/';
+    if (przepusc.some((p) => sciezka === p || sciezka.startsWith(p + '/'))) return next();
+    return res.status(403).json({ blad: 'Rola „sklep" może tylko składać zamówienia do sklepu' });
+  };
+}
+
 // sprzatanie wygaslych sesji (wolane z joba)
 function sprzatnijSesje() {
   try {
@@ -152,5 +170,5 @@ function sprzatnijSesje() {
 
 module.exports = {
   hashPin, sprawdzPin, utworzSesje, usunSesje, sesjaZTokenu, tokenZadania,
-  opcjonalnaSesja, wymagajSesji, wymagajSesjiNaZapisie, wymagajAdmin, wymagajRoli, blokujUcznia, sprzatnijSesje,
+  opcjonalnaSesja, wymagajSesji, wymagajSesjiNaZapisie, wymagajAdmin, wymagajRoli, blokujUcznia, ograniczSklep, sprzatnijSesje,
 };

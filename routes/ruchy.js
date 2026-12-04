@@ -973,6 +973,11 @@ router.post('/:id/retry', async (req, res, next) => {
   }
   if (ruch.status === 'wstrzymany') {
     db.prepare("UPDATE ruchy SET status = 'pending', mm_odmowy = 0 WHERE id = ?").run(id);
+    // MM grupowe (przerzut do sklepu): jeden dokument na grupe, wiec "Ponow" wraca do kolejki
+    // cala grupe - inaczej dokument powstalby tylko z tej jednej pozycji
+    if (ruch.mm_grupa) {
+      db.prepare("UPDATE ruchy SET status = 'pending', mm_odmowy = 0 WHERE mm_grupa = ? AND status = 'wstrzymany' AND dok_gt_numer IS NULL").run(ruch.mm_grupa);
+    }
   }
 
   try {

@@ -25,6 +25,7 @@ const analizaRouter = require('./routes/analiza');
 const cenyRouter = require('./routes/ceny');
 const obslugaRouter = require('./routes/obsluga');
 const blokadyRouter = require('./routes/blokady');
+const przerzutyRouter = require('./routes/przerzuty');
 const blokady = require('./services/blokady');
 const auth = require('./services/auth');
 const ruchyRetry = require('./services/ruchy-retry');
@@ -59,6 +60,9 @@ app.get('/', (req, res) => res.redirect('/zebra/ruch.html'));
 app.use(express.static(path.join(__dirname, 'public'), {
   setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
 }));
+
+// rola „sklep" (strona /sklep/) pisze tylko zamowienia przerzutow i wlasna sesje - przed wszystkimi trasami
+app.use('/api', auth.ograniczSklep(['/przerzuty', '/uzytkownicy']));
 
 // logowanie/uzytkownicy (obsluguje wlasny auth) + blokady edycji (wymagaja sesji w routerze)
 app.use('/api/uzytkownicy', uzytkownicyRouter);
@@ -96,6 +100,8 @@ app.use('/api/sprzedaz', auth.wymagajRoli('admin', 'biuro'), sprzedazRouter);  /
 app.use('/api/analiza', auth.wymagajRoli('admin'), analizaRouter);  // czyta tylko db/sprzedaz.db (docs/analiza-sprzedazy.md)
 app.use('/api/ceny', auth.wymagajRoli('admin', 'biuro'), cenyRouter);  // repricer: odczyt db/pricing.db (liczy osobny proces pricing/worker.js); admin + biuro od 2026-10-16 (decyzja usera), także przełączanie automatu
 app.use('/api/obsluga', auth.wymagajRoli('admin', 'biuro'), obslugaRouter);  // obsługa klienta Allegro: odczyt db/obsluga.db (pisze worker WMS-Pricing); dane klientów — także odczyt za rolą
+// przerzuty K4/K4G -> sklep (MAG): katalog i zamowienia (sklep), zbiorka i MM (Zebra); role w routerze
+app.use('/api/przerzuty', przerzutyRouter);
 app.use('/api/magazyny', magazynyRouter);
 app.use('/api/status', statusRouter); // publiczny - pasek stanu na ekranie logowania
 // GET-y to czysty odczyt z GT (skany, wyszukiwanie) - otwarte. PUT /:id/atrybuty zapisuje

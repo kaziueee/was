@@ -134,7 +134,16 @@ function zdjecieHtml(artykulGtId) {
   const id = Number(artykulGtId);
   if (!Number.isInteger(id) || id <= 0) return '';
   return `<img class="zdj-mini" src="/api/produkty/${id}/zdjecie" alt="" loading="lazy"`
-    + ` onerror="this.remove()" onclick="event.stopPropagation(); pokazZdjecie(${id})">`;
+    + ` onerror="zdjecieBlad(this)" onclick="event.stopPropagation(); pokazZdjecie(${id})">`;
+}
+
+// Pierwsze pobranie z Sellasist potrafi trwac kilkanascie sekund (zimny cache serwera) i wtedy
+// odpowiedz to 503 - jedno ponowienie po chwili zwykle juz trafia w gotowy plik. Dopiero drugi
+// blad (albo 404 = towar bez zdjecia) chowa ramke.
+function zdjecieBlad(img) {
+  if (img.dataset.ponowiono) { img.remove(); return; }
+  img.dataset.ponowiono = '1';
+  setTimeout(() => { if (img.isConnected) img.src = img.src.split('?')[0] + '?p=1'; }, 4000);
 }
 
 function pokazZdjecie(artykulGtId) {

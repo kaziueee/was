@@ -129,6 +129,10 @@ function start() {
   const rep = () => { try { require('./analiza-stan').odswiezRepricer(); } catch (e) { awarie.blad('analiza-stan-repricer', e.message); } };
   const repStart = setTimeout(rep, 30 * 1000), repTimer = setInterval(rep, 60 * 1000);
   if (!wWatku()) { repStart.unref?.(); repTimer.unref?.(); }
+  // sprzedaz do zakladek sklepu (przerzuty K4 -> MAG): paragony 30/90 dni + tempo internetu, co 10 min
+  const przerz = () => { try { require('./przerzuty-sprzedaz').odswiez(); } catch (e) { awarie.blad('przerzuty-sprzedaz', e.message); } };
+  const przStart = setTimeout(przerz, 45 * 1000), przTimer = setInterval(przerz, 60 * 1000);
+  if (!wWatku()) { przStart.unref?.(); przTimer.unref?.(); }
   return timer;
 }
 

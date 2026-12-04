@@ -16,10 +16,15 @@ let timer = null;
 
 // Jednorazowy przebieg. Zwraca { sprawdzone, zgodne, rozjazdy:[...], gtNiedostepne }.
 async function sprawdz() {
+  // Zsumowane po (numer, towar): MM grupowe (przerzut do sklepu) ma w JEDNYM dokumencie kilka
+  // ruchow, takze tego samego towaru (np. z polki i ze strefy) - znajdzMM sumuje pozycje towaru
+  // w dokumencie, wiec porownujemy z suma ruchow. Dla zwyklego MM (1 ruch = 1 dokument) bez zmian.
   const ruchy = db.prepare(
-    `SELECT id, artykul_gt_id, artykul_symbol, ilosc, dok_gt_numer, dok_gt_id
+    `SELECT MIN(id) AS id, artykul_gt_id, MAX(artykul_symbol) AS artykul_symbol, SUM(ilosc) AS ilosc,
+            dok_gt_numer, MAX(dok_gt_id) AS dok_gt_id, GROUP_CONCAT(id) AS ids, MIN(dok_gt_id) AS dok_gt_id_min
      FROM ruchy
-     WHERE typ='MM' AND status='ok' AND dok_gt_numer IS NOT NULL AND dok_gt_numer NOT LIKE '%MOCK%'`
+     WHERE typ='MM' AND status IN ('ok', 'pending', 'wstrzymany') AND dok_gt_numer IS NOT NULL AND dok_gt_numer NOT LIKE '%MOCK%'
+     GROUP BY dok_gt_numer, artykul_gt_id, COALESCE(mm_grupa, 'R' || id)`
   ).all();
 
   const rozjazdy = [];
@@ -41,8 +46,10 @@ async function sprawdz() {
       continue;
     }
     // domkniecie dok_Id, jesli wczesniej brak (np. GT bylo niedostepne przy tworzeniu)
-    if (!r.dok_gt_id && znal.dok_Id) {
-      db.prepare('UPDATE ruchy SET dok_gt_id = ? WHERE id = ?').run(znal.dok_Id, r.id);
+    if (!r.dok_gt_id_min && znal.dok_Id) {
+      for (const id of String(r.ids).split(',')) {
+        db.prepare('UPDATE ruchy SET dok_gt_id = ? WHERE id = ? AND dok_gt_id IS NULL').run(znal.dok_Id, Number(id));
+      }
     }
     zgodne++;
   }

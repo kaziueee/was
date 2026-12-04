@@ -4,8 +4,9 @@ using System.Text.Json.Serialization;
 namespace GtBridge.Models
 {
     // Edycja ISTNIEJACEGO kompletu (rodzaj 8) przez Sfere - POST /api/komplet/edytuj.
-    // Zakres celowo waski: usuniecie skladnikow i zmiana nazwy. Ceny, koszt i pola wlasne zostaja
-    // nietkniete (zmiana CenaKartotekowa przelicza poziomy wg narzutow - nie ruszamy cen po cichu).
+    // Usuniecie skladnikow, zmiana nazwy, ilosc skladnika / nowy skladnik (2026-12-04) oraz koszt
+    // i ceny - TYLKO gdy podane w zadaniu. Pola wlasne zostaja nietkniete. Zmiana CenaKartotekowa
+    // przelicza poziomy wg narzutow, wiec ceny z zadania ustawiamy PO niej (jak przy zakladaniu).
     public class KompletEdycjaRequest
     {
         [JsonPropertyName("symbol")]
@@ -18,6 +19,18 @@ namespace GtBridge.Models
         // tw_Id skladnikow do usuniecia z kompletu (caly wiersz, niezaleznie od ilosci).
         [JsonPropertyName("usun_skladniki")]
         public List<int> UsunSkladniki { get; set; } = new();
+
+        // Ilosc skladnika: istniejacy dostaje nowa ilosc, brakujacy jest dodawany (Skladniki.Dodaj).
+        [JsonPropertyName("ustaw_skladniki")]
+        public List<KompletSkladnik> UstawSkladniki { get; set; } = new();
+
+        // null = koszt bez zmian.
+        [JsonPropertyName("cena_kartotekowa")]
+        public decimal? CenaKartotekowa { get; set; }
+
+        // Ceny poziomow (Ceny.Element(i) = poziom i, jak w KompletRequest); pusta lista = bez zmian.
+        [JsonPropertyName("ceny")]
+        public List<KompletCena> Ceny { get; set; } = new();
 
         // true = zmiany w pamieci Subiekta, odczyt i Zamknij BEZ Zapisz.
         [JsonPropertyName("podglad")]

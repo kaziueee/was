@@ -61,6 +61,9 @@ namespace GtBridge.Services
         public Task<KompletEdycjaResponse> EdytujKompletAsync(KompletEdycjaRequest request)
         {
             var etykieta = $"KOMPLET-EDYCJA {request.Symbol} usun={string.Join(",", request.UsunSkladniki)}" +
+                (request.UstawSkladniki.Count > 0 ? " ustaw=" + string.Join("+", request.UstawSkladniki.ConvertAll(x => $"{x.TwId}x{x.Ilosc}")) : "") +
+                (request.CenaKartotekowa.HasValue ? $" koszt={request.CenaKartotekowa}" : "") +
+                (request.Ceny.Count > 0 ? " ceny=" + string.Join(",", request.Ceny.ConvertAll(c => $"{c.Poziom}:{c.Brutto?.ToString() ?? "n" + c.Netto}")) : "") +
                 (request.Nazwa != null ? $" nazwa='{request.Nazwa}'" : "") + (request.Podglad ? " [PODGLAD]" : "");
             var zegar = Stopwatch.StartNew();
             Dziennik.Zapisz("komplet", $"START {etykieta}");
@@ -70,6 +73,12 @@ namespace GtBridge.Services
                 if (string.IsNullOrWhiteSpace(request.Symbol)) throw new OdmowaKompletu("Brak symbolu.");
                 if (request.Nazwa != null && (request.Nazwa.Trim().Length == 0 || request.Nazwa.Length > 50))
                     throw new OdmowaKompletu("Nazwa pusta albo dluzsza niz 50 znakow (tw_Nazwa).");
+                if (request.UstawSkladniki.Exists(x => x.Ilosc <= 0))
+                    throw new OdmowaKompletu("Ilosc skladnika musi byc > 0 (do usuniecia sluzy usun_skladniki).");
+                if (request.UstawSkladniki.Exists(x => request.UsunSkladniki.Contains(x.TwId)))
+                    throw new OdmowaKompletu("Ten sam skladnik w usun_skladniki i ustaw_skladniki.");
+                if (request.Ceny.Exists(c => c.Poziom < 1 || c.Poziom > 10 || (c.Brutto.HasValue == c.Netto.HasValue)))
+                    throw new OdmowaKompletu("Cena: poziom 1..10 i dokladnie jedno z brutto/netto.");
 
                 var odpowiedz = NaWatkuSta(() =>
                 {
@@ -107,14 +116,51 @@ namespace GtBridge.Services
                             if (!metodyEl.Contains("Usun()/0")) throw new OdmowaKompletu("Skladnik kompletu nie ma metody Usun() - zobacz metody_elementu.");
                             el.Usun();
                         }
+                        int nowe = 0;
+                        foreach (var u in request.UstawSkladniki)
+                        {
+                            krok = $"Ustaw {u.TwId}";
+                            int n = (int)tw.Skladniki.Liczba, indeks = 0;
+                            for (int i = 1; i <= n; i++)
+                                if ((int)tw.Skladniki.Element(i).TowarId == u.TwId) { indeks = i; break; }
+                            if (indeks > 0) tw.Skladniki.Element(indeks).Ilosc = (double)u.Ilosc;
+                            else
+                            {
+                                dynamic skl = tw.Skladniki.Dodaj(u.TwId);
+                                skl.Ilosc = (double)u.Ilosc;
+                                nowe++;
+                            }
+                        }
                         krok = "Nazwa"; if (request.Nazwa != null) tw.Nazwa = request.Nazwa;
+                        krok = "CenaKartotekowa"; if (request.CenaKartotekowa.HasValue) tw.CenaKartotekowa = (double)request.CenaKartotekowa.Value;
+                        foreach (var c in request.Ceny)
+                        {
+                            krok = $"Cena {c.Poziom}";
+                            dynamic cena = tw.Ceny.Element(c.Poziom);
+                            if (c.Brutto.HasValue) cena.Brutto = (double)c.Brutto.Value;
+                            else cena.Netto = (double)c.Netto!.Value;
+                        }
                         krok = "odczyt-po";
 
                         wynik.Po = SkladnikiKompletu(tw);
                         wynik.Pola["nazwa_po"] = (string)tw.Nazwa;
                         wynik.Pola["metody_elementu"] = metodyEl;
-                        if (wynik.Po.Count != wynik.Przed.Count - request.UsunSkladniki.Count)
-                            throw new OdmowaKompletu($"Po usunieciu {wynik.Po.Count} skladnikow, oczekiwano {wynik.Przed.Count - request.UsunSkladniki.Count} - nie zapisuje.");
+                        krok = "odczyt-ceny";
+                        var ceny = new List<Dictionary<string, object?>>();
+                        int lc = (int)tw.Ceny.Liczba;
+                        for (int i = 1; i <= lc; i++)
+                        {
+                            dynamic c = tw.Ceny.Element(i);
+                            ceny.Add(new Dictionary<string, object?> { ["poziom"] = i, ["netto"] = (double)c.Netto, ["brutto"] = (double)c.Brutto });
+                        }
+                        wynik.Pola["ceny_po"] = ceny;
+                        wynik.Pola["koszt_po"] = (double)tw.CenaKartotekowa;
+                        int oczekiwane = wynik.Przed.Count - request.UsunSkladniki.Count + nowe;
+                        if (wynik.Po.Count != oczekiwane)
+                            throw new OdmowaKompletu($"Po zmianie {wynik.Po.Count} skladnikow, oczekiwano {oczekiwane} - nie zapisuje.");
+                        foreach (var u in request.UstawSkladniki)
+                            if (!wynik.Po.Exists(p => (int)p["tw_id"]! == u.TwId && Math.Abs((double)p["ilosc"]! - (double)u.Ilosc) < 1e-9))
+                                throw new OdmowaKompletu($"Skladnik {u.TwId} po zmianie nie ma ilosci {u.Ilosc} - nie zapisuje.");
 
                         krok = "Zapisz"; if (!request.Podglad) tw.Zapisz();
                         wynik.Sukces = true;

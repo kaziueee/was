@@ -476,7 +476,11 @@
     if (!pw.pozycje.length) {
       box.innerHTML = '<p class="pusto">Hala ma wszystko, czego potrzebuje — nic nie trzeba wysyłać. 🎉</p>';
     } else {
-      box.innerHTML = pw.pozycje.map((p) => {
+      // znalezione w komplecie spadają na koniec (kolejność reszty bez zmian) — na górze zostaje to, czego jeszcze szukasz
+      const pelna = (p) => pwIle(p.tw_id) >= p.potrzeba;
+      const doSzukania = pw.pozycje.filter((p) => !pelna(p));
+      const znalezione = pw.pozycje.filter(pelna);
+      const karta = (p) => {
         const ile = pwIle(p.tw_id);
         const st = ile >= p.potrzeba ? 'pw-ok' : ile > 0 ? 'pw-czesc' : '';
         const dlaczego = [p.brak_k4 ? `brakuje na hali ${p.brak_k4}` : '', p.na_zestawy ? `na zestawy ${p.na_zestawy}` : '',
@@ -498,7 +502,9 @@
             ${pw.znalezione[p.tw_id]?.reczne ? '<div class="male">potwierdzone ręcznie</div>' : ''}
           </div>
         </div>`;
-      }).join('');
+      };
+      box.innerHTML = doSzukania.map(karta).join('')
+        + (znalezione.length ? `<div class="pw-sep">✓ Znalezione (${znalezione.length})</div>` + znalezione.map(karta).join('') : '');
     }
     rysujStopkePrzywozki();
   }
@@ -565,7 +571,8 @@
       komunikat('');
       ustawIle(p.tw_id, pwIle(p.tw_id) + 1);
       dzwiek(true);
-      const karta = document.querySelector(`.pw-karta[data-tw="${p.tw_id}"]`);
+      // pozycja w komplecie właśnie spadła na koniec listy — nie przewijamy tam, zostajesz przy tym, czego szukasz
+      const karta = pwIle(p.tw_id) < p.potrzeba && document.querySelector(`.pw-karta[data-tw="${p.tw_id}"]`);
       if (karta) { karta.scrollIntoView({ block: 'center', behavior: 'smooth' }); karta.classList.add('pw-blysk'); setTimeout(() => karta.classList.remove('pw-blysk'), 900); }
     } catch (err) {
       dzwiek(false);

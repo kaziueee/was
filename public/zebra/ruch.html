@@ -511,9 +511,11 @@
         <div id="prz-zrodla" class="lista"></div>
         <div class="prz-ilosc-wiersz">
           <label for="prz-ilosc" class="pole-etykieta">Ile</label>
-          <input type="number" id="prz-ilosc" inputmode="numeric" min="1" step="1">
-          <button type="button" id="prz-pobierz" class="btn-akcja">Pobrane ✓</button>
+          <button type="button" id="prz-minus" class="prz-krok" aria-label="o jedną mniej">−</button>
+          <input type="number" id="prz-ilosc" inputmode="numeric" min="1" step="1" value="1">
+          <button type="button" id="prz-plus" class="prz-krok" aria-label="o jedną więcej">+</button>
         </div>
+        <button type="button" id="prz-pobierz" class="btn-akcja">Pobrane ✓</button>
         <div id="prz-pobrania" class="prz-pobrania"></div>
         <button type="button" id="prz-brak" class="btn-wstecz prz-brak">Brak — więcej nie ma</button>
       </section>

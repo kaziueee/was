@@ -1208,10 +1208,19 @@ html, body {
 .prz-karta .prz-k-ile b { color: var(--color-text); font-size: var(--font-body); }
 .lista-poz.wybrana { outline: 3px solid var(--color-primary); outline-offset: -1px; background: var(--color-info-bg); }
 .lista-poz.zrodlo-puste { opacity: .45; }
+/* sekcje widoku: odstęp między blokami (bez tego obwódka wybranego źródła i przyciski na siebie nachodziły) */
+#prz-sek-lista:not(.hidden), #prz-sek-zbiorka:not(.hidden), #prz-sek-pozycja:not(.hidden) { display: flex; flex-direction: column; gap: var(--space-3); }
 .prz-ilosc-wiersz { display: flex; gap: var(--space-2); align-items: center; }
-.prz-ilosc-wiersz .pole-etykieta { margin: 0; }
-.prz-ilosc-wiersz input { width: 80px; min-height: 54px; font-size: var(--font-quantity); text-align: center; border: 2px solid var(--color-border-strong); border-radius: var(--radius-medium); }
-.prz-ilosc-wiersz .btn-akcja { flex: 1 1 auto; width: auto; }
+.prz-ilosc-wiersz .pole-etykieta { margin: 0 var(--space-1) 0 0; }
+.prz-ilosc-wiersz input { flex: 1 1 auto; min-width: 0; min-height: 54px; font-size: var(--font-quantity); text-align: center; border: 2px solid var(--color-border-strong); border-radius: var(--radius-medium); }
+.prz-krok { flex: 0 0 64px; min-height: 54px; font-size: 28px; font-weight: 700; border: 2px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); border-radius: var(--radius-medium); }
+.btn-akcja.prz-bez-skanu { background: var(--color-surface); color: var(--color-primary); border: 2px solid var(--color-primary); }
+.prz-lok-duza { font-size: 28px; font-weight: 800; line-height: 1.1; letter-spacing: .3px; color: var(--color-text); word-break: break-word; }
+.prz-lok-brak { font-size: var(--font-body); color: var(--color-danger); }
+.prz-lok-gt { font-size: var(--font-label); font-weight: 600; color: var(--color-warning); margin-left: 8px; vertical-align: middle; }
+.prz-poz-opis { font-size: var(--font-label); line-height: 1.25; color: var(--color-text-muted); }
+.prz-poz-opis b { color: var(--color-text); }
+.lista-poz .poz-kod.prz-zr-kod { font-size: 28px; font-weight: 800; }
 .prz-pobrania { display: flex; flex-direction: column; gap: var(--space-1); }
 .prz-pobr { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); font-size: var(--font-label); background: var(--color-success-bg); border-radius: var(--radius-small); padding: var(--space-1) var(--space-2); }
 .prz-pobr button { border: 1px solid var(--color-border-strong); background: var(--color-surface); border-radius: var(--radius-small); min-height: 36px; padding: 0 var(--space-2); }

@@ -317,7 +317,9 @@ async function zrodlaZPobraniami(z, twId) {
   return { zrodla, dostepne: zr.dostepne, stan: zr.stan, k4g: zr.k4g, wziete };
 }
 
-async function dodajPobranie(id, pozId, { klucz, ilosc }, kto) {
+// bez_skanu = magazynier zatwierdzil bez skanu towaru (prosba usera 2026-12-04 - np. zdarta naklejka);
+// zapisujemy to przy pobraniu, zeby po fakcie bylo widac, ktorych sztuk nikt nie potwierdzil skanem.
+async function dodajPobranie(id, pozId, { klucz, ilosc, bez_skanu = false }, kto) {
   const z = wymagajZbiorki(id, kto);
   const p = pozycja(z, pozId);
   const ilo = Number(ilosc);
@@ -332,9 +334,9 @@ async function dodajPobranie(id, pozId, { klucz, ilosc }, kto) {
     zr.zrodla, zr.dostepne);
   if (bledy.length) throw blad(409, bledy.join(' · '));
   db.prepare(`INSERT INTO przerzuty_pobrania (przerzut_id, pozycja_id, artykul_gt_id, klucz, typ, magazyn, lok_id, lok_kod,
-      zrodlo_dok, zrodlo_dok_id, opis, ilosc, kto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      zrodlo_dok, zrodlo_dok_id, opis, ilosc, kto, bez_skanu) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(z.id, p.id, String(p.artykul_gt_id), klucz, zrodlo.typ, zrodlo.magazyn, zrodlo.lok_id ?? null, zrodlo.kod ?? null,
-      zrodlo.zrodlo_dok ?? null, zrodlo.zrodlo_dok_id ?? null, zrodlo.etykieta, ilo, kto ?? null);
+      zrodlo.zrodlo_dok ?? null, zrodlo.zrodlo_dok_id ?? null, zrodlo.etykieta, ilo, kto ?? null, bez_skanu === true ? 1 : 0);
   // dolozenie towaru zdejmuje "brak" - magazynier jednak go znalazl
   if (p.brak) db.prepare('UPDATE przerzuty_pozycje SET brak = 0, brak_kto = NULL WHERE id = ?').run(p.id);
 }

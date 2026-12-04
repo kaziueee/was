@@ -118,13 +118,16 @@
       const b = document.createElement('button');
       b.type = 'button';
       const st = p.status === 'zebrane' ? 'st-ok' : (p.brak ? 'st-err' : (p.zebrano ? 'st-warn' : 'st-neutral'));
-      const miejsce = p.miejsce && !p.miejsce.wg_gt ? `📍 ${p.miejsce.magazyn} ${p.miejsce.kod}`
-        : (p.pola_gt?.k4 ? `📍 wg GT: ${esc(p.pola_gt.k4)}` : '📍 brak miejsca na K4');
+      // Prowadzimy po LOKALIZACJI (prośba usera 2026-12-04): duży kod półki to pierwsze, co widać — bez „K4”,
+      // bo zbiera się tylko z K4. Adres z pól GT (WMS nie zna miejsca) dostaje dopisek „wg GT”.
+      const kod = p.miejsce?.kod || p.pola_gt?.k4 || null;
+      const wgGt = !!kod && !(p.miejsce && !p.miejsce.wg_gt);
       const inne = p.miejsca_wms.filter((m) => !(p.miejsce && m.kod === p.miejsce.kod)).map((m) => `${m.kod} (${m.ilosc})`);
       b.className = `lista-poz ${st}`;
       b.innerHTML = zdjecieHtml(p.artykul_gt_id)
-        + `<span class="poz-glowna"><span class="poz-kod">${esc(p.symbol)}</span><span class="poz-nazwa">${esc(p.nazwa)}</span>`
-        + `<span class="poz-podpis poz-lok">${esc(miejsce)}${inne.length ? ` · też ${esc(inne.join(', '))}` : ''}</span></span>`
+        + `<span class="poz-glowna"><span class="prz-lok-duza ${kod ? '' : 'prz-lok-brak'}">${esc(kod || 'brak miejsca')}${wgGt ? '<span class="prz-lok-gt">wg GT</span>' : ''}</span>`
+        + `<span class="prz-poz-opis"><b>${esc(p.symbol)}</b> · ${esc(p.nazwa)}</span>`
+        + (inne.length ? `<span class="poz-podpis">też ${esc(inne.join(', '))}</span>` : '') + '</span>'
         + `<span class="poz-prawa"><span class="poz-ilosc">${p.zebrano}/${p.ilosc}</span>`
         + `<span class="poz-rez">${p.status === 'zebrane' ? '✓' : (p.brak ? 'brak' : '')}</span></span>`;
       b.addEventListener('click', () => wejdzWPozycje(z.id, p.id, false));
@@ -221,21 +224,26 @@
         : (s.rodzaj === 'nieprzypisane' ? (gtTekst || 'bez miejsca') : s.etykieta.replace(/^K4 /, ''));
       const podpis = s.typ === 'lok' ? 'półka K4'
         : (s.rodzaj === 'nieprzypisane' ? (gtTekst ? 'wg pól GT — WMS nie zna miejsca' : 'ani WMS, ani GT nie wie gdzie') : 'leży poza półką');
-      b.innerHTML = `<span class="poz-mag">${s.magazyn}</span>`
-        + `<span class="poz-glowna"><span class="poz-kod">${esc(glowny)}</span><span class="poz-podpis">${podpis}${s.pobrano ? ` · już wziąłeś ${s.pobrano}` : ''}</span></span>`
+      // duży kod tylko dla MIEJSCA (półka albo adres z pól GT); źródło-dokument („przywózka · MM 77/2026”) zwykłą czcionką
+      const toMiejsce = s.typ === 'lok' || (s.rodzaj === 'nieprzypisane' && !!gtTekst);
+      b.innerHTML = `<span class="poz-glowna"><span class="poz-kod ${toMiejsce ? 'prz-zr-kod' : ''}">${esc(glowny)}</span><span class="poz-podpis">${podpis}${s.pobrano ? ` · już wziąłeś ${s.pobrano}` : ''}</span></span>`
         + `<span class="poz-prawa"><span class="poz-ilosc">${s.zostalo}</span><span class="poz-podpis">szt.</span></span>`;
       b.addEventListener('click', () => { if (s.zostalo > 0) { poz.wybrany = s.klucz; rysujPozycje(); } });
       box.appendChild(b);
     }
     const wyb = zr.find((s) => s.klucz === poz.wybrany);
-    const domyslna = wyb ? Math.max(Math.min(p.zostalo, wyb.zostalo), 0) : 0;
+    // Ilość zawsze od 1 (prośba usera): więcej = kolejny skan, „+” albo wpisanie. Nigdy ponad to, co zostało i co jest w źródle.
+    const max = wyb ? Math.max(Math.min(p.zostalo, wyb.zostalo), 0) : 0;
+    poz.ilosc = Math.min(Math.max(poz.ilosc || 1, 1), max || 1);
     const inp = el('prz-ilosc');
-    inp.value = domyslna || '';
-    inp.max = wyb ? Math.min(p.zostalo, wyb.zostalo) : 0;
+    inp.value = max ? poz.ilosc : '';
+    inp.max = max;
     const zbiera = biezace?.status !== 'wyslane';
     const mozna = !!wyb && p.zostalo > 0 && zbiera;
-    el('prz-pobierz').disabled = !mozna || !poz.potwierdzone;
-    el('prz-pobierz').textContent = poz.potwierdzone ? 'Pobrane ✓' : 'Zeskanuj towar';
+    // bez skanu też wolno (zdarta naklejka) — backend zapisuje to przy pobraniu (bez_skanu)
+    el('prz-pobierz').disabled = !mozna;
+    el('prz-pobierz').textContent = poz.potwierdzone ? 'Pobrane ✓' : 'Pobrane bez skanu';
+    el('prz-pobierz').classList.toggle('prz-bez-skanu', !poz.potwierdzone);
     el('prz-poz-skan').placeholder = poz.potwierdzone ? 'Potwierdzone ✓ (skanuj następny)' : 'Zeskanuj towar, żeby potwierdzić';
     el('prz-brak').textContent = p.brak ? 'Cofnij „brak”' : (p.zebrano ? 'Brak — więcej nie ma' : 'Brak — nie ma towaru');
     el('prz-brak').classList.toggle('hidden', p.zostalo === 0 && !p.brak);
@@ -253,14 +261,16 @@
       beep(true);
       if (Number(d.pozycja_id) === Number(poz.pid)) {
         if (poz.potwierdzone) {
-          // drugi skan tego samego = „jeszcze jedna sztuka” - podbij ilość
+          // kolejny skan tego samego = „jeszcze jedna sztuka” - podbij ilość
           const inp = el('prz-ilosc');
           const max = Number(inp.max) || 0;
-          inp.value = Math.min((Number(inp.value) || 0) + 1, max || 1);
+          poz.ilosc = Math.min((Number(inp.value) || 0) + 1, max || 1);
+          inp.value = poz.ilosc;
         }
         poz.potwierdzone = true;
         el('prz-pobierz').disabled = !(poz.dane.zrodla.some((s) => s.klucz === poz.wybrany) && poz.dane.pozycja.zostalo > 0);
         el('prz-pobierz').textContent = 'Pobrane ✓';
+        el('prz-pobierz').classList.remove('prz-bez-skanu');
         el('prz-poz-skan').placeholder = 'Potwierdzone ✓ (skanuj następny)';
       } else {
         wejdzWPozycje(poz.id, d.pozycja_id, true);
@@ -274,9 +284,10 @@
     el('prz-pobierz').disabled = true;
     try {
       poz.dane = await api(`/api/przerzuty/${poz.id}/pozycje/${poz.pid}/pobranie`, {
-        method: 'POST', body: JSON.stringify({ klucz: poz.wybrany, ilosc: ilo }),
+        method: 'POST', body: JSON.stringify({ klucz: poz.wybrany, ilosc: ilo, bez_skanu: !poz.potwierdzone }),
       });
       beep(true);
+      poz.ilosc = 1;
       if (poz.dane.pozycja.zostalo === 0) {
         // pozycja domknięta - wracamy do listy (tam doczyta się na nowo)
         history.back();
@@ -340,6 +351,16 @@
   onScan(el('prz-skan'), skanZbiorki);
   onScan(el('prz-poz-skan'), skanPozycji);
   el('prz-pobierz').addEventListener('click', pobierz);
+  const krok = (d) => {
+    const inp = el('prz-ilosc');
+    const max = Number(inp.max) || 0;
+    if (!max) return;
+    poz.ilosc = Math.min(Math.max((Number(inp.value) || 0) + d, 1), max);
+    inp.value = poz.ilosc;
+  };
+  el('prz-minus').addEventListener('click', () => krok(-1));
+  el('prz-plus').addEventListener('click', () => krok(1));
+  el('prz-ilosc').addEventListener('input', () => { if (poz) poz.ilosc = Math.floor(Number(el('prz-ilosc').value)) || 1; });
   el('prz-ilosc').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pobierz(); } });
   el('prz-ilosc').addEventListener('focus', () => el('prz-ilosc').select());
   el('prz-brak').addEventListener('click', brak);

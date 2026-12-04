@@ -396,6 +396,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS przerzuty_pobrania (
   czas DATETIME DEFAULT CURRENT_TIMESTAMP
 )`);
 db.exec('CREATE INDEX IF NOT EXISTS idx_przerzuty_pobr ON przerzuty_pobrania(przerzut_id)');
+// pobranie zatwierdzone bez skanu towaru (Zebra, „Pobrane bez skanu”)
+if (!db.prepare('PRAGMA table_info(przerzuty_pobrania)').all().some((k) => k.name === 'bez_skanu')) {
+  db.exec('ALTER TABLE przerzuty_pobrania ADD COLUMN bez_skanu INTEGER NOT NULL DEFAULT 0');
+}
 // Przywozka ze sklepu na K4 (MAG -> K4, strona /sklep/, 2026-12-04): wpis powstaje przy WYSYLCE (kompletowanie
 // trwa w przegladarce sklepu). Pozycja z ilosc < potrzeba = czegos nie znaleziono (niepelne MM); ruch_id = MM.
 db.exec(`CREATE TABLE IF NOT EXISTS przywozki_sklep (

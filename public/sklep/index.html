@@ -24,6 +24,7 @@
       <button data-widok="hity">Hity bez MAG</button>
       <button data-widok="wszystko">Wszystko z K4</button>
       <button data-widok="zamowienia" class="z-zam">Moje zamówienia <span id="licz-otwarte" class="licznik hidden"></span></button>
+      <button data-widok="sprawdzenie" title="Rozpakowujesz towar z hali — zeskanuj go i zobacz, czy zgadza się z MM">Sprawdzenie zamówienia</button>
     </nav>
   </header>
 
@@ -80,6 +81,24 @@
         <div id="pw-niewyslane"></div>
         <h3 class="pw-h">Wysłane na K4</h3>
         <div id="pw-historia"></div>
+      </section>
+
+      <section id="sekcja-sprawdzenie" class="hidden">
+        <div class="filtry">
+          <select id="sp-zam" title="Wysłane zamówienie do sprawdzenia"></select>
+          <button type="button" id="sp-odswiez" class="btn-cichy" title="Pobierz świeże dane zamówienia">↻</button>
+        </div>
+        <div class="pw-gora">
+          <input type="text" id="sp-skan" placeholder="Zeskanuj towar z paczki (EAN albo symbol)…" autocomplete="off" spellcheck="false">
+        </div>
+        <p class="opis">Rozpakowujesz towar, który przyjechał z hali? Zeskanuj każdą sztukę — każdy skan to jedna sztuka.
+          Lista pokazuje, co jest w MM, ile już sprawdziłeś i czego brakuje. Towar spoza MM pojawi się osobno na czerwono.</p>
+        <div id="sp-wynik" class="sp-wynik hidden"></div>
+        <div id="sp-lista" class="pw-lista"></div>
+        <div class="pw-stopka">
+          <div id="sp-podsum" class="pw-podsum"></div>
+          <button type="button" id="sp-wyczysc" class="btn-cichy">Zacznij od nowa</button>
+        </div>
       </section>
 
       <section id="sekcja-zamowienia" class="hidden">

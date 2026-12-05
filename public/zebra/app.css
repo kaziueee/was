@@ -1236,5 +1236,17 @@ html, body {
 .prz-brak { border-color: var(--color-danger); color: var(--color-danger); }
 .prz-postep { font-size: var(--font-label); color: var(--color-text-muted); }
 .prz-wybierz { color: var(--color-primary); font-weight: 600; margin: 0; }
+.prz-lacz { display: flex; gap: var(--space-2); }
+.prz-lacz button { flex: 1 1 0; }
+.lista-poz.prz-zaznacz { position: relative; }
+.lista-poz.prz-zaznacz::before { content: '☐'; font-size: 26px; margin-right: var(--space-2); align-self: center; }
+.lista-poz.prz-zaznacz.zaznaczone { background: var(--color-info-bg); border-color: var(--color-info); }
+.lista-poz.prz-zaznacz.zaznaczone::before { content: '☑'; color: var(--color-info); }
+.lista-poz.prz-zaznacz.nie-do-laczenia { opacity: .45; }
+.prz-wybor { display: flex; flex-direction: column; gap: var(--space-2); border: 2px solid var(--color-primary); border-radius: var(--radius-medium); padding: var(--space-2); }
+.prz-wybor.hidden { display: none; }
+.prz-wybor-nag { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); font-weight: 600; color: var(--color-primary); }
+.prz-wybor-x { flex: 0 0 auto; min-width: 44px; min-height: 40px; border: 1px solid var(--color-border-strong); background: var(--color-surface); border-radius: var(--radius-small); font-size: 18px; }
+.prz-wybor .lista-poz.prz-bez-k4 { opacity: .55; }
 .prz-uzup { color: var(--color-warning); border-left: 3px solid var(--color-warning); padding-left: var(--space-2); }
 #uzup-sukces-tekst { white-space: pre-line; }

@@ -100,3 +100,35 @@ test('przywózka: brak na K4 ponad K4+K4G plus zestawy, nie więcej niż dostęp
   assert.equal(M.grupaPrzywozki(7), 'PRZYW7-MAG');
   assert.ok(!M.grupaMM(12, 'K4').startsWith(M.PREFIKS_PRZYWOZKI), 'klucz przerzutu do sklepu nie łapie się na filtr przywózek');
 });
+
+{
+  const z = (id, x = {}) => ({ id, status: 'nowe', zrodlo: 'sklep', mag_cel: 'MAG', zbiera: null, ...x });
+
+  test('łączenie: dwa nowe zamówienia sklepu — można', () => {
+    assert.equal(M.sprawdzPolaczenie([z(1), z(2)], 'Tomek'), null);
+  });
+  test('łączenie: własna zbiórka wolno, cudza nie', () => {
+    assert.equal(M.sprawdzPolaczenie([z(1, { status: 'w_zbiorce', zbiera: 'Tomek' }), z(2)], 'Tomek'), null);
+    assert.match(M.sprawdzPolaczenie([z(1, { status: 'w_zbiorce', zbiera: 'Ania' }), z(2)], 'Tomek'), /zbiera Ania/);
+  });
+  test('łączenie: odmowy: jedno, wysłane, z hali, różne magazyny', () => {
+    assert.match(M.sprawdzPolaczenie([z(1)], 'T'), /co najmniej dwa/);
+    assert.match(M.sprawdzPolaczenie([z(1), z(2, { status: 'wyslane' })], 'T'), /wysłane/);
+    assert.match(M.sprawdzPolaczenie([z(1), z(2, { zrodlo: 'hala' })], 'T'), /z hali/);
+    assert.match(M.sprawdzPolaczenie([z(1), z(2, { mag_cel: 'LS' })], 'T'), /różnych magazynów/);
+  });
+  test('łączenie: scalPozycje: suma ilości, brak tylko gdy wszędzie brak, kolejność pierwszego wystąpienia', () => {
+    const w = M.scalPozycje([
+      { id: 10, artykul_gt_id: '5', ilosc: 2, brak: 1 },
+      { id: 11, artykul_gt_id: '7', ilosc: 1, brak: 0 },
+      { id: 20, artykul_gt_id: '5', ilosc: 3, brak: 0 },
+      { id: 21, artykul_gt_id: '7', ilosc: 1, brak: 0 },
+      { id: 30, artykul_gt_id: '9', ilosc: 4, brak: 1 },
+    ]);
+    assert.deepEqual(w, [
+      { artykul_gt_id: '5', ilosc: 5, brak: false, ids: [10, 20] },
+      { artykul_gt_id: '7', ilosc: 2, brak: false, ids: [11, 21] },
+      { artykul_gt_id: '9', ilosc: 4, brak: true, ids: [30] },
+    ]);
+  });
+}

@@ -9,13 +9,16 @@
 
 // Statusy zamowienia. 'nowe' = czeka na magazyniera; 'w_zbiorce' = ktos je zbiera (mozna przejac);
 // 'wyslane' = MM-y zapisane w kolejce ruchow (dokumenty GT dogania kolejka, jak kazdy ruch);
-// 'anulowane' = sklep sie wycofal zanim ktos zaczal zbierac.
+// 'anulowane' = sklep sie wycofal zanim ktos zaczal zbierac;
+// 'polaczone' = magazynier scalil je z innym zamowieniem (polaczone_z) - pozycje zbiera sie tam.
 const STATUSY = {
   nowe: 'Nowe',
   w_zbiorce: 'W zbiórce',
   wyslane: 'Wysłane',
   anulowane: 'Anulowane',
+  polaczone: 'Połączone',
 };
+const LACZ_MAX = 20;   // ile zamowien naraz da sie scalic na Zebrze
 const OTWARTE = ['nowe', 'w_zbiorce'];
 
 // Zakladki sklepu. `opis` idzie na ekran - jedna definicja dla frontu i backendu.
@@ -173,6 +176,35 @@ function stanPozycji(pozycja, pobrania) {
   return { zebrano, zostalo, status };
 }
 
+// Laczenie zamowien dla zbierajacego (prosba usera 2026-12-05): kilka zamowien sklepu scala sie w NAJSTARSZE,
+// ktore od razu przechodzi do zbiorki tej osoby. Tylko zamowienia sklepu (przerzut z hali to i tak wlasna lista
+// magazyniera), otwarte, z jednym magazynem docelowym i niezbierane przez kogos innego. → komunikat bledu albo null.
+function sprawdzPolaczenie(zamowienia, kto) {
+  if (zamowienia.length < 2) return 'Zaznacz co najmniej dwa zamówienia';
+  if (zamowienia.length > LACZ_MAX) return `Najwyżej ${LACZ_MAX} zamówień naraz`;
+  for (const z of zamowienia) {
+    if (!OTWARTE.includes(z.status)) return `Zamówienie #${z.id} jest ${(STATUSY[z.status] || z.status).toLowerCase()}`;
+    if (z.zrodlo === 'hala') return `#${z.id} to przerzut z hali — łączy się tylko zamówienia sklepu`;
+    if (z.status === 'w_zbiorce' && z.zbiera && z.zbiera !== kto) return `Zamówienie #${z.id} zbiera ${z.zbiera} — najpierw je przejmij`;
+  }
+  if (new Set(zamowienia.map((z) => z.mag_cel)).size > 1) return 'Zamówienia jadą do różnych magazynów';
+  return null;
+}
+
+// Pozycje po scaleniu (jedna na towar): ilosc = suma, brak tylko gdy kazda laczona pozycja byla brakiem
+// (inaczej druga lista mogla liczyc na towar, ktorego pierwsza nie znalazla - niech magazynier sprawdzi).
+// → [{ artykul_gt_id, ilosc, brak, ids: [id pozycji] }] w kolejnosci pierwszego wystapienia.
+function scalPozycje(pozycje) {
+  const mapa = new Map();
+  for (const p of pozycje) {
+    const k = String(p.artykul_gt_id);
+    const s = mapa.get(k);
+    if (!s) mapa.set(k, { artykul_gt_id: k, ilosc: Number(p.ilosc), brak: !!p.brak, ids: [p.id] });
+    else { s.ilosc += Number(p.ilosc); s.brak = s.brak && !!p.brak; s.ids.push(p.id); }
+  }
+  return [...mapa.values()];
+}
+
 // Gotowe do wysylki = kazda pozycja zebrana albo zamknieta brakiem. Wysylka "na niepelnym"
 // tez jest mozliwa (front pyta), wtedy reszta konczy jako brak.
 function podsumujZbiorke(pozycje, pobrania) {
@@ -238,5 +270,5 @@ module.exports = {
   grupaMM, POZIOM_DETALICZNA, ROLE_CENY, potrzebaPrzywozki, grupaPrzywozki, PREFIKS_PRZYWOZKI,
   STATUSY, OTWARTE, WIDOKI, NOWOSCI_DNI, NOWY_TOWAR_DNI, HIT_MIN_SZT,
   zlozTekst, pasujeDoFrazy, dniMiedzy, propozycja, wWidoku, filtrujKatalog,
-  stanPozycji, podsumujZbiorke, porownajZbiorke, sprawdzPobrania,
+  stanPozycji, podsumujZbiorke, porownajZbiorke, sprawdzPobrania, sprawdzPolaczenie, scalPozycje, LACZ_MAX,
 };

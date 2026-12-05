@@ -100,11 +100,23 @@ td.zapis { opacity: .5; pointer-events: none; }
 .zam-nag { display: flex; gap: 12px; align-items: center; padding: 12px 14px; cursor: pointer; flex-wrap: wrap; }
 .zam-nag:hover { background: var(--miekki); }
 .zam-nr { font-weight: 700; }
+/* Moje zamówienia: data i godzina → numer → szczegóły, status po prawej (prośba usera 05.12 — „się łączy”) */
+.zam-wiersz { display: grid; grid-template-columns: 150px 90px minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; }
+.zam-data { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.zam-wiersz .zam-nr { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.zam-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.zam-prawa { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+.zam-prawa .zam-usun { margin-left: 6px; }
+@media (max-width: 600px) {
+  .zam-wiersz { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .zam-wiersz .zam-info { grid-column: 1 / -1; grid-row: 2; }
+}
 .chip { font-size: 12px; border-radius: 10px; padding: 2px 9px; font-weight: 600; }
 .st-nowe { background: #e8efff; color: var(--info); }
 .st-w_zbiorce { background: var(--zolty); color: #6b4500; }
 .st-wyslane { background: #e7f6ec; color: var(--plus); }
 .st-anulowane { background: #eee; color: var(--szary); }
+.st-polaczone { background: #eee; color: var(--info); }
 .zam-szcz { padding: 0 14px 12px; }
 .zam-szcz table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .zam-szcz td, .zam-szcz th { padding: 5px 6px; border-bottom: 1px solid var(--linia); text-align: left; }
@@ -168,3 +180,15 @@ body.widok-przywozka .koszyk, body.widok-przywozka .koszyk-fab { display: none !
 .pw-nie-akcje .btn-glowny { width: auto; padding: 9px 14px; }
 .zam-usun { margin-left: auto; border-color: #f3b8b3; color: var(--minus); padding: 4px 12px; }
 .zam-usun:hover { background: #fdecea; }
+
+/* --- sprawdzenie zamówienia (towar z hali vs MM) --- */
+#sekcja-sprawdzenie { max-width: 1000px; }
+#sp-zam { max-width: none; flex: 1 1 320px; }
+.pw-karta.sp-spoza { border-color: var(--minus); background: #fdecea; }
+.pw-karta.sp-nie { opacity: .6; }
+.sp-wynik { padding: 12px 14px; border-radius: 10px; font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+.sp-wynik.ok { background: #e7f6ec; color: var(--plus); }
+.sp-wynik.zle { background: #fdecea; color: var(--minus); }
+.sp-wynik.czeka { background: #e8efff; color: var(--info); }
+.sp-sep-zle { color: var(--minus); }
+.sp-sep-nie { color: var(--szary); }

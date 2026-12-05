@@ -117,8 +117,13 @@ router.post('/hala', HALA, obsluz(async (req, res) => {
   return { id: przerzuty.utworzZHali(kto(req)) };
 }));
 
-// POST /:id/hala-skan { kod } - skan w przerzucie z hali: pozycja istniejaca albo nowa → { pozycja_id }
-router.post('/:id/hala-skan', HALA, obsluz(async (req) => ({ pozycja_id: await przerzuty.pozycjaZeSkanu(req.params.id, req.body?.kod, kto(req)) })));
+// POST /polacz { ids: [..] } - scal zamowienia sklepu w najstarsze i zacznij je zbierac → { id }
+router.post('/polacz', HALA, obsluz(async (req) => ({ id: przerzuty.polacz(req.body?.ids, kto(req)) })));
+
+// POST /:id/hala-skan { kod } | { tw_id } - skan (albo wybor z listy po lokalizacji / nazwie) w przerzucie z hali:
+// pozycja istniejaca albo nowa → { pozycja_id }. Nieznany kod → 404 z nieznany_kod:true (Zebra szuka wtedy
+// lokalizacji / nazwy przez /api/lokalizacje/skan).
+router.post('/:id/hala-skan', HALA, obsluz(async (req) => ({ pozycja_id: await przerzuty.pozycjaZeSkanu(req.params.id, req.body || {}, kto(req)) })));
 
 router.post('/:id/zbiorka', HALA, obsluz(async (req) => {
   przerzuty.rozpocznij(req.params.id, kto(req), { przejmij: !!req.body?.przejmij });

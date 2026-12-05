@@ -370,6 +370,12 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_przerzuty_status ON przerzuty(status)');
 if (!db.prepare('PRAGMA table_info(przerzuty)').all().some((k) => k.name === 'zrodlo')) {
   db.exec("ALTER TABLE przerzuty ADD COLUMN zrodlo TEXT NOT NULL DEFAULT 'sklep'");
 }
+// polaczone_z: zamowienie scalone na Zebrze z innym (status 'polaczone') - jego pozycje i pobrania przeszly do polaczone_z
+if (!db.prepare('PRAGMA table_info(przerzuty)').all().some((k) => k.name === 'polaczone_z')) {
+  db.exec('ALTER TABLE przerzuty ADD COLUMN polaczone_z INTEGER');
+  db.exec('ALTER TABLE przerzuty ADD COLUMN polaczyl TEXT');
+  db.exec('ALTER TABLE przerzuty ADD COLUMN polaczono DATETIME');
+}
 db.exec(`CREATE TABLE IF NOT EXISTS przerzuty_pozycje (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   przerzut_id INTEGER NOT NULL,

@@ -491,6 +491,12 @@
 
       <section id="prz-sek-lista">
         <button type="button" id="prz-nowy" class="btn-akcja">➕ Nowy przerzut — skanuj z półek</button>
+        <!-- łączenie zamówień sklepu w jedną zbiórkę (prośba usera 05.12) -->
+        <div class="prz-lacz">
+          <button type="button" id="prz-lacz" class="btn-wstecz hidden">🔗 Połącz zamówienia</button>
+          <button type="button" id="prz-lacz-ok" class="btn-akcja hidden" disabled>Połącz i zbieraj</button>
+        </div>
+        <p id="prz-lacz-hint" class="hint hidden">Zaznacz zamówienia, które zbierasz razem — połączą się w najstarsze.</p>
         <div id="prz-lista" class="lista"></div>
         <p id="prz-pusto" class="hint hidden">Sklep nic nie zamówił. 🎉</p>
       </section>
@@ -500,6 +506,11 @@
           <input type="text" id="prz-skan" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Skanuj towar z zamówienia">
         </div>
         <p id="prz-uwagi" class="prz-uwagi hidden"></p>
+        <!-- przerzut z hali: wybór towaru po skanie lokalizacji albo wpisanej nazwie / części symbolu -->
+        <div id="prz-wybor" class="prz-wybor hidden">
+          <div class="prz-wybor-nag"><span id="prz-wybor-tytul"></span><button type="button" id="prz-wybor-zamknij" class="prz-wybor-x" aria-label="zamknij wybór">✕</button></div>
+          <div id="prz-wybor-lista" class="lista"></div>
+        </div>
         <div id="prz-pozycje" class="lista"></div>
       </section>
 

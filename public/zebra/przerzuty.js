@@ -8,6 +8,8 @@
 (() => {
   let biezace = null;      // szczegóły zamówienia na poziomie „zbiorka”
   let poz = null;          // { id, pid, dane, wybrany, potwierdzone } na poziomie „pozycja”
+  let laczenie = null;     // Set id zaznaczonych zamówień, gdy lista jest w trybie „Połącz zamówienia”
+  let listaZam = [];
   let audioCtx = null;
 
   function komunikat(t, typ) {
@@ -53,6 +55,7 @@
 
   // --- poziom 1: lista zamówień ---
   async function otworzListe() {
+    laczenie = null;
     pokazSekcje('lista');
     el('prz-tytul').textContent = 'Do sklepu';
     el('prz-podpis').textContent = 'zamówienia sklepu (MAG)';
@@ -61,25 +64,68 @@
     el('prz-pusto').classList.add('hidden');
     try {
       const d = await api('/api/przerzuty?status=otwarte');
+      listaZam = d.zamowienia;
+      rysujListe();
+    } catch (e) {
       box.innerHTML = '';
-      el('prz-pusto').classList.toggle('hidden', d.zamowienia.length > 0);
+      komunikat(e.message, 'blad');
+    }
+  }
+
+  // da się dołączyć: zamówienie sklepu (nie przerzut z hali), niezbierane przez kogoś innego
+  const doLaczenia = (z) => z.zrodlo !== 'hala' && !(z.status === 'w_zbiorce' && z.zbiera && z.zbiera !== window.WMS?.user?.()?.imie);
+
+  function rysujListe() {
+    const box = el('prz-lista');
+    box.innerHTML = '';
+    el('prz-pusto').classList.toggle('hidden', listaZam.length > 0);
+    const ileLacz = listaZam.filter(doLaczenia).length;
+    el('prz-lacz').classList.toggle('hidden', !laczenie && ileLacz < 2);
+    el('prz-lacz').textContent = laczenie ? '✕ Anuluj' : '🔗 Połącz zamówienia';
+    el('prz-lacz-ok').classList.toggle('hidden', !laczenie);
+    el('prz-lacz-ok').disabled = !laczenie || laczenie.size < 2;
+    el('prz-lacz-ok').textContent = laczenie?.size >= 2 ? `Połącz (${laczenie.size}) ▶` : 'Połącz i zbieraj';
+    el('prz-lacz-hint').classList.toggle('hidden', !laczenie);
+    el('prz-nowy').classList.toggle('hidden', !!laczenie);
+    {
       // najstarsze na górze - sklep czeka najdłużej
-      for (const z of d.zamowienia.slice().reverse()) {
+      for (const z of listaZam.slice().reverse()) {
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = `lista-poz ${z.status === 'w_zbiorce' ? 'st-warn' : 'st-info'}`;
+        b.className = `lista-poz ${z.status === 'w_zbiorce' ? 'st-warn' : 'st-info'}`
+          + (laczenie ? ` prz-zaznacz ${laczenie.has(z.id) ? 'zaznaczone' : ''} ${doLaczenia(z) ? '' : 'nie-do-laczenia'}` : '');
         b.innerHTML = `<span class="poz-glowna">`
           + `<span class="poz-kod">#${z.id} → ${esc(z.mag_cel)}</span>`
           + `<span class="poz-podpis">${z.zrodlo === 'hala' ? 'z hali · ' : ''}${esc(z.utworzyl || 'sklep')} · ${czas(z.utworzono)}</span>`
           + (z.zbiera ? `<span class="poz-podpis">zbiera: <b>${esc(z.zbiera)}</b> · zebrano ${z.szt_zebrane} szt.</span>` : '')
           + (z.uwagi ? `<span class="poz-nazwa">„${esc(z.uwagi)}”</span>` : '')
           + `</span><span class="poz-prawa"><span class="poz-ilosc">${z.pozycji}</span><span class="poz-podpis">poz. · ${z.szt_zamowione} szt.</span></span>`;
-        b.addEventListener('click', () => wejdzWZbiorke(z.id));
+        b.addEventListener('click', () => {
+          if (!laczenie) { wejdzWZbiorke(z.id); return; }
+          if (!doLaczenia(z)) { komunikat(z.zrodlo === 'hala' ? 'Przerzutu z hali nie łączy się z zamówieniami sklepu' : `To zamówienie zbiera ${z.zbiera}`, 'info'); return; }
+          komunikat('');
+          if (laczenie.has(z.id)) laczenie.delete(z.id); else laczenie.add(z.id);
+          rysujListe();
+        });
         box.appendChild(b);
       }
+    }
+  }
+
+  async function polaczZaznaczone() {
+    if (!laczenie || laczenie.size < 2) return;
+    const ids = [...laczenie];
+    el('prz-lacz-ok').disabled = true;
+    try {
+      const d = await api('/api/przerzuty/polacz', { method: 'POST', body: JSON.stringify({ ids }) });
+      laczenie = null;
+      beep(true);
+      await wejdzWZbiorke(d.id);
+      komunikat(`Połączono ${ids.length} zamówienia w #${d.id}.`, 'ok');
     } catch (e) {
-      box.innerHTML = '';
+      beep(false);
       komunikat(e.message, 'blad');
+      el('prz-lacz-ok').disabled = false;
     }
   }
 
@@ -124,7 +170,8 @@
     el('prz-uwagi').textContent = zHali ? 'Skanuj towar z półki — każdy zeskanowany produkt dochodzi do przerzutu.'
       : (z.uwagi ? `Uwagi sklepu: ${z.uwagi}` : '');
     el('prz-uwagi').classList.toggle('hidden', !zHali && !z.uwagi);
-    el('prz-skan').placeholder = zHali ? 'Skanuj towar z półki' : 'Skanuj towar z zamówienia';
+    el('prz-skan').placeholder = zHali ? 'Skanuj towar / lokalizację albo wpisz nazwę' : 'Skanuj towar z zamówienia';
+    if (!zHali) zamknijWybor();
     if (z.status !== 'w_zbiorce') {
       komunikat(`Zamówienie jest: ${z.status_opis}.`, 'info');
     }
@@ -161,12 +208,70 @@
   async function skanZbiorki(kod) {
     if (!biezace) return;
     komunikat('');
+    zamknijWybor();
     try {
       // przerzut z hali: skan dokłada towar (albo trafia w istniejącą pozycję); ilość potwierdza człowiek — bez auto
       const zHali = biezace.zrodlo === 'hala';
       const d = await api(`/api/przerzuty/${biezace.id}/${zHali ? 'hala-skan' : 'skan'}`, { method: 'POST', body: JSON.stringify({ kod }) });
       beep(true);
       wejdzWPozycje(biezace.id, d.pozycja_id, true, !zHali);
+    } catch (e) {
+      // przerzut z hali (prośba usera 05.12): kod, który nie jest EAN-em ani symbolem, to kod lokalizacji
+      // albo wpisana nazwa / część symbolu — lista do wyboru, jak na ekranie Ruch (/api/lokalizacje/skan)
+      if (e.dane?.nieznany_kod && biezace?.zrodlo === 'hala') return szukajDoWyboru(kod);
+      beep(false); komunikat(e.message, 'blad');
+    }
+  }
+
+  // --- przerzut z hali: wybór towaru z listy (lokalizacja / nazwa) ---
+  function zamknijWybor() {
+    el('prz-wybor').classList.add('hidden');
+    el('prz-wybor-lista').innerHTML = '';
+  }
+
+  async function szukajDoWyboru(kod) {
+    let d;
+    try {
+      d = await api(`/api/lokalizacje/skan/${encodeURIComponent(kod)}`);
+    } catch (e) { beep(false); komunikat(e.status === 404 ? `Nie znam „${kod}” — ani towaru, ani lokalizacji, ani nazwy` : e.message, 'blad'); return; }
+    if (d.typ === 'artykul') return wybierzTowar(d.artykul_gt_id);   // GT milczy, WMS zna kod po kopii
+    const lok = d.typ === 'lokalizacja';
+    const lista = (lok ? d.zawartosc : d.artykuly || []).map((a) => ({
+      tw_id: a.artykul_gt_id, symbol: a.artykul_symbol, nazwa: a.artykul_nazwa,
+      k4: d.gt_ok ? (a.stany_gt?.K4?.ilosc ?? 0) : null,
+      naLok: lok ? a.ilosc : null,
+    }));
+    // zbieramy tylko z K4: towar bez stanu na K4 zostaje na liście (wyszarzony, na końcu), żeby było widać, że jest
+    const zK4 = (a) => (a.k4 === null || a.k4 > 0 ? 0 : 1);
+    lista.sort((a, b) => zK4(a) - zK4(b));
+    if (!lista.length) { beep(false); komunikat(lok ? `Na ${d.lokalizacja.kod} nic nie leży` : `Nic nie pasuje do „${kod}”`, 'blad'); return; }
+    beep(true);
+    el('prz-wybor-tytul').textContent = lok ? `Na ${d.lokalizacja.kod} — wybierz towar` : `„${kod}” — wybierz towar${d.obciete ? ' (pierwsze wyniki)' : ''}`;
+    const box = el('prz-wybor-lista');
+    box.innerHTML = '';
+    for (const a of lista) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `lista-poz st-neutral ${a.k4 === 0 ? 'prz-bez-k4' : ''}`;
+      b.innerHTML = zdjecieHtml(a.tw_id)
+        + `<span class="poz-glowna"><span class="poz-kod">${esc(a.symbol)}</span><span class="poz-nazwa">${esc(a.nazwa)}</span>`
+        + (a.naLok != null ? `<span class="poz-podpis">tu: ${a.naLok} szt.</span>` : '') + '</span>'
+        + `<span class="poz-prawa"><span class="poz-ilosc">${a.k4 === null ? '—' : a.k4}</span><span class="poz-podpis">na K4</span></span>`;
+      b.addEventListener('click', () => wybierzTowar(a.tw_id));
+      box.appendChild(b);
+    }
+    el('prz-wybor').classList.remove('hidden');
+    el('prz-wybor').scrollIntoView({ block: 'start' });
+  }
+
+  async function wybierzTowar(twId) {
+    if (!biezace) return;
+    komunikat('');
+    try {
+      const d = await api(`/api/przerzuty/${biezace.id}/hala-skan`, { method: 'POST', body: JSON.stringify({ tw_id: twId }) });
+      zamknijWybor();
+      // wybrany z listy, nie zeskanowany — pobranie pójdzie jako „bez skanu”, chyba że magazynier zeskanuje towar na pozycji
+      wejdzWPozycje(biezace.id, d.pozycja_id, false);
     } catch (e) { beep(false); komunikat(e.message, 'blad'); }
   }
 
@@ -406,6 +511,9 @@
   onScan(el('prz-poz-skan'), skanPozycji);
   el('prz-pobierz').addEventListener('click', pobierz);
   el('prz-nowy').addEventListener('click', nowyZHali);
+  el('prz-lacz').addEventListener('click', () => { laczenie = laczenie ? null : new Set(); komunikat(''); rysujListe(); });
+  el('prz-lacz-ok').addEventListener('click', polaczZaznaczone);
+  el('prz-wybor-zamknij').addEventListener('click', () => { zamknijWybor(); fokusBezKlawiatury(el('prz-skan')); });
   const krok = (d) => {
     const inp = el('prz-ilosc');
     const max = Number(inp.max) || 0;

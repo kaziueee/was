@@ -205,7 +205,9 @@ function anuluj(id, kto, { tezWZbiorce = false } = {}) {
 // Lista zamowien z podsumowaniem zbiorki (bez GT - liczby z WMS).
 function lista({ statusy = null, limit = 100 } = {}) {
   const warunek = statusy?.length ? `WHERE z.status IN (${statusy.map(() => '?').join(',')})` : '';
-  const zam = db.prepare(`SELECT z.* FROM przerzuty z ${warunek} ORDER BY z.id DESC LIMIT ?`)
+  // polaczone_z_utworzono - zeby sklep mogl napisac „Połączone z 12/12/26” (numer liczy sie z daty zamowienia)
+  const zam = db.prepare(`SELECT z.*, p.utworzono AS polaczone_z_utworzono FROM przerzuty z
+    LEFT JOIN przerzuty p ON p.id = z.polaczone_z ${warunek} ORDER BY z.id DESC LIMIT ?`)
     .all(...(statusy || []), Math.min(Number(limit) || 100, 500));
   if (!zam.length) return [];
   const ids = zam.map((z) => z.id);
@@ -267,6 +269,45 @@ function rozpocznij(id, kto, { przejmij = false } = {}) {
   }
 }
 
+// --- laczenie zamowien dla zbierajacego (Zebra, prosba usera 2026-12-05) ---
+// Zaznaczone zamowienia sklepu scalaja sie w najstarsze (pozycje, pobrania, uwagi), ono przechodzi do zbiorki tej
+// osoby, a pozostale dostaja status 'polaczone' z polaczone_z - sklep widzi u siebie „Połączone z …”. Jedno MM
+// na calosc (grupa PRZ<id>-K4), bo to po prostu jedno zamowienie. Wszystko synchronicznie w jednej transakcji.
+function polacz(ids, kto) {
+  const lista = [...new Set((Array.isArray(ids) ? ids : []).map(Number))].filter((n) => Number.isInteger(n) && n > 0);
+  const zam = lista.map((id) => naglowek(id));
+  if (zam.some((z) => !z)) throw blad(404, 'Któregoś zamówienia już nie ma — odśwież listę');
+  const bladLacz = M.sprawdzPolaczenie(zam, kto);
+  if (bladLacz) throw blad(409, bladLacz);
+  zam.sort((a, b) => a.id - b.id);
+  const [cel, ...reszta] = zam;
+  const pozycje = db.prepare(`SELECT * FROM przerzuty_pozycje WHERE przerzut_id IN (${zam.map(() => '?').join(',')}) ORDER BY przerzut_id, id`)
+    .all(...zam.map((z) => z.id));
+  const uwagi = zam.map((z) => (z.uwagi ? `#${z.id}: ${z.uwagi}` : '')).filter(Boolean).join(' | ').slice(0, 500) || null;
+  db.exec('BEGIN');
+  try {
+    for (const s of M.scalPozycje(pozycje)) {
+      // pozycja, ktora zostaje: pierwsza z zamowienia docelowego, a gdy go tam nie bylo - pierwsza z brzegu
+      const [glowna, ...inne] = s.ids;
+      db.prepare('UPDATE przerzuty_pozycje SET przerzut_id = ?, ilosc = ?, brak = ? WHERE id = ?').run(cel.id, s.ilosc, s.brak ? 1 : 0, glowna);
+      db.prepare(`UPDATE przerzuty_pobrania SET przerzut_id = ?, pozycja_id = ? WHERE pozycja_id IN (${s.ids.map(() => '?').join(',')})`)
+        .run(cel.id, glowna, ...s.ids);
+      if (inne.length) db.prepare(`DELETE FROM przerzuty_pozycje WHERE id IN (${inne.map(() => '?').join(',')})`).run(...inne);
+    }
+    const zbiera = db.prepare(`UPDATE przerzuty SET status = 'polaczone', polaczone_z = ?, polaczyl = ?, polaczono = CURRENT_TIMESTAMP WHERE id = ?`);
+    for (const z of reszta) zbiera.run(cel.id, kto ?? null, z.id);
+    db.prepare("UPDATE przerzuty SET status = 'w_zbiorce', zbiera = ?, zbiorka_od = COALESCE(zbiorka_od, CURRENT_TIMESTAMP), uwagi = ? WHERE id = ?")
+      .run(kto ?? null, uwagi, cel.id);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  audyt.zapisz({ uzytkownik: kto, akcja: 'przerzut_polaczony', magazyn: cel.mag_cel,
+    przed: { przerzut: cel.id, polaczone: reszta.map((z) => z.id) } });
+  return cel.id;
+}
+
 // --- przerzut z hali (Zebra „Do sklepu → Nowy”, prosba usera 2026-12-04) ---
 // Magazynier zaklada przerzut sam: chodzi po hali, skanuje towar, potwierdza ilosc (przy kilku miejscach najpierw
 // wybiera miejsce) i wysyla MM jak przy zamowieniu sklepu. Zamowienie powstaje od razu w zbiorce; pozycja powstaje
@@ -280,18 +321,29 @@ function utworzZHali(kto) {
 }
 
 // Skan w przerzucie z hali: towar wg GT (tw_Id), pozycja istniejaca albo nowa (ilosc 0). → id pozycji.
-async function pozycjaZeSkanu(id, kod, kto) {
+// { kod } = EAN / symbol ze skanu; { tw_id } = towar wybrany z listy na Zebrze (po skanie lokalizacji albo
+// wpisanej nazwie - lista z /api/lokalizacje/skan). Tozsamosc i rodzaj i tak z GT, nie z przegladarki.
+async function pozycjaZeSkanu(id, { kod, tw_id } = {}, kto) {
   const z = wymagajZbiorki(id, kto);
   if (z.zrodlo !== 'hala') throw blad(409, 'Do zamówienia sklepu nie da się dokładać towaru z hali');
+  const twId = tw_id != null && String(tw_id).trim() !== '' ? Number(tw_id) : null;
+  if (twId == null && !String(kod || '').trim()) throw blad(400, 'Brak kodu');
+  if (twId != null && !Number.isInteger(twId)) throw blad(400, 'Zły identyfikator towaru');
   let tw;
-  try { tw = await gtProdukty.znajdzTowarPoKodzie(String(kod || '').trim()); } catch { throw blad(503, 'Subiekt nie odpowiada — nie da się rozpoznać kodu'); }
-  if (!tw) throw blad(404, `Nie znam kodu ${kod}`);
-  const jest = db.prepare('SELECT id FROM przerzuty_pozycje WHERE przerzut_id = ? AND artykul_gt_id = ?').get(z.id, String(tw.artykul_gt_id));
+  try {
+    const r = twId != null
+      ? await query('SELECT tw_Id, tw_Symbol, tw_Nazwa, tw_PodstKodKresk, tw_Rodzaj FROM tw__Towar WHERE tw_Id = @id', { id: twId })
+      : await query('SELECT TOP 1 tw_Id, tw_Symbol, tw_Nazwa, tw_PodstKodKresk, tw_Rodzaj FROM tw__Towar WHERE tw_Symbol = @kod OR tw_PodstKodKresk = @kod',
+        { kod: String(kod).trim() });
+    tw = r.recordset[0];
+  } catch { throw blad(503, 'Subiekt nie odpowiada — nie da się rozpoznać towaru'); }
+  if (!tw) throw blad(404, twId != null ? 'Subiekt nie zna tego towaru' : `Nie znam kodu ${kod}`, { nieznany_kod: twId == null });
+  const jest = db.prepare('SELECT id FROM przerzuty_pozycje WHERE przerzut_id = ? AND artykul_gt_id = ?').get(z.id, String(tw.tw_Id));
   if (jest) return jest.id;
-  const r = (await query('SELECT tw_Rodzaj FROM tw__Towar WHERE tw_Id = @id', { id: Number(tw.artykul_gt_id) })).recordset[0];
-  if (Number(r?.tw_Rodzaj) !== 1) throw blad(409, `${String(tw.symbol).trim()} to zestaw albo usługa — weź jego składniki`);
+  if (Number(tw.tw_Rodzaj) !== 1) throw blad(409, `${String(tw.tw_Symbol).trim()} to zestaw albo usługa — weź jego składniki`);
   return Number(db.prepare('INSERT INTO przerzuty_pozycje (przerzut_id, artykul_gt_id, symbol, nazwa, ean, ilosc) VALUES (?, ?, ?, ?, ?, 0)')
-    .run(z.id, String(tw.artykul_gt_id), String(tw.symbol || '').trim(), String(tw.nazwa || '').trim(), tw.ean ? String(tw.ean).trim() : null).lastInsertRowid);
+    .run(z.id, String(tw.tw_Id), String(tw.tw_Symbol || '').trim(), String(tw.tw_Nazwa || '').trim(),
+      tw.tw_PodstKodKresk ? String(tw.tw_PodstKodKresk).trim() : null).lastInsertRowid);
 }
 
 function wymagajZbiorki(id, kto) {
@@ -513,5 +565,5 @@ function anulujZbiorke(id, kto) {
 
 module.exports = {
   BladPrzerzutu, zrodlaTowaru, zapotrzebowanieSklepu, utworz, utworzZHali, pozycjaZeSkanu, anuluj, anulujZbiorke, lista, szczegoly, rozpocznij,
-  znajdzPozycjePoKodzie, zrodlaPozycji, dodajPobranie, cofnijPobranie, ustawBrak, wyslij,
+  znajdzPozycjePoKodzie, zrodlaPozycji, dodajPobranie, cofnijPobranie, ustawBrak, wyslij, polacz,
 };

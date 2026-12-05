@@ -32,6 +32,17 @@
     return isNaN(d) ? String(s) : d.toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   };
   const dataKrotka = (s) => (s ? `${s.slice(8, 10)}.${s.slice(5, 7)}` : '—');
+  const dataLok = (s) => { const d = new Date(String(s || '').replace(' ', 'T') + 'Z'); return isNaN(d) ? null : d; };
+  // „05.12.2026 14:32” — data i godzina złożenia zamówienia (czas lokalny)
+  const dataGodz = (s) => {
+    const d = dataLok(s);
+    return d ? d.toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '') : '—';
+  };
+  // numer zamówienia po ludzku (prośba usera 05.12): „12/12/26” = #12, złożone w grudniu 2026
+  const nrZam = (z) => {
+    const d = dataLok(z.utworzono);
+    return d ? `${z.id}/${d.getMonth() + 1}/${String(d.getFullYear()).slice(2)}` : `#${z.id}`;
+  };
 
   function komunikat(tekst, typ = '') {
     const k = $('komunikat');
@@ -78,14 +89,17 @@
     for (const b of document.querySelectorAll('#zakladki button')) b.classList.toggle('wl', b.dataset.widok === w);
     const zam = w === 'zamowienia';
     const przyw = w === 'przywozka';
-    $('sekcja-katalog').classList.toggle('hidden', zam || przyw);
+    const spr = w === 'sprawdzenie';
+    $('sekcja-katalog').classList.toggle('hidden', zam || przyw || spr);
     $('sekcja-zamowienia').classList.toggle('hidden', !zam);
     $('sekcja-przywozka').classList.toggle('hidden', !przyw);
-    document.body.classList.toggle('widok-przywozka', przyw);   // koszyk zamówień nic tu nie znaczy
+    $('sekcja-sprawdzenie').classList.toggle('hidden', !spr);
+    document.body.classList.toggle('widok-przywozka', przyw || spr);   // koszyk zamówień nic tu nie znaczy
     komunikat('');
     try { localStorage.setItem('sklep_widok', w); } catch { /* bez pamięci */ }
     if (zam) { wczytajZamowienia(); return; }
     if (przyw) { wczytajPrzywozke(); return; }
+    if (spr) { wczytajSprawdzenie(); return; }
     $('f-dni').classList.toggle('hidden', w !== 'nowosci');
     // w „Hitach” i „Sprzedanych u nas” brak na MAG wynika z definicji zakładki — przełącznik tylko by mylił
     $('f-brak-wrap').classList.toggle('hidden', w === 'hity' || w === 'sklep');
@@ -350,22 +364,31 @@
     try {
       const d = await api(`/api/przerzuty?status=${stan.zStatus}`);
       if (!d.zamowienia.length) { box.innerHTML = '<p class="pusto">Brak zamówień.</p>'; return; }
-      box.innerHTML = d.zamowienia.map((z) => `
+      // kolejność w wierszu (prośba usera 05.12): data i godzina → numer → szczegóły, status po prawej
+      box.innerHTML = d.zamowienia.map((z) => {
+        const kto = [z.utworzyl ? `złożył ${esc(z.utworzyl)}` : '', z.zbiera ? `zbiera ${esc(z.zbiera)}` : '',
+          z.wyslano ? `wysłane ${czas(z.wyslano)}` : '',
+          z.polaczone_z ? `magazyn połączył je z <b>${esc(nrZam({ id: z.polaczone_z, utworzono: z.polaczone_z_utworzono }))}</b> — tam są jego pozycje` : '']
+          .filter(Boolean).join(' · ');
+        return `
         <div class="zam" data-id="${z.id}">
-          <div class="zam-nag">
-            <span class="zam-nr">#${z.id}</span>
-            <span class="chip st-${z.status}">${esc(z.status_opis)}</span>
-            ${z.zrodlo === 'hala' ? '<span class="chip st-anulowane" title="przerzut założony przez magazyn na Zebrze">z hali</span>' : ''}
-            <span>${z.pozycji} poz. · ${z.szt_zamowione} szt.</span>
-            ${z.status === 'wyslane' || z.status === 'w_zbiorce' ? `<span class="male">zebrano ${z.szt_zebrane} szt.</span>` : ''}
-            <span class="male">${esc(z.utworzyl || '')} · ${czas(z.utworzono)}</span>
-            ${z.zbiera ? `<span class="male">zbiera: ${esc(z.zbiera)}</span>` : ''}
-            ${z.wyslano ? `<span class="male">wysłane ${czas(z.wyslano)}</span>` : ''}
-            ${z.status === 'nowe' || z.status === 'w_zbiorce'
-              ? `<button type="button" class="btn-cichy zam-usun" data-anuluj="${z.id}" data-status="${z.status}" data-zbiera="${esc(z.zbiera || '')}" data-zebrano="${z.szt_zebrane || 0}">Usuń</button>` : ''}
+          <div class="zam-nag zam-wiersz">
+            <span class="zam-data">${dataGodz(z.utworzono)}</span>
+            <span class="zam-nr" title="zamówienie #${z.id}">${nrZam(z)}</span>
+            <span class="zam-info">
+              <span>${z.status === 'polaczone' ? 'połączone' : `${z.pozycji} poz. · ${z.szt_zamowione} szt.`}${z.status === 'wyslane' || z.status === 'w_zbiorce' ? ` · zebrano ${z.szt_zebrane} szt.` : ''}</span>
+              ${kto ? `<span class="male">${kto}</span>` : ''}
+            </span>
+            <span class="zam-prawa">
+              ${z.zrodlo === 'hala' ? '<span class="chip st-anulowane" title="przerzut założony przez magazyn na Zebrze">z hali</span>' : ''}
+              <span class="chip st-${z.status}">${esc(z.status_opis)}</span>
+              ${z.status === 'nowe' || z.status === 'w_zbiorce'
+                ? `<button type="button" class="btn-cichy zam-usun" data-anuluj="${z.id}" data-nr="${nrZam(z)}" data-status="${z.status}" data-zbiera="${esc(z.zbiera || '')}" data-zebrano="${z.szt_zebrane || 0}">Usuń</button>` : ''}
+            </span>
           </div>
           <div class="zam-szcz hidden"></div>
-        </div>`).join('');
+        </div>`;
+      }).join('');
     } catch (e) {
       box.innerHTML = '';
       komunikat(e.message);
@@ -378,21 +401,22 @@
       // zamówienie w zbiórce: magazyn już chodzi z wózkiem — usunięcie trzeba świadomie potwierdzić (backend
       // bez zbiorka:true odmawia), a pobrany towar wraca na półkę
       const id = anul.dataset.anuluj;
+      const nr = anul.dataset.nr || `#${id}`;
       const wZbiorce = anul.dataset.status === 'w_zbiorce';
       const pytanie = wZbiorce
-        ? `Zamówienie #${id} zbiera już ${anul.dataset.zbiera || 'magazyn'} (zebrano ${anul.dataset.zebrano} szt.).\n\nUsunąć je? Pobrany towar trzeba odłożyć z powrotem na półkę.`
-        : `Usunąć zamówienie #${id}?`;
+        ? `Zamówienie ${nr} zbiera już ${anul.dataset.zbiera || 'magazyn'} (zebrano ${anul.dataset.zebrano} szt.).\n\nUsunąć je? Pobrany towar trzeba odłożyć z powrotem na półkę.`
+        : `Usunąć zamówienie ${nr}?`;
       if (!confirm(pytanie)) return;
       try {
         await api(`/api/przerzuty/${id}/anuluj`, { method: 'POST', body: JSON.stringify({ zbiorka: wZbiorce }) });
-        komunikat(`Zamówienie #${id} usunięte.`, 'ok');
+        komunikat(`Zamówienie ${nr} usunięte.`, 'ok');
         wczytajZamowienia(); odswiezLicznik();
         if (stan.widok !== 'zamowienia') wczytaj();
       } catch (err) { komunikat(err.message); }
       return;
     }
     const nag = e.target.closest('.zam-nag');
-    if (!nag) return;
+    if (!nag || e.target.closest('button')) return;
     const zam = nag.closest('.zam');
     const szcz = zam.querySelector('.zam-szcz');
     if (!szcz.classList.contains('hidden')) { szcz.classList.add('hidden'); return; }
@@ -681,6 +705,227 @@
     try { ustawLicznikPrzywozki((await api('/api/przerzuty/przywozka')).pozycje.length); } catch { /* licznik nie jest ważny */ }
   }
 
+  // --- sprawdzenie zamówienia (prośba usera 05.12) ---
+  // Sklep rozpakowuje towar z hali i skanuje go: każdy skan = 1 szt. Porównanie z tym, co poszło w MM
+  // (pobrania zamówienia, które stały się ruchami MM). Wynik trzyma ta przeglądarka (localStorage, per zamówienie) —
+  // to pomoc przy rozpakowaniu, nie dokument: niczego nie zapisuje w WMS ani w Subiekcie.
+  const SP_KLUCZ = 'sklep_sprawdzenie_v1';
+  const sp = { zamowienia: [], z: null, pozycje: [], stan: wczytajSprawdzone() };
+  function wczytajSprawdzone() {
+    try { return JSON.parse(localStorage.getItem(SP_KLUCZ) || '{}') || {}; } catch { return {}; }
+  }
+  function zapiszSprawdzone() {
+    // trzymamy najwyżej 30 ostatnich zamówień, żeby pamięć przeglądarki nie rosła bez końca
+    const klucze = Object.keys(sp.stan).sort((a, b) => b - a);
+    for (const k of klucze.slice(30)) delete sp.stan[k];
+    try { localStorage.setItem(SP_KLUCZ, JSON.stringify(sp.stan)); } catch { /* tylko w pamięci */ }
+  }
+  const spMoje = () => {
+    const id = sp.z?.id;
+    if (!id) return { poz: {}, spoza: {} };
+    sp.stan[id] = sp.stan[id] || { poz: {}, spoza: {} };
+    return sp.stan[id];
+  };
+  const spIle = (tw) => Number(spMoje().poz[tw]) || 0;
+
+  async function wczytajSprawdzenie() {
+    const sel = $('sp-zam');
+    try {
+      const d = await api('/api/przerzuty?status=wyslane&limit=30');
+      sp.zamowienia = d.zamowienia;
+      if (!sp.zamowienia.length) {
+        sel.innerHTML = '<option value="">Brak wysłanych zamówień</option>';
+        sp.z = null; sp.pozycje = []; rysujSprawdzenie();
+        return;
+      }
+      let wybrane = Number(sel.value) || Number(localStorage.getItem('sklep_sprawdzenie_zam')) || 0;
+      if (!sp.zamowienia.some((z) => z.id === wybrane)) wybrane = sp.zamowienia[0].id;
+      sel.innerHTML = sp.zamowienia.map((z) => `<option value="${z.id}">${esc(dataGodz(z.wyslano || z.utworzono))} · ${esc(nrZam(z))} · `
+        + `${z.szt_zebrane} szt.${z.zrodlo === 'hala' ? ' · z hali' : ''}${sp.stan[z.id] ? ' · sprawdzane' : ''}</option>`).join('');
+      sel.value = String(wybrane);
+      await wczytajZamDoSprawdzenia(wybrane);
+    } catch (e) {
+      komunikat(e.message);
+    }
+  }
+
+  async function wczytajZamDoSprawdzenia(id) {
+    try { localStorage.setItem('sklep_sprawdzenie_zam', String(id)); } catch { /* bez pamięci */ }
+    $('sp-lista').innerHTML = '<p class="pusto">Ładuję…</p>';
+    try {
+      const z = await api(`/api/przerzuty/${id}`);
+      sp.z = z;
+      // w MM = pobrania, które przy wysyłce stały się ruchami MM (to, co magazyn faktycznie wydał)
+      sp.pozycje = z.pozycje.map((p) => {
+        const wMm = p.pobrania.filter((b) => b.ruch_id);
+        return {
+          tw_id: Number(p.artykul_gt_id), symbol: p.symbol, nazwa: p.nazwa, ean: p.ean,
+          zamowiono: p.ilosc, mm: wMm.reduce((s, b) => s + b.ilosc, 0),
+          dok: [...new Set(wMm.map((b) => b.dok_gt_numer).filter(Boolean))],
+          bez_dok: wMm.some((b) => !b.dok_gt_numer),
+        };
+      });
+      rysujSprawdzenie();
+    } catch (e) {
+      $('sp-lista').innerHTML = '';
+      komunikat(e.message);
+    }
+    fokusSp();
+  }
+
+  function rysujSprawdzenie() {
+    const box = $('sp-lista');
+    const wynik = $('sp-wynik');
+    if (!sp.z) { box.innerHTML = ''; wynik.classList.add('hidden'); $('sp-podsum').innerHTML = ''; return; }
+    const moje = spMoje();
+    const wMm = sp.pozycje.filter((p) => p.mm > 0);
+    const nieWyslane = sp.pozycje.filter((p) => p.mm === 0);
+    const spoza = Object.entries(moje.spoza).map(([tw, v]) => ({ tw_id: Number(tw), ...v }));
+    const zgodna = (p) => spIle(p.tw_id) === p.mm;
+    const doSprawdzenia = wMm.filter((p) => !zgodna(p));
+    const zgodne = wMm.filter(zgodna);
+
+    const karta = (p) => {
+      const ile = spIle(p.tw_id);
+      const roz = ile - p.mm;
+      const st = roz === 0 ? 'pw-ok' : ile > 0 ? 'pw-czesc' : '';
+      const opisRoz = roz === 0 ? '<span class="ok-txt">zgadza się z MM</span>'
+        : roz < 0 ? (ile ? `<span class="brak-txt">brakuje ${-roz} szt.</span>` : '') : `<span class="brak-txt">o ${roz} szt. więcej niż w MM</span>`;
+      const mmTxt = p.dok.length ? esc(p.dok.join(', ')) : (p.bez_dok ? 'MM jeszcze nie ma w Subiekcie' : '');
+      return `<div class="pw-karta ${st}" data-tw="${p.tw_id}">
+        ${zdjecieDuze(p.tw_id)}
+        <div class="pw-opis">
+          <div class="pw-nazwa">${esc(p.nazwa)}</div>
+          <div class="t-meta">${esc(p.symbol)}${p.ean ? ` · EAN ${esc(p.ean)}` : ' · <b>bez EAN-u</b>'}</div>
+          <div class="male">${p.zamowiono !== p.mm && p.zamowiono > 0 ? `zamówiono ${p.zamowiono} · ` : ''}${mmTxt}</div>
+          <div class="male">${opisRoz}</div>
+        </div>
+        <div class="pw-ile">
+          <div class="pw-licz"><b>${ile}</b> / ${p.mm}</div>
+          <div class="pw-ster">
+            <button type="button" data-sp="minus" title="o jedną mniej">−</button>
+            <button type="button" data-sp="plus" title="o jedną więcej">+</button>
+            <button type="button" data-sp="jest" class="pw-mam" title="Potwierdź ręcznie — są wszystkie sztuki z MM">Jest</button>
+          </div>
+        </div>
+      </div>`;
+    };
+    const kartaSpoza = (p) => `<div class="pw-karta sp-spoza" data-spoza="${p.tw_id}">
+        ${zdjecieDuze(p.tw_id)}
+        <div class="pw-opis">
+          <div class="pw-nazwa">${esc(p.nazwa)}</div>
+          <div class="t-meta">${esc(p.symbol)}</div>
+          <div class="male brak-txt">tego towaru nie ma w MM tego zamówienia</div>
+        </div>
+        <div class="pw-ile">
+          <div class="pw-licz"><b>${p.ilosc}</b> szt.</div>
+          <div class="pw-ster"><button type="button" data-sp="usun-spoza" title="o jedną mniej">−</button></div>
+        </div>
+      </div>`;
+    const kartaNie = (p) => `<div class="pw-karta sp-nie">
+        ${zdjecieDuze(p.tw_id)}
+        <div class="pw-opis"><div class="pw-nazwa">${esc(p.nazwa)}</div><div class="t-meta">${esc(p.symbol)}</div>
+          <div class="male">zamówiono ${p.zamowiono} — magazyn nie wysłał (brak na hali)</div></div>
+        <div class="pw-ile"><div class="pw-licz">0</div></div>
+      </div>`;
+
+    box.innerHTML = (wMm.length ? '' : '<p class="pusto">W tym zamówieniu nic nie pojechało.</p>')
+      + (spoza.length ? `<div class="pw-sep sp-sep-zle">✕ Spoza MM (${spoza.length})</div>` + spoza.map(kartaSpoza).join('') : '')
+      + doSprawdzenia.map(karta).join('')
+      + (zgodne.length ? `<div class="pw-sep">✓ Zgadza się (${zgodne.length})</div>` + zgodne.map(karta).join('') : '')
+      + (nieWyslane.length ? `<div class="pw-sep sp-sep-nie">Nie pojechało (${nieWyslane.length})</div>` + nieWyslane.map(kartaNie).join('') : '');
+
+    // werdykt: zielony dopiero, gdy każda pozycja MM się zgadza i nie ma nic obcego
+    const sprawdzono = wMm.reduce((s, p) => s + spIle(p.tw_id), 0) + spoza.reduce((s, p) => s + p.ilosc, 0);
+    const mmSzt = wMm.reduce((s, p) => s + p.mm, 0);
+    const nadmiar = wMm.filter((p) => spIle(p.tw_id) > p.mm);
+    const braki = wMm.filter((p) => spIle(p.tw_id) < p.mm);
+    wynik.classList.remove('hidden');
+    if (!sprawdzono) {
+      wynik.className = 'sp-wynik czeka';
+      wynik.textContent = `${nrZam(sp.z)}: w MM ${wMm.length} poz. · ${mmSzt} szt. Zeskanuj towar z paczki.`;
+    } else if (!braki.length && !nadmiar.length && !spoza.length) {
+      wynik.className = 'sp-wynik ok';
+      wynik.textContent = `✓ ${nrZam(sp.z)}: wszystko zgadza się z MM (${mmSzt} szt.).`;
+    } else {
+      const czesci = [braki.length ? `brakuje: ${braki.length} poz. (${braki.reduce((s, p) => s + p.mm - spIle(p.tw_id), 0)} szt.)` : '',
+        nadmiar.length ? `za dużo: ${nadmiar.length} poz.` : '', spoza.length ? `spoza MM: ${spoza.length} poz.` : ''].filter(Boolean);
+      wynik.className = `sp-wynik ${nadmiar.length || spoza.length ? 'zle' : 'czeka'}`;
+      wynik.textContent = `${nrZam(sp.z)}: sprawdzono ${sprawdzono} z ${mmSzt} szt. — ${czesci.join(' · ')}`;
+    }
+    $('sp-podsum').innerHTML = `Zgadza się: <b>${zgodne.length}</b> z ${wMm.length} poz.`;
+  }
+
+  function spUstaw(tw, ilosc) {
+    const moje = spMoje();
+    const ile = Math.max(0, Math.floor(ilosc));
+    if (ile) moje.poz[tw] = ile; else delete moje.poz[tw];
+    zapiszSprawdzone();
+    rysujSprawdzenie();
+  }
+
+  $('sp-lista').addEventListener('click', (e) => {
+    const img = e.target.closest('[data-podglad]');
+    if (img) { pokazPodglad(img.dataset.podglad); return; }
+    const b = e.target.closest('[data-sp]');
+    if (!b) return;
+    if (b.dataset.sp === 'usun-spoza') {
+      const tw = b.closest('[data-spoza]').dataset.spoza;
+      const moje = spMoje();
+      if (moje.spoza[tw]) { moje.spoza[tw].ilosc -= 1; if (moje.spoza[tw].ilosc <= 0) delete moje.spoza[tw]; }
+      zapiszSprawdzone(); rysujSprawdzenie(); fokusSp();
+      return;
+    }
+    const tw = Number(b.closest('.pw-karta').dataset.tw);
+    const p = sp.pozycje.find((x) => x.tw_id === tw);
+    if (b.dataset.sp === 'plus') spUstaw(tw, spIle(tw) + 1);
+    else if (b.dataset.sp === 'minus') spUstaw(tw, spIle(tw) - 1);
+    else if (b.dataset.sp === 'jest' && p) spUstaw(tw, p.mm);
+    fokusSp();
+  });
+
+  function fokusSp() { if (stan.widok === 'sprawdzenie' && !document.activeElement?.matches('input:not(#sp-skan), textarea, select')) $('sp-skan').focus(); }
+
+  $('sp-skan').addEventListener('keydown', async (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const kod = $('sp-skan').value.trim();
+    $('sp-skan').value = '';
+    if (!kod || !sp.z) return;
+    try {
+      // tożsamość z Subiekta (tw_Id), nie z napisu na liście — symbol mógł się zmienić
+      const t = await api('/api/przerzuty/przywozka/skan', { method: 'POST', body: JSON.stringify({ kod }) });
+      const p = sp.pozycje.find((x) => x.tw_id === t.tw_id && x.mm > 0);
+      if (!p) {
+        const moje = spMoje();
+        const v = moje.spoza[t.tw_id] || { ilosc: 0, symbol: t.symbol, nazwa: t.nazwa };
+        v.ilosc += 1;
+        moje.spoza[t.tw_id] = v;
+        zapiszSprawdzone(); rysujSprawdzenie();
+        dzwiek(false);
+        komunikat(`${t.symbol} — ${t.nazwa}: tego towaru nie ma w MM tego zamówienia.`);
+        return;
+      }
+      komunikat('');
+      spUstaw(p.tw_id, spIle(p.tw_id) + 1);
+      const ponad = spIle(p.tw_id) > p.mm;
+      dzwiek(!ponad);
+      if (ponad) komunikat(`${p.symbol}: to już ${spIle(p.tw_id)} szt., a w MM jest ${p.mm}.`);
+      const karta = document.querySelector(`#sp-lista .pw-karta[data-tw="${p.tw_id}"]`);
+      if (karta && spIle(p.tw_id) !== p.mm) { karta.scrollIntoView({ block: 'center', behavior: 'smooth' }); karta.classList.add('pw-blysk'); setTimeout(() => karta.classList.remove('pw-blysk'), 900); }
+    } catch (err) {
+      dzwiek(false);
+      komunikat(err.message);
+    }
+  });
+  $('sp-zam').addEventListener('change', () => { komunikat(''); wczytajZamDoSprawdzenia(Number($('sp-zam').value)); });
+  $('sp-odswiez').addEventListener('click', wczytajSprawdzenie);
+  $('sp-wyczysc').addEventListener('click', () => {
+    if (!sp.z) return;
+    if (sp.stan[sp.z.id] && !confirm(`Wyczyścić sprawdzenie zamówienia ${nrZam(sp.z)} i zacząć od nowa?`)) return;
+    delete sp.stan[sp.z.id]; zapiszSprawdzone(); komunikat(''); rysujSprawdzenie(); fokusSp();
+  });
+
   // --- filtry ---
   let tSzukaj = null;
   $('f-szukaj').addEventListener('input', () => {
@@ -707,7 +952,7 @@
     try { stan.opisy = (await api('/api/przerzuty/slowniki')).widoki; } catch (e) { komunikat(e.message); }
     let w = 'przywozka';   // pierwsza zakładka = domyślna przy pierwszym wejściu
     try { w = localStorage.getItem('sklep_widok') || w; } catch { /* bez pamięci */ }
-    ustawWidok(['nowosci', 'sklep', 'hity', 'wszystko', 'zamowienia', 'przywozka'].includes(w) ? w : 'nowosci');
+    ustawWidok(['nowosci', 'sklep', 'hity', 'wszystko', 'zamowienia', 'przywozka', 'sprawdzenie'].includes(w) ? w : 'nowosci');
     odswiezLicznik();
     odswiezLicznikPrzywozki();
   }

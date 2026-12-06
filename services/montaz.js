@@ -18,6 +18,7 @@ const { planMontazu, rozpiszMontaz, zawieraSkladnik } = require('./zestawy-model
 const { MAGAZYN_GT_ID } = require('../config/magazyny');
 const audyt = require('./audyt');
 const awarie = require('./awarie');
+const { czyPrzejsciowyBladSfery, utworzPonawiacz } = require('./montaz-ponowienie');
 
 const KATEGORIA_KOMPLET = Number(process.env.WMS_MONTAZ_KATEGORIA_ID) || 9;   // sl_Kategoria „Komplet” — jak automat
 
@@ -50,8 +51,9 @@ async function dokumentyPoKluczu(klucz) {
   }
 }
 
-// twId — zestaw; ilosc — ile kompletów (domyślnie wszystko, co da się teraz z K4); operator — z sesji.
-async function zmontuj({ twId, ilosc, operator, podglad = false }) {
+// twId — zestaw; ilosc — ile kompletów (domyślnie wszystko, co da się teraz z K4); operator — z sesji;
+// ponowienie — numer automatycznej próby po odmowie Sfery (tylko do audytu, montaz-ponowienie.js).
+async function zmontuj({ twId, ilosc, operator, podglad = false, ponowienie = null }) {
   const id = Number(twId);
   if (!(id > 0)) throw new BladMontazu('Brak zestawu.', 400);
   if (wToku.has(id)) throw new BladMontazu('Ten zestaw jest właśnie montowany — poczekaj chwilę.', 409);
@@ -87,7 +89,7 @@ async function zmontuj({ twId, ilosc, operator, podglad = false }) {
         uzytkownik: kto, akcja: 'montaz', artykul_gt_id: para.zestaw, artykul_symbol: t.symbol || null,
         magazyn: 'K4', ilosc: para.ilosc,
       };
-      audyt.zapisz({ ...wpisBazowy, akcja: 'montaz_start', wynik: 'start', szczegoly: { klucz, skladniki: para.skladniki, podglad } });
+      audyt.zapisz({ ...wpisBazowy, akcja: 'montaz_start', wynik: 'start', szczegoly: { klucz, skladniki: para.skladniki, podglad, ...(ponowienie ? { ponowienie } : {}) } });
 
       const odp = await gtBridge.zmontuj({
         zestaw_id: para.zestaw, ilosc: para.ilosc, magazyn_id: MAGAZYN_GT_ID.K4, kategoria_id: KATEGORIA_KOMPLET,
@@ -99,6 +101,8 @@ async function zmontuj({ twId, ilosc, operator, podglad = false }) {
         // Most nie odpowiedział — sprawdzamy w GT, czy po kluczu coś powstało, zamiast zgadywać.
         const powstale = odp.status === 0 ? await dokumentyPoKluczu(klucz) : null;
         const osierocone = d.rw_numer && d.rw_wycofane !== true;
+        // Chwilowa odmowa Sfery, po której w GT nic nie zostało (RW nie powstało albo wycofane) — wolno ponowić.
+        const przejsciowy = odp.status !== 0 && !osierocone && !podglad && czyPrzejsciowyBladSfery(d.blad || odp.blad);
         const komunikat = odp.status === 0
           ? `Brak połączenia z mostem GT. ${powstale && powstale.length ? `W GT są już: ${powstale.join(', ')} — sprawdź w Subiekcie.` : powstale ? 'W GT nic nie powstało.' : `Sprawdź w Subiekcie dokumenty z uwagą ${klucz}.`}`
           : `Subiekt odrzucił montaż ${t.symbol || para.zestaw}: ${d.blad || 'nieznany błąd'}`
@@ -107,7 +111,7 @@ async function zmontuj({ twId, ilosc, operator, podglad = false }) {
           szczegoly: { klucz, blad: d.blad || odp.blad, rw_wycofane: d.rw_wycofane, w_gt: powstale } });
         if (osierocone || odp.status === 0) awarie.blad('montaz', komunikat, { klucz, odpowiedz: d });
         throw new BladMontazu(wynik.length ? `${komunikat} Wcześniej zmontowane: ${wynik.map((w) => `${w.symbol} (${w.pw_numer})`).join(', ')}.` : komunikat,
-          odp.status === 0 ? 503 : odp.status === 409 ? 409 : 502, { wynik, klucz });
+          odp.status === 0 ? 503 : odp.status === 409 ? 409 : 502, { wynik, klucz, przejsciowy });
       }
 
       audyt.zapisz({ ...wpisBazowy, wynik: podglad ? 'podglad' : 'ok', dok_gt_numer: d.pw_numer || null,
@@ -127,6 +131,15 @@ async function zmontuj({ twId, ilosc, operator, podglad = false }) {
 // w składzie (także w podzestawie) i który da się TERAZ zmontować z K4 — po kolei, każdy przez zmontuj(),
 // czyli z tymi samymi limitami (z.K4, starsze ZK, rezerwacje) co przycisk „Zmontuj z K4”. Zestaw, któremu
 // brakuje jeszcze innych składników, tylko zgłaszamy. Błąd jednego zestawu nie zatrzymuje pozostałych.
+// Odmowę z listy przejściowych (0x80040F20 / 0x80040F1E) ponawiamy w tle po 2, 5 i 15 min
+// (montaz-ponowienie.js) — automat kompletacji do tego ZK już nie wróci.
+const ponawiacz = utworzPonawiacz({
+  zmontuj,
+  dokumentyPoKluczu,
+  zglosAwarie: (komunikat, dane) => awarie.blad('montaz', komunikat, dane),
+  log: (tekst) => console.log(`[montaz] ${tekst}`),
+});
+
 async function zmontujPoUzupelnieniu({ skladnikId, operator }) {
   const sid = Number(skladnikId);
   if (!(sid > 0)) throw new BladMontazu('Brak składnika.', 400);
@@ -139,7 +152,9 @@ async function zmontujPoUzupelnieniu({ skladnikId, operator }) {
     try {
       zmontowane.push(await zmontuj({ twId: p.id, operator }));
     } catch (e) {
-      bledy.push({ zestaw: p.id, symbol: p.symbol, blad: e.message });
+      const s = (e && e.szczegoly) || {};
+      const za = s.przejsciowy ? ponawiacz.zaplanuj({ zestaw: p.id, klucz: s.klucz, operator, symbol: p.symbol }) : null;
+      bledy.push({ zestaw: p.id, symbol: p.symbol, blad: za ? `${e.message.trim()} Ponowię sam za ${za} min.` : e.message, ponowienie_za_min: za });
     }
   }
   const czekaja = dotyczy.filter((p) => !zmontowane.some((z) => z.zestaw === p.id) && !bledy.some((b) => b.zestaw === p.id))

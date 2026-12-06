@@ -75,7 +75,10 @@ async function zerujStan(sku) {
   const s = String(sku).replace(/"/g, '""');
   const form = new FormData();
   form.append('file', new Blob([`"offer-sku";"quantity"\n"${s}";"0"\n`], { type: 'text/csv' }), 'stany-wms.csv');
-  const d = await api('offers/stock/imports', { metoda: 'POST', body: form, proby: 1 });
+  // Import stanów ME przyjmuje najwyżej ~raz na minutę (429, Retry-After ~50 s — pierwszy przebieg automatu 06.12: 2 z 7
+  // przeszły, reszta „blad”). Czekamy, ile każe: powtórzony POST jest bezpieczny, ustawia to samo zero. Automat chodzi
+  // poza kolejką przebiegów (async), więc czekanie nie wstrzymuje repricera.
+  const d = await api('offers/stock/imports', { metoda: 'POST', body: form, proby: 4 });
   const id = d?.import_id;
   if (!id) return { ok: false, opis: `Media Expert nie zwrócił numeru importu stanów: ${JSON.stringify(d).slice(0, 200)}` };
   for (let i = 0; i < 6; i++) {

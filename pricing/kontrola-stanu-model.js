@@ -106,4 +106,15 @@ function ofertaErli(p, twIdPoSymbolu, teraz = new Date().toISOString()) {
   };
 }
 
-module.exports = { sprawdz, ofertaErli, mapaWystawien, czasMs, MIN_WIEK_ZAMROZENIA_H };
+// Oferta Media Expert (OF21, pricing/mediaexpert-stan.js) → wiersz oferty. Jak Erli: lista na żywo, SKU = symbol GT
+// (oferty zakłada BaseLinker / WMS z symbolem), tw_id dokleja wołający.
+function ofertaMediaExpert(o, twIdPoSymbolu, teraz = new Date().toISOString()) {
+  const sku = String(o?.shop_sku || '').trim();
+  return {
+    platforma: 'mediaexpert', rynek: 'PL', sku, tw_id: twIdPoSymbolu.get(sku.toUpperCase()) ?? null,
+    asin: o?.offer_id != null ? String(o.offer_id) : null, dopasowanie: 'wprost',
+    ilosc: Number(o?.quantity) || 0, aktywna: o?.active === true, widziana: teraz,
+  };
+}
+
+module.exports = { sprawdz, ofertaErli, ofertaMediaExpert, mapaWystawien, czasMs, MIN_WIEK_ZAMROZENIA_H };

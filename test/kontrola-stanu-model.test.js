@@ -114,3 +114,14 @@ test('produkt Erli → oferta: aktywny tylko active i nie zarchiwizowany, tw_id 
   assert.equal(ofertaErli({ sku: 'NER11603', stock: 48, status: 'active', archived: true }, sym).aktywna, false);
   assert.equal(ofertaErli({ sku: 'X', stock: 1, status: 'active' }, sym).tw_id, null);
 });
+
+test('oferta Media Expert (OF21) → wiersz kontroli: SKU = symbol GT, numer oferty w asin, lista na żywo', () => {
+  const sym = new Map([['XSH36656', 94175]]);
+  const w = require('../pricing/kontrola-stanu-model').ofertaMediaExpert(
+    { offer_id: 5756147, shop_sku: 'XSH36656 ', active: true, quantity: 1 }, sym, '2026-12-06T12:00:00.000Z');
+  assert.deepEqual(w, { platforma: 'mediaexpert', rynek: 'PL', sku: 'XSH36656', tw_id: 94175, asin: '5756147', dopasowanie: 'wprost',
+    ilosc: 1, aktywna: true, widziana: '2026-12-06T12:00:00.000Z' });
+  const z = require('../pricing/kontrola-stanu-model').sprawdz({ oferty: [w], gt: new Map([[94175, { dostepne: -1 }]]) });
+  assert.equal(z.lista[0].rodzaj, 'zero');
+  assert.equal(z.liczniki.platformy.mediaexpert.zero, 1);
+});

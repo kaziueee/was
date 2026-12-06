@@ -76,9 +76,24 @@ async function przebieg({ log = () => {} } = {}) {
     } catch (e) { erliBlad = e.message; log(`[pricing] kontrola stanów: Erli — ${e.message}`); }
   }
 
+  // Media Expert też tylko na żywo (WMS nie synchronizuje jego listy; stan prowadzi BaseLinker, który zejścia do 0
+  // potrafi nie dowieźć — nadsprzedaż XSH36656 06.12). ~1500 ofert OF21 to ~30 s z czekaniem na limit ME.
+  let meBlad = null, meOfert = 0;
+  if (process.env.MEDIAEXPERT_API_KEY) {
+    try {
+      const me = require('./mediaexpert-stan');
+      const lista = (await me.oferty()).filter((o) => o.active && o.quantity > 0);
+      meOfert = lista.length;
+      const sym = await symboleDoTwId(query, lista.map((o) => o.shop_sku));
+      const teraz = new Date().toISOString();
+      for (const o of lista) oferty.push(model.ofertaMediaExpert(o, sym, teraz));
+    } catch (e) { meBlad = e.message; log(`[pricing] kontrola stanów: Media Expert — ${e.message}`); }
+  }
+
   const gt = await stanyGt(query, oferty.map((o) => o.tw_id).filter((x) => x != null));
   const w = model.sprawdz({ oferty, gt, wystawienia });
-  return { czas: new Date().toISOString(), ms: Date.now() - start, ofert: oferty.length, erli_produktow: erliProduktow, erli_blad: erliBlad, ...w };
+  return { czas: new Date().toISOString(), ms: Date.now() - start, ofert: oferty.length, erli_produktow: erliProduktow, erli_blad: erliBlad,
+    me_ofert: meOfert, me_blad: meBlad, ...w };
 }
 
 module.exports = { przebieg, stanyGt };
@@ -86,8 +101,8 @@ module.exports = { przebieg, stanyGt };
 if (require.main === module) {
   require('../config/env');
   przebieg({ log: console.error }).then((w) => {
-    console.log(`ofert ${w.ofert} (Erli ${w.erli_produktow}), sprawdzone ${w.sprawdzone}, zero ${w.liczniki.zero}, zamrożone ponad GT ${w.liczniki.zamrozona}`
-      + `, ${w.ms} ms${w.erli_blad ? `, Erli: ${w.erli_blad}` : ''}`);
+    console.log(`ofert ${w.ofert} (Erli ${w.erli_produktow}, Media Expert ${w.me_ofert}), sprawdzone ${w.sprawdzone}, zero ${w.liczniki.zero}, zamrożone ponad GT ${w.liczniki.zamrozona}`
+      + `, ${w.ms} ms${w.erli_blad ? `, Erli: ${w.erli_blad}` : ''}${w.me_blad ? `, Media Expert: ${w.me_blad}` : ''}`);
     for (const x of w.lista.slice(0, 60)) {
       console.log(`  ${x.rodzaj.padEnd(9)} ${`${x.platforma} ${x.rynek}`.padEnd(14)} ${String(x.sku).padEnd(22)} rynek ${x.ilosc} / GT ${x.dostepne}`
         + `${x.zamrozona ? ` · bez zmian od ${x.wystawiona.czas}` : ''}${x.zestaw ? ' · zestaw' : ''}`);

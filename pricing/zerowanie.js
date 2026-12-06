@@ -17,8 +17,10 @@
 //             NIE OF24/OF01: te zmieniają całą ofertę (OF24 zeruje pola niewysłane). Test 2026-12-03 HASF3061:
 //             import COMPLETE po < 10 s, oferta 0 szt. i nieaktywna, cena bez zmian. Import najwyżej raz na minutę —
 //             na 429 api() czeka Retry-After (powtórzony POST jest bezpieczny: ustawia to samo zero).
+//   Media Expert  to samo STO01 co Empik (też Mirakl), pricing/mediaexpert-stan.js — od 2026-12-06 (nadsprzedaż XSH36656:
+//             BaseLinker nie dowiózł zejścia do 0 na ME, choć na Empiku i eMAG tak).
 //
-// Automat: PRICING_KONTROLA_ZERUJ = lista platform („emag,kaufland,amazon,allegro,erli”) (także empik) albo „podglad” (decyzje
+// Automat: PRICING_KONTROLA_ZERUJ = lista platform („emag,kaufland,amazon,allegro,erli,empik,mediaexpert”) albo „podglad” (decyzje
 // tylko w logu i w tabeli ze statusem `podglad`); brak = wyłączony. Rynek włączamy dopiero po udanym ręcznym
 // zerowaniu na nim (zasada: najpierw jedna oferta, potem automat).
 
@@ -155,6 +157,17 @@ const PLATFORMY = {
       }
       return { ok: true, opis: `Empik: import stanów ${id} przyjęty, jeszcze w toku` };
     },
+  },
+  mediaexpert: {
+    nazwa: 'Media Expert',
+    czytaj: async (x) => {
+      const lista = await require('./mediaexpert-stan').ofertaPoSku(x.sku);
+      if (lista.length > 1) throw new Error(`Media Expert: ${lista.length} ofert z SKU ${x.sku} — oczekiwano jednej`);
+      const o = lista[0];
+      if (!o) return null;
+      return { aktywna: o.active === true, ilosc: Number(o.quantity) || 0, uchwyt: o };
+    },
+    zeruj: async (x, o) => require('./mediaexpert-stan').zerujStan(o.shop_sku || x.sku),
   },
   erli: {
     nazwa: 'Erli',

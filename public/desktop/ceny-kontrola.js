@@ -23,7 +23,7 @@ async function odswiezCenyKontrola({ przelicz = false } = {}) {
   try {
     if (przelicz) {
       await api('/api/ceny/kontrola-stanu/odswiez', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-      pokazKomunikat('Zlecone — repricer przeliczy kontrolę w ciągu ~1–2 min (Erli na żywo, oferty z ostatniej synchronizacji)', 'info');
+      pokazKomunikat('Zlecone — repricer przeliczy kontrolę w ciągu ~1–2 min (Erli i Media Expert na żywo, oferty z ostatniej synchronizacji)', 'info');
       setTimeout(() => { if (cenyWidok === 'kontrola') odswiezCenyKontrola(); }, 120 * 1000);
     }
     const [d, z] = await Promise.all([api('/api/ceny/kontrola-stanu'), api('/api/ceny/kontrola-stanu/zerowania').catch(() => null)]);
@@ -106,10 +106,11 @@ function kcRenderuj() {
       ${Object.entries(platformy).sort((a, b) => b[1] - a[1]).map(([p, n]) => `<button type="button" class="ceny-chip ${p === kcPlatforma ? 'aktywny' : ''}"
         data-kc-platforma="${cenyEsc(p)}">${cenyEsc(KC_PLATFORMY[p] || p)} <b>${n}</b></button>`).join('')}
       <input type="search" id="kc-szukaj" placeholder="Szukaj SKU lub nazwy…" value="${cenyEsc(kcSzukaj)}" autocomplete="off">
-      <button type="button" class="btn btn-small" id="kc-odswiez" title="Policz od nowa (Erli na żywo, reszta z ostatniej synchronizacji list)">↻ Przelicz</button>
+      <button type="button" class="btn btn-small" id="kc-odswiez" title="Policz od nowa (Erli i Media Expert na żywo, reszta z ostatniej synchronizacji list)">↻ Przelicz</button>
     </div>
     <p class="hint">Policzone ${cenyEsc(formatDatetime(w.czas))} (${(w.ms / 1000).toFixed(1)} s) · sprawdzonych ofert ze stanem: ${w.sprawdzone}
       · Erli: ${w.erli_blad ? `<b class="cw-blokada">${cenyEsc(w.erli_blad)}</b>` : `${w.erli_produktow} aktywnych na żywo`}
+      ${w.me_ofert != null || w.me_blad ? ` · Media Expert: ${w.me_blad ? `<b class="cw-blokada">${cenyEsc(w.me_blad)}</b>` : `${w.me_ofert} aktywnych na żywo`}` : ''}
       ${kcDane.zlecone ? ' · <b>przeliczenie zlecone</b>' : ''}
       · automat zamykania: ${kcZer?.auto?.wlaczony ? (kcZer.auto.podglad ? '<b>podgląd</b> (nic nie wysyła)' : `<b>włączony</b> (${cenyEsc(kcZer.auto.platformy.join(', '))})`) : 'wyłączony'}
       ${kcZer?.auto?.ostatni ? ` — ostatnio ${cenyEsc(formatDatetime(kcZer.auto.ostatni.czas))}: wyzerowane ${kcZer.auto.ostatni.zapisane}${kcZer.auto.ostatni.przywraca ? `, ${kcZer.auto.ostatni.przywraca} wraca po zerowaniu` : ''}` : ''}${kcDane.blad ? ` · <b class="cw-blokada">ostatni przebieg: ${cenyEsc(kcDane.blad)}</b>` : ''}</p>`;

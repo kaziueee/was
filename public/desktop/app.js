@@ -1954,12 +1954,12 @@ async function odswiezZestawienia() {
   }
   if (nadsprzedaz.status === 'fulfilled') {
     const d = nadsprzedaz.value;
-    // Backend liczy rezerwacje ze SWIEZYCH ZK (okno WMS_NADSPRZEDAZ_DNI) - i te sama liczbe
-    // pokazujemy. NIE sumujemy st_StanRez ze stany_gt: tamto liczy takze zombie ZK sprzed
-    // roku, wiec kolumna klocilaby sie z warunkiem, ktory wiersz tu wpuscil.
+    // Kolumny liczy backend z tego samego zapytania co warunek (gt-produkty zestawienieNadsprzedazy):
+    // nowe ZK (okno WMS_NADSPRZEDAZ_DNI), starsze rezerwacje (stare ZK, ZK sklepu) i ile brakuje.
     wypelnijKatalog('zest-nadsprzedaz-tbody', 'zest-nadsprzedaz-brak', d.produkty,
       (p) => `<td class="sprawy-rez">${p.rezerwacja_swieza ?? '—'}</td>`
-           + `<td class="sprawy-roznica">${(p.rezerwacja_swieza ?? 0) - p.razem}</td>`);
+           + `<td class="sprawy-rez" title="Sztuki trzymane przez starsze ZK albo ZK sklepu MAG">${p.rezerwacja_starsza || '—'}</td>`
+           + `<td class="sprawy-roznica">${p.brakuje ?? '—'}</td>`);
     licznikSekcji('zest-licznik-nadsprzedaz', d.razem);
   }
   if (leszno.status === 'fulfilled') {

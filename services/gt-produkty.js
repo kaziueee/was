@@ -404,9 +404,24 @@ const WARUNKI_ZESTAWIEN = {
     + ` AND ${SORT_WYRAZENIA.mag} > 0`,
   // Do przywiezienia z Leszna: hala schodzi ponizej progu, a w LS jest zapas.
   leszno: `${SORT_WYRAZENIA.k4} + ${SORT_WYRAZENIA.k4g} < ${PROG_LESZNO} AND ${SORT_WYRAZENIA.ls} > 0`,
-  // Nadsprzedaz: obiecane wiecej, niz mamy gdziekolwiek - ale tylko na SWIEZYCH zamowieniach.
-  nadsprzedaz: `${REZ_ZK_SWIEZE} > ${SORT_WYRAZENIA.razem}`,
+  // Nadsprzedaz: jest SWIEZE zamowienie, a wszystkie rezerwacje razem przekraczaja stan Razem
+  // (2026-12-06). Dawniej `swieze > Razem` - nie widzialo sztuki, ktora lezy, ale trzyma ja STARSZE
+  // ZK (albo ZK sklepu MAG): LEG4070 - K4 0, MAG 1 zarezerwowana przez ZK 64610/2025 sprzed roku,
+  // Allegro z 05.12 na K4 bez towaru, a warunek mowil 1 > 1 = nie. Swieze ZK nadal jest warunkiem
+  // (same zombie ZK bez nowego zamowienia nie wchodza - tak jak przed zmiana), ale podaz dla niego
+  // to Razem MINUS starsze rezerwacje. Ile brakuje: zestawienieNadsprzedazy.
+  nadsprzedaz: `${REZ_ZK_SWIEZE} > 0 AND ${REZ_RAZEM} > ${SORT_WYRAZENIA.razem}`,
 };
+
+// Kolumny wiersza "Nadsprzedaz": swieze ZK (popyt), starsze rezerwacje (ZK sprzed okna i ZK sklepu MAG -
+// trzymaja sztuki, ktorych swieze zamowienie nie dostanie) i ile brakuje = swieze - (Razem - starsze),
+// najwyzej tyle, ile swiezych. Liczby z tego samego zapytania co warunek, wiec wiersz i kolumny sie zgadzaja.
+function zestawienieNadsprzedazy(swieze, rezRazem, razem) {
+  const s = Math.max(Number(swieze) || 0, 0);
+  const starsze = Math.max((Number(rezRazem) || 0) - s, 0);
+  const wolne = Math.max((Number(razem) || 0) - starsze, 0);
+  return { rezerwacja_swieza: s, rezerwacja_starsza: starsze, brakuje: Math.max(s - wolne, 0) };
+}
 
 // Wartosc danego "klucza sortowania" dla produktu zlozonego w JS - uzywane w
 // trybie "zbior WMS" (pobierzProduktyZUniwersum), gdzie sortowanie/filtrowanie
@@ -559,7 +574,7 @@ async function listujProdukty({ q, limit = 50, offset = 0, sort = 'sku', dir = '
     SELECT
       t.tw_Id, t.tw_Symbol, t.tw_Nazwa, t.tw_PodstKodKresk,
       ${KOLUMNY_STANOW}
-      ${zestawienie === 'nadsprzedaz' ? `, ${REZ_ZK_SWIEZE} AS rez_zk_swieze` : ''}
+      ${zestawienie === 'nadsprzedaz' ? `, ${REZ_ZK_SWIEZE} AS rez_zk_swieze, ${REZ_RAZEM} AS rez_razem` : ''}
     ${polaczenie}
     GROUP BY t.tw_Id, t.tw_Symbol, t.tw_Nazwa, t.tw_PodstKodKresk
     ${having}
@@ -579,7 +594,9 @@ async function listujProdukty({ q, limit = 50, offset = 0, sort = 'sku', dir = '
       // rezerwacja ze SWIEZYCH ZK - tylko dla nadsprzedazy. Musi jechac na front, bo to ona
       // wpuscila wiersz na liste; pokazanie zamiast niej st_StanRez (ktore liczy takze zombie
       // ZK sprzed roku) kazaloby patrzec na inna liczbe niz ta, ktora decyduje.
-      ...(row.rez_zk_swieze !== undefined ? { rezerwacja_swieza: Number(row.rez_zk_swieze) } : {}),
+      ...(row.rez_zk_swieze !== undefined
+        ? zestawienieNadsprzedazy(Number(row.rez_zk_swieze), Number(row.rez_razem), sumaRazem(stany_gt))
+        : {}),
     };
   });
 
@@ -919,6 +936,7 @@ async function rozkladZgodnosci() {
 }
 
 module.exports = {
+  zestawienieNadsprzedazy,
   pobierzProdukt,
   pobierzWarunkiSklepu,
   znajdzTowarPoKodzie,

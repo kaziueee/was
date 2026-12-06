@@ -1062,6 +1062,7 @@ html, body {
 }
 .uzup-kier-ilosc { flex: 0 0 auto; font-size: var(--font-title); font-weight: 800; color: var(--color-primary); white-space: nowrap; }
 .uzup-kier-rez { font-size: var(--font-label); font-weight: 700; color: var(--color-warning); }
+.uzup-kier-zapas { display: block; margin-top: 2px; font-size: var(--font-body); font-weight: 600; color: var(--color-text-muted); }
 .uzup-kier-strzalka { text-align: center; font-size: var(--font-body); color: var(--color-text-muted); line-height: 1; }
 
 /* ekran 1: kafle kanalow (kolor + liczba roznych SKU) */

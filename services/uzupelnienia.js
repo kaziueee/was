@@ -181,7 +181,7 @@ function pobierzLokalizacjeWms(ids) {
   // K4 = cel MM: bierzemy NIEZALEZNIE od stanu (cel jest pusty - po to uzupelniamy).
   // K4G = zrodlo MM: tylko ze stanem > 0 (jest co zdjac).
   const wiersze = db.prepare(`
-    SELECT s.artykul_gt_id, s.lokalizacja_id, l.kod, l.magazyn, s.ilosc
+    SELECT s.artykul_gt_id, s.lokalizacja_id, l.kod, l.magazyn, s.ilosc, s.zapas_kod
     FROM stany_lokalizacji s
     JOIN lokalizacje l ON l.id = s.lokalizacja_id
     WHERE s.artykul_gt_id IN (${placeholders})
@@ -193,6 +193,9 @@ function pobierzLokalizacjeWms(ids) {
     if (!wpis) continue;
     const lok = { lokalizacja_id: w.lokalizacja_id, kod: w.kod, ilosc: w.ilosc };
     if (w.magazyn === 'K4') {
+      // dodatkowe miejsce K4 ("zapas", w tw_Pole1 jako "kod/zapas") - Zebra pokazuje je pod adresem,
+      // jak ekran Ruch; bez tego zniknelo z Uzupelnien, odkad adres idzie z WMS, nie z pola GT
+      if (w.zapas_kod) lok.zapas_kod = w.zapas_kod;
       // K4 = 1 SKU = 1 lokalizacja; gdyby bylo wiecej, bierzemy o najwiekszym stanie
       if (!wpis.k4 || lok.ilosc > wpis.k4.ilosc) wpis.k4 = lok;
     } else if (w.magazyn === 'K4G') {

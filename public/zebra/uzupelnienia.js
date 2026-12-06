@@ -250,6 +250,7 @@
           <span class="uzup-kier-lok">${kodK4(p)}</span>
           <span class="uzup-kier-ilosc">${p.stan_k4} szt.${rezHtml}</span>
         </div>
+        ${p.wms_k4?.zapas_kod ? `<span class="uzup-kier-zapas">zapas: ${p.wms_k4.zapas_kod}</span>` : ''}
       </div>`;
   }
 

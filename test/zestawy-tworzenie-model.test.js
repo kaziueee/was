@@ -162,3 +162,12 @@ test('baterie w nieczytelnym zapisie: ręczny wpis wygrywa, bez niego błąd', (
   assert.deepStrictEqual(bledy, []);
   assert.strictEqual(pola.Baterie, '6;LR44;T');
 });
+
+test('polaZestawu: suma w całych kilogramach zostaje z przecinkiem ("2,0", nie "2")', () => {
+  const { pola, bledy } = m.polaZestawu([
+    { symbol: 'A', ilosc: 1, pola: { 'Waga produktu': '1,0' } },
+    { symbol: 'B', ilosc: 1, pola: { 'Waga produktu': '1,0' } },
+  ]);
+  assert.deepEqual(bledy, []);
+  assert.equal(pola['Waga produktu'], '2,0');
+});

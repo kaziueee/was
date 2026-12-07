@@ -35,8 +35,11 @@ const POLE_BATERII = 'Baterie';
 const POLE_OP_ZBIORCZEGO = 'Ilość w opakowaniu zbiorczym';
 const POLA_ZE_SKLADNIKOW = [POLE_WAGI, ...POLA_WAG_OPAKOWAN, POLE_BATERII];
 
+// Całe kilogramy z ",0" — samo "2" w GT czyta się jak gramy (mieszane jednostki), a WMS i ten skrypt
+// odrzucają liczbę bez przecinka jako niejednoznaczną (Aqua Gelz 07.12: 1 + 1 kg dawało "2").
 function formatKg(kg) {
-  return String(Math.round(kg * 1000) / 1000).replace('.', ',');
+  const r = Math.round(kg * 1000) / 1000;
+  return Number.isInteger(r) ? `${r},0` : String(r).replace('.', ',');
 }
 
 // Suma wagi (kg) skladnikow x ilosc. Wagi w GT sa tekstem o MIESZANYCH jednostkach (CLAUDE.md:

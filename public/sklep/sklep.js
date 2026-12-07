@@ -538,12 +538,12 @@
     const pelne = pw.pozycje.filter((p) => pwIle(p.tw_id) >= p.potrzeba).length;
     const jakies = pw.pozycje.filter((p) => pwIle(p.tw_id) > 0).length;
     const sztuk = pw.pozycje.reduce((s, p) => s + pwIle(p.tw_id), 0);
-    $('pw-podsum').innerHTML = n ? `Znalezione: <b>${pelne}</b> z ${n} pozycji · ${sztuk} szt.` : '';
+    $('pw-podsum').innerHTML = n ? `<span class="pw-podsum-slowo">Znalezione </span><b>${pelne}</b>/${n} poz. · ${sztuk} szt.` : '';
     const btn = $('pw-wyslij');
     const wszystko = n > 0 && pelne === n;
     btn.disabled = pw.wysylka || !jakies;
     btn.classList.toggle('pw-niepelne', jakies > 0 && !wszystko);
-    btn.textContent = wszystko ? `Wyślij MM na K4 (${sztuk} szt.)` : jakies ? `Wyślij niepełne MM (${jakies} z ${n} poz.)` : 'Wyślij MM';
+    btn.textContent = wszystko ? 'Wyślij MM na K4' : jakies ? 'Wyślij niepełne MM' : 'Wyślij MM';
   }
 
   function ustawIle(tw, ilosc, reczne = false) {

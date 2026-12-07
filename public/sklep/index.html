@@ -72,11 +72,15 @@
         <p class="opis">Tego towaru brakuje na hali (K4), a jest u Was na MAG. Znajdź go na sklepie i zeskanuj — każdy skan to jedna sztuka.
           Towar bez kodu kreskowego potwierdź przyciskiem „Mam”. Gdy czegoś nie da się znaleźć, wyślij niepełne MM — reszta zostanie na liście.</p>
         <div id="pw-lista" class="pw-lista"></div>
-        <div class="pw-stopka">
+        <!-- Przyklejony do dołu jest tylko licznik i „Wyślij” (jeden rząd) — na Zebrze TC52 pełna stopka zabierała
+             ~1/3 ekranu (uwagi user 07.12). Uwagi i czyszczenie leżą pod listą, bez przyklejania. -->
+        <div class="pw-stopka pw-stopka-waska">
           <div id="pw-podsum" class="pw-podsum"></div>
+          <button type="button" id="pw-wyslij" class="btn-glowny pw-wyslij" disabled>Wyślij MM</button>
+        </div>
+        <div class="pw-dodatki">
           <input type="text" id="pw-uwagi" placeholder="Uwagi dla K4 (opcjonalnie)" maxlength="500">
           <button type="button" id="pw-wyczysc" class="btn-cichy">Wyczyść znalezione</button>
-          <button type="button" id="pw-wyslij" class="btn-glowny pw-wyslij" disabled>Wyślij MM</button>
         </div>
         <div id="pw-niewyslane"></div>
         <h3 class="pw-h">Wysłane na K4</h3>

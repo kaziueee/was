@@ -43,7 +43,7 @@ const { obserwuj } = require('./obserwuj');
 const { pasyHurtem } = require('./pas');
 const strategieDane = require('./strategie-dane');
 const { zGranicami } = require('./granice');
-const { decyzja, DOMYSLNE_REGULY } = require('./model');
+const { decyzja, DOMYSLNE_REGULY, KODY_SZUKANIA_BB } = require('./model');
 const { synchronizuj } = require('./sync-oferty');
 const { synchronizujEmag, odswiezProwizje } = require('./sync-emag');
 const { obserwujEmag } = require('./obserwuj-emag');
@@ -392,8 +392,9 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
   // Kontekst reguły „czułej na utratę BB" (pricing/model.js, reguła 6) — z historii decyzji tej oferty.
   const okno = `-${DOMYSLNE_REGULY.blokadaPodwyzekH} hours`;
   // Ręczna podwyżka z ekranu (`korekta`) to decyzja człowieka, nie podwyżka „po zysk” — reguła 6 jej nie cofa.
+  // Powrót po nieudanym szukaniu BB (`bb_powrot`, reguła 15) też nie — inaczej następny przebieg wróciłby na minimum.
   const ostPodwyzka = db.prepare(`SELECT cena_przed, cena_nowa FROM decyzje WHERE oferta_id = ? AND wyslano = 1
-      AND cena_nowa > cena_przed AND kod <> 'korekta' AND czas >= datetime('now', ?) ORDER BY id DESC LIMIT 1`);
+      AND cena_nowa > cena_przed AND kod NOT IN ('korekta', 'bb_powrot') AND czas >= datetime('now', ?) ORDER BY id DESC LIMIT 1`);
   const cofniecie = db.prepare(`SELECT 1 FROM decyzje WHERE oferta_id = ? AND kod LIKE 'cofniecie%'
       AND czas >= datetime('now', ?) LIMIT 1`);
   // Reguła 8 (wojna o grosze): wysłane obniżki od ostatniej obserwacji z NASZYM Buy Boxem (najdalej
@@ -412,8 +413,39 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
       WHERE oferta_id = ? AND wyslano = 1 AND cena_nowa > cena_przed`);
   // Reguły 11, 12 i 13: najniższa cena, z której reguła 6 musiała się wycofać w ostatnich 7 dniach — sufit wolnych
   // podwyżek i „połowa drogi” zwykłej podwyżki, żeby nie próbować codziennie tej samej przegranej ceny.
+  // Reguła 15: także cena sprzed każdego kroku szukania BB — przy niej Buy Boxa nie było (po złapaniu BB próbujemy
+  // w górę najwyżej w połowie drogi do ostatniej takiej ceny).
+  const kodySzukania = KODY_SZUKANIA_BB.map((k) => `'${k}'`).join(', ');
   const nieudanaPodwyzka = db.prepare(`SELECT MIN(cena_przed) AS c FROM decyzje
-      WHERE oferta_id = ? AND wyslano = 1 AND kod LIKE 'cofniecie%' AND czas >= datetime('now', '-7 days')`);
+      WHERE oferta_id = ? AND wyslano = 1 AND (kod LIKE 'cofniecie%' OR kod IN (${kodySzukania})) AND czas >= datetime('now', '-7 days')`);
+  // Reguła 15 — bieżące szukanie Buy Boxa = wysłane kroki po ostatniej wysłanej decyzji innego rodzaju (w tym powrocie)
+  // i po ostatniej obserwacji z jakimkolwiek Buy Boxem, najdalej 72 h wstecz. Stan żyje w `decyzje` i `obserwacje` —
+  // bez osobnej tabeli, jak reguły 6 i 8. Granice sesji liczymy tylko, gdy kroki w ogóle są (obserwacje to miliony
+  // wierszy — skan bez okna czasu kosztował na produkcji ~4 ms na ofertę).
+  const szukanieKroki = db.prepare(`SELECT cena_przed, cena_nowa, czas, (julianday('now') - julianday(czas)) * 1440 AS min_od
+      FROM decyzje WHERE oferta_id = ? AND wyslano = 1 AND kod IN (${kodySzukania}) AND czas >= datetime('now', '-72 hours') ORDER BY id`);
+  const szukanieInnaDecyzja = db.prepare(`SELECT MAX(czas) AS c FROM decyzje WHERE oferta_id = ? AND wyslano = 1
+      AND kod NOT IN (${kodySzukania}) AND czas >= datetime('now', '-72 hours')`);
+  const szukanieObsBb = db.prepare(`SELECT MAX(czas) AS c FROM obserwacje WHERE oferta_id = ?
+      AND (bb_nasz = 1 OR bb_cena IS NOT NULL) AND czas >= datetime('now', '-72 hours')`);
+  // Ostatnia obserwacja po wysłaniu, która jeszcze pokazywała starą cenę — od niej liczymy, jak długo nowa jest widoczna.
+  const szukanieStara = db.prepare(`SELECT (julianday('now') - julianday(MAX(czas))) * 1440 AS m FROM obserwacje
+      WHERE oferta_id = ? AND czas > ? AND (cena IS NULL OR ABS(cena - ?) >= 0.005)`);
+  const szukaniePauza = db.prepare(`SELECT (julianday('now') - julianday(MAX(czas))) * 24 AS h FROM decyzje
+      WHERE oferta_id = ? AND wyslano = 1 AND kod = 'bb_powrot' AND czas >= datetime('now', '-30 days')`);
+  const szukanie = (id) => {
+    let kroki = szukanieKroki.all(id);
+    if (kroki.length) {
+      const granica = [szukanieInnaDecyzja.get(id)?.c, szukanieObsBb.get(id)?.c].filter(Boolean).sort().pop();
+      if (granica) kroki = kroki.filter((k) => k.czas > granica);
+    }
+    const ost = kroki[kroki.length - 1];
+    return {
+      start: kroki[0]?.cena_przed ?? null, cena: ost?.cena_nowa ?? null, minOdWyslania: ost?.min_od ?? null,
+      minOdWidocznosci: ost ? (szukanieStara.get(id, ost.czas, ost.cena_nowa)?.m ?? ost.min_od) : null,
+      pauzaOdH: szukaniePauza.get(id)?.h ?? null,
+    };
+  };
   // Reguła 14: godziny od ostatniej obserwacji z naszym Buy Boxem (remis z rotacją = stoimy).
   const bbNaszOd = db.prepare(`SELECT (julianday('now') - julianday(MAX(czas))) * 24 AS h FROM obserwacje
       WHERE oferta_id = ? AND bb_nasz = 1 AND czas >= datetime('now', '-7 days')`);
@@ -445,6 +477,8 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
       godzOdPodwyzki: reguly.bezKonkurencjiPct > 0 ? godzOdPodwyzki.get(o.id)?.h ?? null : null,
       nieudanaPodwyzka: reguly.bezKonkurencjiPct > 0 || reguly.polowaPoPorazce ? nieudanaPodwyzka.get(o.id)?.c ?? null : null,
       bbNaszOdH: reguly.remisRotacjaH > 0 ? bbNaszOd.get(o.id)?.h ?? null : null,
+      // Tylko tam, gdzie reguła 15 może zadziałać (nikt nie ma BB, są inne oferty) — trzy zapytania na ofertę.
+      szukanie: reguly.szukajBbPct > 0 && obM.bbNasz == null && !(obM.bbCena > 0) && obM.najtanszaInna > 0 ? szukanie(o.id) : null,
     });
     // CZ/SK/HU: cena w jednostkach rynku (CZK 1, HUF 5) i nigdy pod podłogą po zaokrągleniu.
     if (rz && d.zmiana) {

@@ -20,7 +20,10 @@ require('../config/env');   // PRICING_AMAZON_WOLNE_PODWYZKI niżej — moduł b
 
 // polowaPoPorazce (2026-12-02, decyzja usera): po nieudanej podwyżce następna próba w połowie drogi (reguła 13).
 // remisRotacjaH (2026-12-03, decyzja usera): remis z nie-FBA przy rotacji Buy Boxa = stoimy (reguła 14).
-const AMAZON_REGULY = { krok: 0.1, polowaPoPorazce: true, remisRotacjaH: 24 };
+// szukajBbPct (2026-12-07, decyzja usera): Buy Boxa nie ma nikt → szukamy progu Amazona −2% na przebieg do minimum,
+// po porażce powrót i 7 dni przerwy (reguła 15). Wszystkie rynki Amazon; PRICING_AMAZON_SZUKAJ_BB=0 wyłącza (restart).
+const szukajBb = process.env.PRICING_AMAZON_SZUKAJ_BB === '0' ? {} : { szukajBbPct: 2 };
+const AMAZON_REGULY = { krok: 0.1, polowaPoPorazce: true, remisRotacjaH: 24, ...szukajBb };
 // Wolne podwyżki przy naszym Buy Boxie (2026-12-02, badanie repricera Amazon): jedyna oferta
 // i oferta na maksimum przy dalekim konkurencie dostają +3% raz na dobę, najwyżej 20% ponad maksimum (reguły 11 i 12
 // w pricing/model.js). Włączane rynek po rynku: PRICING_AMAZON_WOLNE_PODWYZKI=DE,PL (puste = nigdzie, jak dotąd).

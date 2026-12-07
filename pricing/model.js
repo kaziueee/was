@@ -71,6 +71,20 @@
 //     obserwacja z naszym BB (rotacja) zerowała jej licznik: w tydzień 939 obniżek z remisu na 27 ofertach, w 934 BB był
 //     nasz w dobie przed obniżką (HASF3638 ES: 132 obniżki, 55,38 → 50,68 €). Gdy przez `remisRotacjaH` h BB ani razu
 //     nie był nasz — schodzimy o krok jak dotąd (i dalej pilnuje reguła 8).
+// 15. Szukanie Buy Boxa, którego nie ma nikt (Amazon, 2026-12-07 — decyzje usera po teście XSH36875-1 DE): na karcie są
+//     inne oferty, a Amazon nie daje BB nikomu (`bbNasz` i `bbCena` puste). Zwykle wszystkie ceny stoją nad progiem, który
+//     Amazon wylicza sam (cena referencyjna) — XSH36875-1: True Toys 28,99 i my 28,98 z wysyłką bez BB, po zejściu
+//     −0,50 € co 30 min BB przyszedł przy 23,48 (przy 23,98 jeszcze nie); Keepa: BB 17–22 €, oferty po 25–26 € bez BB.
+//     Dotąd model zwracał wtedy `brak_danych` i stał. Teraz: krok −`szukajBbPct` % (pierwszy od razu pod najtańszą inną
+//     ofertę, gdy stoimy nad nią; i tak najwyżej −`maxSpadekPct` % na przebieg), kolejny dopiero, gdy Amazon pokazuje
+//     wysłaną cenę od ≥ `szukajOdstepMin` min (`szukaj_czeka`); cena niewidoczna po `szukajPonowMin` min = wysyłamy ją
+//     ponownie (Listings PATCH potrafi nie wejść — w teście raz po ponad godzinie). Granica = MINIMUM pasa (strategia /
+//     ręczne min / kalkulator) — kto chce szukać głębiej, obniża ręczne minimum oferty. Buy Box (nasz albo czyjś) kończy
+//     szukanie, dalej działają zwykłe reguły. Minimum bez BB → od razu powrót do ceny sprzed szukania (`bb_powrot`, bez
+//     schodka) i `szukajPauzaH` h przerwy (`szukaj_pauza`). Po złapaniu BB cena stoi: najniższa cena kroku bez BB trafia
+//     (worker) do `nieudanaPodwyzka`, więc reguła 13 próbuje w górę najwyżej w połowie drogi do niej — przy różnicy pod
+//     progiem podwyżki stoimy (`top_sufit`); wolne podwyżki (11, 12) też jej nie przekroczą. Przy włączonym szukaniu
+//     reguła 6 cofa podwyżkę także wtedy, gdy Amazon po niej wyłączył BB — bez tego szukanie zaczęłoby od podniesionej ceny.
 
 const DOMYSLNE_REGULY = {
   krok: 0.01,          // o ile schodzimy pod konkurenta; 0 = remis — ta sama cena (przebicie przy ofercie, worker)
@@ -88,7 +102,14 @@ const DOMYSLNE_REGULY = {
   cofnijPrzyBrakuBb: false, // reguła 6 cofa podwyżkę także przy wyłączonym Buy Boxie (bbNasz = null)
   polowaPoPorazce: false,   // reguła 13: po nieudanej podwyżce następna próba w połowie drogi
   remisRotacjaH: 0,         // reguła 14: remis z nie-FBA i nasz BB w tylu ostatnich godzinach = stoimy (0 = wyłączona)
+  szukajBbPct: 0,           // reguła 15: krok szukania Buy Boxa, którego nie ma nikt, % ceny (0 = wyłączona — stoimy)
+  szukajOdstepMin: 20,      // reguła 15: kolejny krok, gdy wysłana cena jest widoczna od tylu minut
+  szukajPonowMin: 60,       // reguła 15: wysłana cena niewidoczna po tylu minutach = wysyłamy ponownie
+  szukajPauzaH: 168,        // reguła 15: po szukaniu do minimum bez BB tyle godzin przerwy (7 dni)
 };
+
+// Kody kroków reguły 15 (worker liczy z nich sesję szukania i pamięć cen bez BB). Powrót (`bb_powrot`) nie jest krokiem.
+const KODY_SZUKANIA_BB = ['szukaj_bb', 'szukaj_bb_limit', 'szukaj_bb_ponow', 'szukaj_bb_ponow_limit'];
 
 const zaokr = (x) => Math.round(x * 100) / 100;
 
@@ -114,6 +135,10 @@ const zaokr = (x) => Math.round(x * 100) / 100;
 //   nieudanaPodwyzka — najniższa cena, z której reguła 6 cofała się w ostatnich 7 dniach (null = nie było) — sufit
 //                      wolnych podwyżek (reguły 11 i 12)
 //   bbNaszOdH        — godziny od ostatniej obserwacji z NASZYM Buy Boxem (null = nie było / nie liczono) — reguła 14
+//   szukanie         — reguła 15 (null = nie liczono): { start, cena, minOdWyslania, minOdWidocznosci, pauzaOdH }
+//                      start/cena — cena sprzed pierwszego i cena ostatniego WYSŁANEGO kroku bieżącego szukania (null = nie
+//                      szukamy); minOdWidocznosci — minuty od ostatniej obserwacji, która jeszcze pokazywała starą cenę
+//                      (albo od wysłania); pauzaOdH — godziny od ostatniego wysłanego `bb_powrot` (null = nie było)
 // Zwraca { cena, cel, zmiana, kod, powod } — `cena` to cena towaru do ustawienia w tym przebiegu,
 // `cel` to cena docelowa (bez limitu schodka); bez zmiany cel = cena.
 function decyzja(obs, pas, reguly = {}, kontekstWe = {}) {
@@ -145,7 +170,8 @@ function decyzja(obs, pas, reguly = {}, kontekstWe = {}) {
     const goraKroku = zaokr(cena * (1 + r.maxWzrostPct / 100));
     if (nowa > goraKroku && kod !== 'pod_min') { nowa = goraKroku; limit = true; }
     // Cofnięcie podwyżki wraca do ceny, przy której BB był nasz — bez schodka w dół.
-    if (kod === 'cofniecie') { nowa = zaokr(Math.max(min, cel)); limit = false; }
+    // Powrót po nieudanym szukaniu BB (reguła 15) tak samo — do ceny sprzed szukania, jednym krokiem.
+    if (kod === 'cofniecie' || kod === 'bb_powrot') { nowa = zaokr(Math.max(min, cel)); limit = false; }
     if (Math.abs(nowa - cena) < 0.005) return zostaw(kod, powod);
     return { cena: nowa, cel: docelowa, zmiana: true, kod: limit ? kod + '_limit' : kod,
       powod: limit ? `${powod}; zmiana ścięta do ${nowa < cena ? r.maxSpadekPct : r.maxWzrostPct}% na przebieg` : powod };
@@ -159,7 +185,7 @@ function decyzja(obs, pas, reguly = {}, kontekstWe = {}) {
   // czyli zaczętych z ceny w pasie (≥ min). Podniesienie spod minimum na minimum się nie cofa —
   // utrata BB przy cenie minimalnej „nie szkodzi" (decyzja usera 2026-10-14).
   const pod = kontekst.ostatniaPodwyzka;
-  const bezBb = obs.bbNasz === false || (r.cofnijPrzyBrakuBb && obs.bbNasz == null);
+  const bezBb = obs.bbNasz === false || ((r.cofnijPrzyBrakuBb || r.szukajBbPct > 0) && obs.bbNasz == null);
   if (bezBb && pod && Math.abs(cena - pod.cena_nowa) < 0.005 && pod.cena_przed < cena
       && pod.cena_przed >= min - 0.005) {
     const co = obs.bbNasz === false ? 'straciliśmy Buy Box' : 'Amazon wyłączył Buy Box (cena za wysoka dla Amazona?)';
@@ -173,7 +199,8 @@ function decyzja(obs, pas, reguly = {}, kontekstWe = {}) {
     const ponad = r.ponadMaxPct > 0 && pas.zrodlo_max !== 'reczne';
     let sufit = ponad ? zaokr(max * (1 + r.ponadMaxPct / 100)) : max;
     const nieudana = kontekstWe.nieudanaPodwyzka;
-    const sufitPorazki = nieudana > 0 && zaokr(nieudana - 0.01) < sufit;
+    // Cena bez BB niższa niż obecna (np. krok szukania sprzed powrotu, reguła 15) nie jest sufitem — rynek się zmienił.
+    const sufitPorazki = nieudana > cena + 0.005 && zaokr(nieudana - 0.01) < sufit;
     if (sufitPorazki) sufit = zaokr(nieudana - 0.01);
     const cel = zaokr(Math.min(cena * (1 + r.bezKonkurencjiPct / 100), limit ?? Infinity, sufit));
     if (cel - cena < 0.005) {
@@ -275,7 +302,36 @@ function decyzja(obs, pas, reguly = {}, kontekstWe = {}) {
     return zostaw('przegrana_nie_cena', 'nasza cena nie wyższa niż Buy Box — przegrywamy z innego powodu niż cena');
   }
 
+  // Reguła 15: Buy Boxa nie ma nikt, a na karcie są inne oferty — szukamy progu Amazona w dół, do minimum.
+  if (r.szukajBbPct > 0 && obs.bbNasz == null && !(obs.bbCena > 0) && obs.najtanszaInna > 0) {
+    const s = kontekstWe.szukanie || {};
+    const opis = `nikt nie ma Buy Boxa (najtańsza inna oferta ${obs.najtanszaInna} z wysyłką)`;
+    const ileMin = (m) => `${Math.max(0, Math.round(m))} min`;
+    if (s.start > 0 && s.cena > 0) {
+      if (Math.abs(cena - s.cena) >= 0.005) {
+        if (s.minOdWyslania >= r.szukajPonowMin) {
+          return ustaw(s.cena, 'szukaj_bb_ponow', `${opis}; Amazon po ${ileMin(s.minOdWyslania)} nadal pokazuje ${cena} zamiast wysłanej ${s.cena} — wysyłamy ją ponownie`);
+        }
+        return zostaw('szukaj_czeka', `${opis}; szukamy BB od ${s.start} — czekamy, aż Amazon pokaże ${s.cena} (wysłane ${ileMin(s.minOdWyslania)} temu)`);
+      }
+      if (s.minOdWidocznosci < r.szukajOdstepMin) {
+        return zostaw('szukaj_czeka', `${opis}; szukamy BB od ${s.start} — ${cena} na Amazonie, kolejny krok po ${r.szukajOdstepMin} min`);
+      }
+      if (cena <= min + 0.005 && s.start > cena + 0.005) {
+        return ustaw(s.start, 'bb_powrot', `szukanie Buy Boxa od ${s.start} do minimum ${min} go nie dało — wracamy do ${s.start}; następna próba za ${Math.round(r.szukajPauzaH / 24)} dni`, Math.max(max, s.start));
+      }
+    } else if (s.pauzaOdH != null && s.pauzaOdH < r.szukajPauzaH) {
+      const zaH = r.szukajPauzaH - s.pauzaOdH;
+      return zostaw('szukaj_pauza', `${opis}; ostatnie szukanie do minimum nie dało BB — następna próba za ${zaH >= 24 ? `${Math.ceil(zaH / 24)} dni` : `${Math.ceil(zaH)} h`}`);
+    }
+    if (cena <= min + 0.005) return zostaw('szukaj_na_min', `${opis}; cena na minimum ${min} — niżej nie szukamy (głębiej = niższe ręczne minimum oferty)`);
+    const krokCel = zaokr(cena * (1 - r.szukajBbPct / 100));
+    const podNajtansza = zaokr(obs.najtanszaInna - r.krok - wys);
+    const cel = Math.min(krokCel, podNajtansza);
+    return ustaw(cel, 'szukaj_bb', `${opis} — szukamy progu Amazona: ${podNajtansza < krokCel ? 'pod najtańszą inną ofertę' : `−${r.szukajBbPct}%`}${s.start > 0 ? ` (od ${s.start})` : ''}, najniżej do minimum ${min}; Buy Box = stop`);
+  }
+
   return zostaw('brak_danych', 'brak danych o Buy Boxie');
 }
 
-module.exports = { decyzja, DOMYSLNE_REGULY };
+module.exports = { decyzja, DOMYSLNE_REGULY, KODY_SZUKANIA_BB };

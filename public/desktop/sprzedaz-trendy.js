@@ -91,7 +91,7 @@
       <div class="tr-ster"><span class="tr-seg" id="tr-pr-okno"></span><span class="tr-seg" id="tr-pr-por"></span>
         <label class="tr-opis">próg zmiany <input class="tr-pole" id="tr-pr-prog" type="number" value="30" min="5" step="5" style="width:62px"> %</label>
         <label class="tr-opis">baza <input class="tr-pole" id="tr-pr-baza" type="number" value="5" min="1" style="width:56px"> szt.</label>
-        <select class="tr-pole" id="tr-pr-grupa"></select><input class="tr-pole" id="tr-pr-szukaj" placeholder="szukaj SKU / nazwy" style="width:180px"></div></div>
+        <select class="tr-pole" id="tr-pr-grupa"></select><select class="tr-pole" id="tr-pr-stan" title="Dostępne = Razem − rezerwacje, zapas wg tempa 30 dni"></select><input class="tr-pole" id="tr-pr-szukaj" placeholder="szukaj SKU / nazwy" style="width:180px"></div></div>
       <div class="tr-grupaNag" id="tr-pr-grupa-nag"></div><div class="tr-chipy" id="tr-pr-filtry"></div>
       <div class="tr-przewin"><table class="tr-tab" id="tr-produkty"></table></div><div class="tr-stopka" id="tr-pr-def"></div></section>`;
 
@@ -226,7 +226,7 @@
 
   // ---------- produkty: model ----------
   // kanal: '' | 'k:<nazwa kanału>' | 'p:<platforma>' (TrendyModel.wiersze) — porównanie po kanałach
-  const st = { okno: 30, por: 'prev', filtr: 'wszystkie', grupa: '', szukaj: '', prog: 30, baza: 5, sort: null, kier: -1, kanal: '' };
+  const st = { okno: 30, por: 'prev', filtr: 'wszystkie', grupa: '', stan: '', szukaj: '', prog: 30, baza: 5, sort: null, kier: -1, kanal: '' };
   let ostatniaLista = [];
   // wiersze, filtry i sortowanie — wspólne z telefonem (public/shared/trendy-model.js)
   const M = window.TrendyModel;
@@ -252,6 +252,8 @@
     $('pr-opis').innerHTML = `${st.kanal ? `<b>${esc(M.nazwaWyboru(st.kanal))}</b> · ` : ''}${st.okno} zamkniętych dni ${dd(P.od)}–${dd(P.do)} vs ${porTxt}. Bez limitu pozycji — zawężają filtry. Klik w produkt = kanały sprzedaży.`;
     let baza = wiersze();
     if (st.grupa) baza = baza.filter((w) => w.grupa === st.grupa);
+    if (st.stan) baza = baza.filter((w) => M.pasujeStan(w, st.stan));
+    $('pr-stan').innerHTML = M.STANY.map(([k, t]) => `<option value="${k}" ${k === st.stan ? 'selected' : ''}>${t}</option>`).join('');
     if (st.szukaj) { const q = st.szukaj.toLowerCase(); baza = baza.filter((w) => w.sym.toLowerCase().includes(q) || w.nazwa.toLowerCase().includes(q)); }
     $('pr-filtry').innerHTML = FILTRY.map(([k, t]) => `<span class="tr-chip ${k === st.filtr ? 'wl' : ''}" data-f="${k}">${t}<span class="tr-ile">${nf0.format(filtruj(baza, k).length)}</span></span>`).join('');
     const lista = filtruj(baza, st.filtr);
@@ -898,6 +900,7 @@
     $('pr-baza').oninput = (e) => { st.baza = +e.target.value || 1; rysujProd(); };
     $('pr-szukaj').oninput = (e) => { st.szukaj = e.target.value.trim(); rysujProd(); };
     $('pr-grupa').onchange = (e) => wybierzGrupe(e.target.value, false);
+    $('pr-stan').onchange = (e) => { st.stan = e.target.value; rysujProd(); };
     $('pr-filtry').onclick = (e) => { const c = e.target.closest('.tr-chip'); if (!c) return; st.filtr = c.dataset.f; st.sort = null; rysujProd(); };
     $('produkty').onclick = (e) => {
       const tr = e.target.closest('tr.tr-klik'); if (tr) { kontekstKarty = null; otworzProdukt(+tr.dataset.id); return; }

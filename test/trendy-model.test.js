@@ -152,3 +152,18 @@ test('filtr „Podnieś na tańszych”: luka zysku między kanałami przy mały
   const naEmpiku = (n) => n === 'Empik';
   assert.deepStrictEqual(ids(filtruj([{ ...suchomimus, wybor: naEmpiku }, { ...mniejszy, wybor: naEmpiku }], 'drozej', o)), [8]);
 });
+
+test('filtr stanu: rozłączne kubełki, brak tempa = duży zapas, stan nieznany tylko w „każdy stan”', () => {
+  const { pasujeStan, STANY } = require('../public/shared/trendy-model');
+  const w = (dost, dni) => ({ dost, dni });
+  const kub = (x) => STANY.map(([k]) => k).filter((k) => k && k !== 'jest' && pasujeStan(x, k));
+  assert.deepStrictEqual(kub(w(0, null)), ['zero']);
+  assert.deepStrictEqual(kub(w(3, 5)), ['malo']);
+  assert.deepStrictEqual(kub(w(30, 14)), ['sredni']);
+  assert.deepStrictEqual(kub(w(30, 60)), ['sredni']);
+  assert.deepStrictEqual(kub(w(300, 61)), ['duzo']);
+  assert.deepStrictEqual(kub(w(5, null)), ['duzo']);
+  assert.deepStrictEqual(kub(w(null, null)), []);
+  assert.ok(pasujeStan(w(null, null), ''));
+  assert.ok(pasujeStan(w(1, 2), 'jest') && !pasujeStan(w(0, null), 'jest'));
+});

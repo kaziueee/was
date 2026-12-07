@@ -172,7 +172,25 @@
     return out;
   }
 
-  const api = { wiersze, wierszeKanalu, kanalyDoWyboru, nazwaWyboru, FILTRY, hity, filtruj, klucz, sortuj, oznaczenia, zakonczony, rozpietosc, KONCZY_DNI };
+  // Filtr stanu (prośba usera 2026-12-07, Trendy → Produkty): dostępne = Razem − rezerwacje, zapas wg tempa 30 dni.
+  // Kubełki rozłączne. Stan > 0 bez tempa (dni = null — nic nie schodzi) liczy się jako duży zapas; stan nieznany
+  // (dost = null, towar spoza GT) pokazuje tylko „każdy stan”.
+  const STANY = [['', 'każdy stan'], ['jest', 'na stanie'], ['zero', 'stan 0'], ['malo', 'zapas < 14 dni'],
+    ['sredni', 'zapas 14–60 dni'], ['duzo', 'zapas > 60 dni']];
+  function pasujeStan(w, k) {
+    if (!k) return true;
+    if (w.dost == null) return false;
+    if (k === 'zero') return w.dost <= 0;
+    if (!(w.dost > 0)) return false;
+    if (k === 'jest') return true;
+    const d = w.dni == null ? Infinity : w.dni;
+    if (k === 'malo') return d < KONCZY_DNI;
+    if (k === 'sredni') return d >= KONCZY_DNI && d <= 60;
+    if (k === 'duzo') return d > 60;
+    return true;
+  }
+
+  const api = { STANY, pasujeStan, wiersze, wierszeKanalu, kanalyDoWyboru, nazwaWyboru, FILTRY, hity, filtruj, klucz, sortuj, oznaczenia, zakonczony, rozpietosc, KONCZY_DNI };
   if (typeof module === 'object' && module.exports) module.exports = api;   // testy (node --test)
   else window.TrendyModel = api;
 })();

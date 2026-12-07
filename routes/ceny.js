@@ -50,7 +50,7 @@ const { KOLUMNY, kluczKolumny, kolumna, wysylkaWstrzymana } = require('../pricin
 const { wycenaHurtem } = require('../services/cennik');
 const { pobierzStanyGt, sumaRazem } = require('../services/gt-produkty');
 const { doZlozeniaMapa } = require('../services/gt-zestawy');
-const { pewneDopasowanie, znajdzTowar, powiaz, usunPowiazanie } = require('../pricing/powiazania');
+const { PEWNE, pewneDopasowanie, znajdzTowar, powiaz, usunPowiazanie } = require('../pricing/powiazania');
 const filtry = require('../pricing/filtry-cen');
 const { czytajXlsx } = require('../services/xlsx-czytnik');
 const allegroTop = require('../pricing/allegro-top');
@@ -822,7 +822,7 @@ router.get('/powiazania', (req, res) => {
     FROM oferty WHERE platforma = 'amazon' AND aktywna = 1 AND tw_id IS NULL GROUP BY sku ORDER BY max(ilosc) DESC, sku`).all();
   const doPotw = db.prepare(`SELECT sku, group_concat(rynek, ' ') AS rynki, max(nazwa) AS nazwa, max(ilosc) AS ilosc,
       max(asin) AS asin, min(rynek) AS rynek, symbol_gt, tw_id
-    FROM oferty WHERE platforma = 'amazon' AND aktywna = 1 AND tw_id IS NOT NULL AND (dopasowanie IS NULL OR dopasowanie NOT IN ('wprost', 'reczne'))
+    FROM oferty WHERE platforma = 'amazon' AND aktywna = 1 AND tw_id IS NOT NULL AND (dopasowanie IS NULL OR dopasowanie NOT IN (${PEWNE.map((p) => `'${p}'`).join(', ')}))
     GROUP BY sku ORDER BY sku`).all();
   const reczne = db.prepare(`SELECT p.sku, p.symbol_gt, p.kto, p.czas, (SELECT group_concat(rynek, ' ') FROM oferty o WHERE o.platforma = p.platforma AND o.sku = p.sku) AS rynki
     FROM powiazania p WHERE p.platforma = 'amazon' ORDER BY p.czas DESC`).all();

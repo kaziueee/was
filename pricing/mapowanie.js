@@ -20,10 +20,15 @@ function kandydaciSymbolu(sku) {
 }
 
 // mapa: Map(SYMBOL_WIELKIMI → { tw_Id, tw_Symbol })
+// sufiks: true = dopasowane po zdjęciu samego `-<cyfry>` (SKU z tą końcówką nie ma w GT, bo wtedy pasowałby wprost).
 function dopasujSymbol(sku, mapa) {
-  for (const k of kandydaciSymbolu(sku)) {
+  const kandydaci = kandydaciSymbolu(sku);
+  for (const k of kandydaci) {
     const t = mapa.get(k);
-    if (t) return { ...t, wprost: k === kandydaciSymbolu(sku)[0] };
+    if (!t) continue;
+    const wynik = { ...t, wprost: k === kandydaci[0] };
+    if (!wynik.wprost && k === kandydaci[0].replace(/-\d+$/, '')) wynik.sufiks = true;
+    return wynik;
   }
   return null;
 }

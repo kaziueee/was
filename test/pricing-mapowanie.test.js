@@ -18,11 +18,13 @@ test('SKU równy symbolowi GT pasuje wprost', () => {
 test('dopisek -1 / -2 to ten sam towar', () => {
   assert.strictEqual(dopasujSymbol('NERF4178-1', mapa).tw_Id, 1);
   assert.strictEqual(dopasujSymbol('NERF4178-1', mapa).wprost, false);
+  assert.strictEqual(dopasujSymbol('NERF4178-1', mapa).sufiks, true);
 });
 
 test('kod kraju na końcu to ten sam towar', () => {
   assert.strictEqual(dopasujSymbol('HASF8401-DE', mapa).tw_Id, 2);
   assert.strictEqual(dopasujSymbol('hasf8401fr', mapa).tw_Id, 2);
+  assert.strictEqual(dopasujSymbol('HASF8401-DE', mapa).sufiks, undefined);
 });
 
 test('wariant z myślnikiem w samym symbolu GT nie jest obcinany, gdy istnieje', () => {

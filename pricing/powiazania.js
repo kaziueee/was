@@ -6,13 +6,17 @@
 //
 // PEWNE DOPASOWANIE (decyzja usera 2026-10-14): automat cen wolno włączyć tylko na ofercie
 // dopasowanej „wprost" (SKU = symbol GT) albo „ręcznie" (potwierdzone przez człowieka).
-// Dopasowanie „po obcięciu dopisku" (-1/-2/-DE) bywa złe: NERE9533-1/-2 to NERE9533FFP, nie
+// Dopasowanie „po obcięciu dopisku" bywa złe: NERE9533-1/-2 to NERE9533FFP, nie
 // NERE9533 — automat liczyłby minimum i zysk od kosztu innego towaru.
+// Od 2026-12-07 (decyzja usera: „SKU-1/-2/-3 to zawsze to samo SKU, jeśli SKU-1 nie ma w GT”)
+// pewne jest też „sufiks” — zdjęte samo `-<cyfry>`. Pomiar na produkcji tego dnia: ze 166 ręcznych
+// powiązań SKU z `-<cyfry>` 162 to towar bez końcówki, 4 inne (NERE9533-1/-2, NERF5026-1,
+// SPIN20148990Z-1) — te zostają ręczne, a ręczne wygrywa z automatycznym. Kod kraju (-DE) nadal niepewny.
 
 const { db } = require('./db');
 const { query } = require('../services/gt-sql');
 
-const PEWNE = ['wprost', 'reczne'];
+const PEWNE = ['wprost', 'sufiks', 'reczne'];
 const pewneDopasowanie = (dopasowanie) => PEWNE.includes(dopasowanie);
 
 // kod = symbol GT albo EAN → { tw_Id, tw_Symbol, tw_Nazwa }; błąd, gdy brak albo niejednoznaczny.

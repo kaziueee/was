@@ -17,12 +17,12 @@ async function mapaKartoteki() {
   return new Map(r.recordset.map((t) => [String(t.tw_Symbol).trim().toUpperCase(), { tw_Id: t.tw_Id, tw_Symbol: t.tw_Symbol.trim() }]));
 }
 
-// Ręczne powiązanie wygrywa; potem automat (wprost / po obcięciu dopisku).
+// Ręczne powiązanie wygrywa; potem automat: wprost / po zdjęciu `-<cyfry>` (sufiks, pewne) / po zdjęciu kodu kraju (obciete).
 function przypisz(sku, mapa, reczne) {
   const r = reczne.get(String(sku).trim().toUpperCase());
   if (r) return { tw_Id: r.tw_id, tw_Symbol: r.symbol_gt, dopasowanie: 'reczne' };
   const t = dopasujSymbol(sku, mapa);
-  return t ? { ...t, dopasowanie: t.wprost ? 'wprost' : 'obciete' } : null;
+  return t ? { ...t, dopasowanie: t.wprost ? 'wprost' : t.sufiks ? 'sufiks' : 'obciete' } : null;
 }
 
 async function synchronizuj(rynki = Object.keys(amazon.RYNKI_AMAZON)) {

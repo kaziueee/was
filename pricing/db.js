@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS oferty (
   asin          TEXT,                       -- identyfikator produktu na platformie: ASIN (Amazon) / PNK (eMAG)
   tw_id         INTEGER,                    -- tw__Towar.tw_Id (NULL = nie dopasowano)
   symbol_gt     TEXT,                       -- kopia do wyświetlania, kluczem jest tw_id
-  dopasowanie   TEXT,                       -- 'wprost' | 'obciete' (SKU z dopiskiem -1/-DE) | 'reczne' | NULL = brak
+  dopasowanie   TEXT,                       -- 'wprost' | 'sufiks' (SKU-1/-2, pewne) | 'obciete' (kod kraju -DE) | 'reczne' | NULL = brak
   nazwa         TEXT,
   cena          REAL,                       -- cena towaru z ostatniej synchronizacji listy
   ilosc         INTEGER,

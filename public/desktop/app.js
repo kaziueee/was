@@ -5023,9 +5023,9 @@ function cenyKomorka(o, rynek) {
   return td;
 }
 
-// Dopasowanie pewne = SKU równe symbolowi GT albo potwierdzone ręcznie. Przy innym automatu nie
-// włączymy (backend odmawia: routes/ceny.js) — przełącznik prowadzi wtedy do zakładki „Do powiązania".
-const CENY_PEWNE = ['wprost', 'reczne'];
+// Dopasowanie pewne = SKU równe symbolowi GT, SKU z końcówką -<cyfry> (pricing/powiazania.js) albo potwierdzone ręcznie.
+// Przy innym automatu nie włączymy (backend odmawia: routes/ceny.js) — przełącznik prowadzi wtedy do zakładki „Do powiązania".
+const CENY_PEWNE = ['wprost', 'sufiks', 'reczne'];
 // opcje — przekazywane do cenyUstawAutomat (karta w Trendach). Tam przełącznik niepewnego dopasowania nie prowadzi do
 // „Do powiązania” (to zakładka pod kartą), tylko mówi, co zrobić.
 function cenyPrzelacznikOferty(o, rynek, opcje) {

@@ -12,9 +12,10 @@ const dodaj = (rynek, sku, tw, dop, auto) => db.prepare(
 ).run(rynek, sku, tw, tw ? 'S' + tw : null, dop, auto);
 const oferta = (rynek, sku) => db.prepare("SELECT * FROM oferty WHERE rynek = ? AND sku = ?").get(rynek, sku);
 
-test('pewne dopasowanie = wprost albo ręczne; obcięte i brak — nie', () => {
+test('pewne dopasowanie = wprost, sufiks -<cyfry> albo ręczne; kod kraju i brak — nie', () => {
   assert.ok(pewneDopasowanie('wprost'));
   assert.ok(pewneDopasowanie('reczne'));
+  assert.ok(pewneDopasowanie('sufiks'));
   assert.ok(!pewneDopasowanie('obciete'));
   assert.ok(!pewneDopasowanie(null));
 });

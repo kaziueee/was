@@ -58,10 +58,25 @@ const STABILNOSC = () => ({ dni: liczbaEnv('PRICING_NSP_STABILNE_DNI', 3), h: li
 //              (~30% zapisów — sprawdzane jak każde inne były największym marnotrawstwem pakietu)
 // Dwa tryby: „walka” na sezon (każda godzina się liczy) i „ekonomiczny” po świętach — przełącza data (KONIEC_WALKI)
 // albo PRICING_NSP_TRYB. Godziny w oknie dnia (PRICING_NSP_OKNO); 24 h = raz dziennie o 7:00, 12 h = 7:00 i 19:00.
+// PL w trybie sezonowym ma osobny, gęstszy rytm w godzinach szczytu (SZCZYT niżej).
 const RYTMY = {
-  walka: { pl: { walka: 2, sprzedaz: 4, cisza: 24, pusty: 168 }, zagr: { walka: 12, sprzedaz: 24, cisza: 72, pusty: 168 } },
+  walka: { pl: { walka: 3, sprzedaz: 4, cisza: 24, pusty: 168 }, zagr: { walka: 12, sprzedaz: 24, cisza: 72, pusty: 168 } },
   ekonomiczny: { pl: { walka: 8, sprzedaz: 8, cisza: 24, pusty: 168 }, zagr: { walka: 24, sprzedaz: 24, cisza: 72, pusty: 168 } },
 };
+// Godziny szczytu sprzedaży (decyzja usera 2026-12-07): w trybie sezonowym na PL walka co 1 h i sprzedaż co 2 h, poza
+// szczytem walka co 3 h, sprzedaż co 4 h. Pomiar zamówień Allegro PL (30 dni i 1–23.12.2025): 9–12 = 26–27% i 19–22 =
+// 27%, najmocniejsza 21:00. Szczyt sprawdzeń zaczyna się godzinę wcześniej (8, 18), bo przebieg trwa ~25 min, a cena
+// ma być świeża, zanim przyjdą zamówienia; wejście w szczyt od razu łapie EAN-y sprawdzone ponad godzinę temu.
+// PRICING_NSP_SZCZYTY = „od-do,od-do” (godziny czasu polskiego, „do” wyłącznie); „0” albo „-” wyłącza.
+const SZCZYT = { walka: { pl: { walka: 1, sprzedaz: 2 } } };
+function szczyty() {
+  const s = String(process.env.PRICING_NSP_SZCZYTY ?? '').trim();
+  if (s === '0' || s === '-') return [];
+  const przedzialy = (s || '8-13,18-23').split(',').map((x) => x.match(/^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*$/))
+    .filter((m) => m && Number(m[1]) < Number(m[2]) && Number(m[2]) <= 24).map((m) => [Number(m[1]), Number(m[2])]);
+  return przedzialy.length ? przedzialy : [[8, 13], [18, 23]];
+}
+const wSzczycie = (t, przedzialy = szczyty()) => { const h = godzinaPL(t); return przedzialy.some(([od, doH]) => h >= od && h < doH); };
 const KONIEC_WALKI = '2026-12-27';   // pierwszy dzień trybu ekonomicznego (czas polski)
 const OPIS_KLASY = { walka: 'walka cenowa w 7 dni', sprzedaz: 'sprzedaż w 30 dni', cisza: 'bez sprzedaży i walki', pusty: 'zapis EAN bez ofert' };
 const OPIS_TRYBU = { walka: 'tryb sezonowy', ekonomiczny: 'tryb ekonomiczny' };
@@ -131,7 +146,9 @@ function waznoscWpisuH(wpis, teraz = Date.now()) {
 // Rytm do pokazania przy ofercie: zapisany przy zleceniu (klasa) albo — dla wpisów sprzed klas — wyliczony jak dawniej.
 function rytmWpisu(coHOferty, wpis, teraz = Date.now()) {
   if (!(Number(wpis?.co_h) > 0)) return rytm(coHOferty, wpis, teraz);
-  return { h: Number(wpis.co_h), powod: [OPIS_KLASY[wpis.klasa], OPIS_TRYBU[tryb(teraz)]].filter(Boolean).join(' · ') || null };
+  const t = tryb(teraz), sz = SZCZYT[t]?.pl?.[wpis.klasa];
+  const wSzczycieZlecony = sz != null && Number(wpis.co_h) === sz && sz < RYTMY[t].pl[wpis.klasa];
+  return { h: Number(wpis.co_h), powod: [OPIS_KLASY[wpis.klasa], OPIS_TRYBU[t], wSzczycieZlecony && 'godziny szczytu'].filter(Boolean).join(' · ') || null };
 }
 
 // Konkurenci po filtrach, rosnąco po cenie towaru. `nasze` — konta z pricing/allegro.js KONTA (numer i login).
@@ -207,8 +224,9 @@ function klasaOferty(o, klasy = {}) {
 }
 // Pozycje harmonogramu [{ ean, co_h, klasa }] — jedna na EAN; wspólny EAN kilku ofert bierze najczęstszy rytm.
 // Ręczne „co X h” przy ofercie (konk_co_h) może tylko przyspieszyć — poza zapisem pustym.
-function pozycjeHarmonogramu(oferty, ostatnie, klasy = {}, { zagr = false, teraz = Date.now(), trybNazwa = tryb(teraz) } = {}) {
-  const r = RYTMY[trybNazwa][zagr ? 'zagr' : 'pl'];
+function pozycjeHarmonogramu(oferty, ostatnie, klasy = {}, { zagr = false, teraz = Date.now(), trybNazwa = tryb(teraz), szczyt = wSzczycie(teraz) } = {}) {
+  const rynek = zagr ? 'zagr' : 'pl';
+  const r = { ...RYTMY[trybNazwa][rynek], ...(szczyt ? SZCZYT[trybNazwa]?.[rynek] : null) };
   const naEan = new Map();
   for (const o of oferty) {
     const kl = klasaOferty(o, klasy);
@@ -461,4 +479,4 @@ async function zlec(oferty, teraz = Date.now(), { rynek = 'allegro-pl', klasy = 
 module.exports = { FILTRY, CO_H, DOMYSLNE, PRZEBICIE_MAX, okno, waznoscH, dobryEan, wariantyEan, eanyOferty, wpisyOferty, coH, przebicie, godzinaPL, wOknie, zWyniku, eanZProduktu, eanyZProduktu, eanZAllegro,
   konkurenci, zNiezbednika, doModelu, doSprawdzenia, podsumowanie, naszeKonta, wyniki, odswiezEan, odbierz, zlec, sufiksRynku, kluczBazy, kluczStanu,
   odcisk, rytm, waznoscWpisuH, STABILNOSC, BEZ_KONKURENCJI,
-  RYTMY, KONIEC_WALKI, OPIS_KLASY, WALKA_KODY, tryb, pustyZapis, klasaOferty, pozycjeHarmonogramu, rytmWpisu, klasyTowarow };
+  RYTMY, SZCZYT, szczyty, wSzczycie, KONIEC_WALKI, OPIS_KLASY, WALKA_KODY, tryb, pustyZapis, klasaOferty, pozycjeHarmonogramu, rytmWpisu, klasyTowarow };

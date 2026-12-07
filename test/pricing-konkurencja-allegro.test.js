@@ -366,8 +366,8 @@ test('harmonogram z klas: walka / sprzedaż / cisza / pusty zapis, PL i zagranic
     { tw_id: 4, ean: '5904444444444', konk_co_h: 1 },    // cisza, ale ręcznie co 1 h
   ];
   const mapa = (p) => Object.fromEntries(p.map((x) => [x.ean, [x.klasa, x.co_h]]));
-  const pl = mapa(k.pozycjeHarmonogramu(of, ost, klasy, { teraz: t, trybNazwa: 'walka' }));
-  assert.deepStrictEqual(pl['035051540298'], ['walka', 2]);
+  const pl = mapa(k.pozycjeHarmonogramu(of, ost, klasy, { teraz: t, trybNazwa: 'walka', szczyt: false }));
+  assert.deepStrictEqual(pl['035051540298'], ['walka', 3]);
   assert.deepStrictEqual(pl['0035051540298'], ['pusty', 168]);
   assert.deepStrictEqual(pl['5902222222222'], ['sprzedaz', 4]);
   assert.deepStrictEqual(pl['5903333333333'], ['cisza', 24]);
@@ -379,8 +379,57 @@ test('harmonogram z klas: walka / sprzedaż / cisza / pusty zapis, PL i zagranic
   // bez danych o sprzedaży — wszystko „sprzedaz” (częściej, nie rzadziej)
   assert.strictEqual(mapa(k.pozycjeHarmonogramu(of, ost, { walka: new Set() }, { teraz: t, trybNazwa: 'walka' }))['5903333333333'][0], 'sprzedaz');
   // wspólny EAN dwóch ofert — najczęstszy rytm
-  const wsp = k.pozycjeHarmonogramu([{ tw_id: 3, ean: '5905555555555' }, { tw_id: 1, ean: '5905555555555' }], new Map(), klasy, { teraz: t, trybNazwa: 'walka' });
-  assert.deepStrictEqual(wsp.map((x) => [x.klasa, x.co_h]), [['walka', 2]]);
+  const wsp = k.pozycjeHarmonogramu([{ tw_id: 3, ean: '5905555555555' }, { tw_id: 1, ean: '5905555555555' }], new Map(), klasy, { teraz: t, trybNazwa: 'walka', szczyt: false });
+  assert.deepStrictEqual(wsp.map((x) => [x.klasa, x.co_h]), [['walka', 3]]);
+});
+
+test('godziny szczytu: PL w sezonie walka co 1 h i sprzedaż co 2 h, zagranica i tryb ekonomiczny bez zmian', () => {
+  const klasy = { walka: new Set([1]), sprzedaz: new Set([1, 2]) };
+  const of = [{ tw_id: 1, ean: '5901111111111' }, { tw_id: 2, ean: '5902222222222' }, { tw_id: 3, ean: '5903333333333' }];
+  const mapa = (p) => Object.fromEntries(p.map((x) => [x.ean, x.co_h]));
+  const o = (godzUtc, opcje = {}) => mapa(k.pozycjeHarmonogramu(of, new Map(), klasy, { teraz: Date.parse(`2026-12-08T${godzUtc}:00Z`), trybNazwa: 'walka', ...opcje }));
+  // 8:00 w Polsce (7:00 UTC) — szczyt poranny od 8, 12:59 jeszcze w nim, 13:00 już nie
+  assert.deepStrictEqual(o('07:00'), { 5901111111111: 1, 5902222222222: 2, 5903333333333: 24 });
+  assert.deepStrictEqual(o('11:59'), { 5901111111111: 1, 5902222222222: 2, 5903333333333: 24 });
+  assert.deepStrictEqual(o('12:00'), { 5901111111111: 3, 5902222222222: 4, 5903333333333: 24 });
+  assert.deepStrictEqual(o('06:30'), { 5901111111111: 3, 5902222222222: 4, 5903333333333: 24 });   // 7:30 — przed szczytem
+  // wieczór 18–23
+  assert.deepStrictEqual(o('17:00'), { 5901111111111: 1, 5902222222222: 2, 5903333333333: 24 });
+  assert.deepStrictEqual(o('21:59'), { 5901111111111: 1, 5902222222222: 2, 5903333333333: 24 });
+  // zagranica i tryb ekonomiczny — szczyt nic nie zmienia
+  assert.deepStrictEqual(o('19:00', { zagr: true }), { 5901111111111: 12, 5902222222222: 24, 5903333333333: 72 });
+  assert.deepStrictEqual(o('19:00', { trybNazwa: 'ekonomiczny' }), { 5901111111111: 8, 5902222222222: 8, 5903333333333: 24 });
+  // ręczne „co 4 h” przy ofercie nie spowalnia szczytu (tylko przyspiesza)
+  assert.strictEqual(mapa(k.pozycjeHarmonogramu([{ tw_id: 1, ean: '5901111111111', konk_co_h: 4 }], new Map(), klasy,
+    { teraz: Date.parse('2026-12-08T19:00:00Z'), trybNazwa: 'walka' }))['5901111111111'], 1);
+});
+
+test('godziny szczytu z PRICING_NSP_SZCZYTY: własne przedziały, „0” wyłącza, śmieci = domyślne', () => {
+  const t = (godzUtc) => Date.parse(`2026-12-08T${godzUtc}:00Z`);   // grudzień: Polska = UTC+1
+  assert.deepStrictEqual(k.szczyty(), [[8, 13], [18, 23]]);
+  process.env.PRICING_NSP_SZCZYTY = '10-12, 20-22';
+  try {
+    assert.deepStrictEqual(k.szczyty(), [[10, 12], [20, 22]]);
+    assert.strictEqual(k.wSzczycie(t('08:00')), false);   // 9:00
+    assert.strictEqual(k.wSzczycie(t('09:00')), true);    // 10:00
+    assert.strictEqual(k.wSzczycie(t('21:00')), false);   // 22:00 — „do” wyłącznie
+  } finally { delete process.env.PRICING_NSP_SZCZYTY; }
+  process.env.PRICING_NSP_SZCZYTY = '0';
+  try { assert.deepStrictEqual(k.szczyty(), []); assert.strictEqual(k.wSzczycie(t('19:00')), false); } finally { delete process.env.PRICING_NSP_SZCZYTY; }
+  process.env.PRICING_NSP_SZCZYTY = 'rano';
+  try { assert.deepStrictEqual(k.szczyty(), [[8, 13], [18, 23]]); } finally { delete process.env.PRICING_NSP_SZCZYTY; }
+});
+
+test('szczyt: wejście w szczyt od razu łapie EAN sprawdzony ponad godzinę temu, wynik dalej ważny', () => {
+  const ean = '5901111111111';
+  const ost = new Map([[ean, { czas: '2026-12-08 06:05:00', zlecono: '2026-12-08 06:05:00' }]]);   // 7:05 w Polsce
+  const poz = (godzUtc) => k.pozycjeHarmonogramu([{ tw_id: 1, ean }], ost, { walka: new Set([1]) },
+    { teraz: Date.parse(`2026-12-08T${godzUtc}:00Z`), trybNazwa: 'walka' });
+  assert.deepStrictEqual(k.doSprawdzenia(poz('06:50'), ost, Date.parse('2026-12-08T06:50:00Z'), { oknoH: [7, 23] }), []);      // 7:50 — co 3 h
+  assert.deepStrictEqual(k.doSprawdzenia(poz('07:05'), ost, Date.parse('2026-12-08T07:05:00Z'), { oknoH: [7, 23] }), [ean]);   // 8:05 — szczyt
+  // wpis zlecony w szczycie (co_h 1) — opis rytmu przy ofercie mówi, skąd ta godzina
+  assert.deepStrictEqual(k.rytmWpisu(4, { czas: '2026-12-08 07:10:00', co_h: 1, klasa: 'walka' }, Date.parse('2026-12-08T07:30:00Z')),
+    { h: 1, powod: 'walka cenowa w 7 dni · tryb sezonowy · godziny szczytu' });
 });
 
 test('pusty zapis: tylko bez ŻADNEJ oferty (także naszej) od 3 dni', () => {

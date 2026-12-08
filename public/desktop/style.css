@@ -1878,12 +1878,18 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
 .za-karta-nagl h3 { margin: 0; }
 .za-ostrzezenia { background: #fff3cd; color: #664d03; border: 1px solid #e0a800; border-radius: 4px; padding: 0.4rem 0.5rem 0.4rem 1.6rem; margin: 0.5rem 0; font-weight: bold; font-size: 0.9rem; }
 .za-ostrz { color: #8a5a00; font-weight: bold; }
-.za-poz { margin: 0.5rem 0; font-size: 0.9rem; }
-.za-poz td { vertical-align: top; }
+.za-pozycje { margin: 0.5rem 0; }
+.za-pozycja { border-top: 1px solid #e3e3e3; padding: 0.6rem 0; font-size: 0.92rem; }
+.za-pozycja--wada { border-left: 3px solid #9b2226; padding-left: 0.5rem; }
+.za-poz-gora { display: flex; gap: 0.6rem; align-items: flex-start; }
+.za-poz-towar { min-width: 0; }
+.za-poz-nazwa { font-weight: bold; }
+.za-poz-liczby { margin-top: 0.15rem; }
+.za-poz-powod { margin-top: 0.4rem; }
 .za-zdj { width: 48px; height: 48px; object-fit: contain; background: #fff; border: 1px solid #eee; border-radius: 4px; }
 .za-sym { font-family: ui-monospace, monospace; font-size: 0.8rem; color: #555; }
 .za-wada { color: #9b2226; font-weight: bold; }
-.za-koment { font-weight: normal; font-style: italic; color: #333; }
+.za-koment { margin: 0.25rem 0 0; padding: 0.4rem 0.6rem; background: #f6f6f6; border-left: 3px solid #ccc; font-style: italic; color: #333; }
 .za-dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.75rem; margin: 0.5rem 0 0; font-size: 0.92rem; }
 .za-dl dt { color: #666; }
 .za-dl dd { margin: 0; }

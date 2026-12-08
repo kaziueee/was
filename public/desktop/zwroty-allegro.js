@@ -155,19 +155,23 @@ async function zaSzukaj(kod) {
 function zaHtmlKarty(k) {
   const w = k.kwoty?.waluta || '';
   const [stanTxt, stanKl] = ZA_STAN[k.stan] || [k.status_opis, 'badge-info'];
+  // Pozycja = wiersz, nie kolumny tabeli: w wąskim panelu komentarz klienta ściśnięty do jednej kolumny
+  // zajmował pół ekranu w pionie (prośba usera 08.12). Teraz towar i liczby w jednej linii, powód pod spodem
+  // na całą szerokość.
   const pozycje = k.pozycje.map((p) => {
     const tw = p.fs?.tw_id;
-    const fs = p.fs ? `Lp ${zaEsc(p.fs.lp ?? '?')} · skor. ${p.fs.skorygowano}/${p.fs.ilosc}${p.dopasowanie !== 'symbol' ? ` · <span class="za-ostrz">po: ${zaEsc(p.dopasowanie)}</span>` : ''}`
-      : '<span class="za-ostrz">brak na FS</span>';
-    return `<tr>`
-      + `<td>${tw ? `<img class="za-zdj" src="/api/produkty/${Number(tw)}/zdjecie?rozmiar=mini" alt="" loading="lazy" onerror="this.remove()">` : ''}</td>`
-      + `<td><div class="za-sym">${zaEsc(p.fs?.symbol || p.sku || '')}</div><div>${zaEsc(p.fs?.nazwa || p.nazwa)}</div></td>`
-      + `<td>${p.ilosc}</td>`
-      + `<td class="za-kw">${zaKw(p.cena)}</td>`
-      + `<td class="za-kw">${zaKw(p.wartosc)}</td>`
-      + `<td class="${p.do_obejrzenia ? 'za-wada' : ''}">${zaEsc(p.powod_opis)}${p.komentarz ? `<div class="za-koment">„${zaEsc(p.komentarz)}”</div>` : ''}</td>`
-      + `<td>${fs}</td>`
-      + `</tr>`;
+    const fs = p.fs ? `FS Lp ${zaEsc(p.fs.lp ?? '?')} · skorygowano ${p.fs.skorygowano}/${p.fs.ilosc}${p.dopasowanie !== 'symbol' ? ` · <span class="za-ostrz">dopasowane po: ${zaEsc(p.dopasowanie)}</span>` : ''}`
+      : '<span class="za-ostrz">nie ma tego towaru na FS</span>';
+    return `<div class="za-pozycja${p.do_obejrzenia ? ' za-pozycja--wada' : ''}">`
+      + `<div class="za-poz-gora">`
+      + (tw ? `<img class="za-zdj" src="/api/produkty/${Number(tw)}/zdjecie?rozmiar=mini" alt="" loading="lazy" onerror="this.remove()">` : '')
+      + `<div class="za-poz-towar"><div class="za-sym">${zaEsc(p.fs?.symbol || p.sku || '')}</div>`
+      + `<div class="za-poz-nazwa">${zaEsc(p.fs?.nazwa || p.nazwa)}</div>`
+      + `<div class="za-poz-liczby">${p.ilosc} szt. × ${zaKw(p.cena)} = <strong>${zaKw(p.wartosc)} ${zaEsc(p.waluta || '')}</strong> · ${fs}</div></div>`
+      + `</div>`
+      + `<div class="za-poz-powod"><span class="${p.do_obejrzenia ? 'za-wada' : 'za-szary'}">Powód: ${zaEsc(p.powod_opis)}</span>`
+      + (p.komentarz ? `<blockquote class="za-koment">„${zaEsc(p.komentarz)}”</blockquote>` : '')
+      + `</div></div>`;
   }).join('');
   const wplaty = (k.wplaty?.lista || []).map((r) =>
     `<li>${zaData(r.data)} · ${zaKw(r.kwota)} ${zaEsc(r.waluta || '')} · ${zaEsc(r.status)}${r.z_dostawa ? ' · z dostawą' : ''}</li>`).join('');
@@ -178,7 +182,7 @@ function zaHtmlKarty(k) {
     + `<div class="za-karta-nagl"><h3>Zwrot ${zaEsc(k.numer || '')}</h3><span class="badge ${stanKl}">${zaEsc(stanTxt)}</span></div>`
     + `<p class="za-szary">${zaEsc(ZA_KONTA[k.konto] || k.konto)} · Allegro ${zaEsc(k.rynek || '')} · ${zaEsc(k.status_opis)} · zgłoszony ${zaData(k.utworzony)}</p>`
     + (k.ostrzezenia.length ? `<ul class="za-ostrzezenia">${k.ostrzezenia.map((o) => `<li>${zaEsc(o.tekst)}</li>`).join('')}</ul>` : '')
-    + `<table class="tabela za-poz"><thead><tr><th></th><th>Towar</th><th>Szt.</th><th>Cena</th><th>Wartość</th><th>Powód klienta</th><th>FS</th></tr></thead><tbody>${pozycje}</tbody></table>`
+    + `<div class="za-pozycje">${pozycje}</div>`
     + `<dl class="za-dl">`
     + `<dt>Do zwrotu za towar</dt><dd><strong>${zaKw(k.kwoty.towary)} ${zaEsc(w)}</strong>${k.kwoty.zaplacono != null ? ` <span class="za-szary">(zapłacone ${zaKw(k.kwoty.zaplacono)})</span>` : ''}</dd>`
     + `<dt>Dostawa</dt><dd>${zaKw(k.kwoty.dostawa)} ${zaEsc(w)}${k.kwoty.dostawa > 0 ? (k.kwoty.caly ? ' — zwrot całego zamówienia (do decyzji, czy oddać)' : ' — zwrot częściowy') : ''}</dd>`

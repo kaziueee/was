@@ -136,7 +136,7 @@
       const dane = resSkan.ok ? await resSkan.json() : null;
       const dom = resDom.ok ? await resDom.json() : null;
       const il = (m) => dane?.stany_gt?.[m]?.ilosc ?? 0;
-      kontekst = { domWms: dom?.kod ?? null, stanK4: il('K4'), zapas: il('K4') + il('K4G') + il('LS') };
+      kontekst = { domWms: dom?.kod ?? null, domIlosc: Number(dom?.ilosc) || 0, stanK4: il('K4'), zapas: il('K4') + il('K4G') + il('LS') };
       if (dane) {
         const artykul = {
           artykul_gt_id: p.artykul_gt_id,
@@ -309,11 +309,13 @@
   }
 
   // Ile "wiecej info" pokazac, gdy skanowana lokalizacja != dom WMS. WMS jest masterem
-  // lokalizacji, wiec zmiana ma inne skutki zaleznie od tego, czy dom istnieje i czy gdzies jest
-  // jeszcze towar (zapas = K4+K4G+LS, ta sama suma co "Czysc zera"):
+  // lokalizacji, wiec zmiana ma inne skutki zaleznie od tego, czy dom istnieje i czy cos na nim lezy:
   //   brak domu WMS (case B) -> ustalasz miejsce 1. raz, wolno (info gdy inne niz podpowiedz GT),
-  //   dom + zapas > 0        -> dom zywy, BLOK (odbij na dom; K4 = 1 SKU = 1 miejsce),
-  //   dom + zapas = 0        -> dom martwy wszedzie, CONFIRM przeniesienia (bezpieczne).
+  //   dom ze stanem (WMS > 0) -> BLOK (odbij na dom; K4 = 1 SKU = 1 miejsce),
+  //   dom pusty (WMS = 0)     -> CONFIRM przeniesienia; backend zwalnia stary pusty dom.
+  // Do 08.12 blokowal kazdy dom, gdy towar byl jeszcze na K4G/LS ("wroci tam") - prosba usera:
+  // pusta stara polka nie ma trzymac SKU, czlowiek przy regale decyduje. Backend (/ruchy/rozloz
+  // przenies_dom) i tak kasuje wylacznie dom z ilosc = 0.
   // Kontekst niezaladowany (szybki skan przed fetchem) -> 'ok': nie blokujemy na braku danych.
   function decyzjaLokalizacji(scannedKod) {
     const k = kontekst;
@@ -325,13 +327,11 @@
       return 'ok';
     }
     if (golyKod(scannedKod) === golyKod(k.domWms)) return 'ok';   // skan domu - bez zmiany
-    if (k.zapas > 0) {
-      komunikat(k.stanK4 > 0
-        ? `Dom tego SKU to ${k.domWms} — leży tam towar. K4 = 1 SKU = 1 miejsce: odłóż na ${k.domWms}.`
-        : `Dom to ${k.domWms}. Towar wróci tam z K4G/LS (${k.zapas} szt.) — odłóż na ${k.domWms}.`, 'blad');
+    if (k.domIlosc > 0) {
+      komunikat(`Dom tego SKU to ${k.domWms} — leży tam towar. K4 = 1 SKU = 1 miejsce: odłóż na ${k.domWms}.`, 'blad');
       return 'blok';
     }
-    return 'confirm';   // dom + zapas 0 = martwy wszedzie -> bezpieczne przeniesienie
+    return 'confirm';   // stary dom pusty -> przeniesienie po potwierdzeniu
   }
 
   // Skan lokalizacji (KROK 1) -> ustala cel i przechodzi do potwierdzenia towaru. Backend jest
@@ -347,7 +347,8 @@
       if (decyzja === 'blok') { beep(false); return; }   // komunikat ustawiony w decyzji, zostajemy na skanie
       if (decyzja === 'confirm') {
         beep(false);
-        if (!window.confirm(`Jesteś na złej lokalizacji — dom to ${kontekst.domWms} (stan 0). Zmienić lokalizację na ${scanned.kod}?`)) {
+        const zapasInfo = kontekst.zapas > 0 ? ` Uzupełnienia z K4G/LS pójdą już na ${scanned.kod}.` : '';
+        if (!window.confirm(`Dom to ${kontekst.domWms} (pusty, 0 szt.). Przenieść miejsce na ${scanned.kod}?${zapasInfo}`)) {
           komunikat(`Anulowano — zeskanuj ${kontekst.domWms} albo inną lokalizację.`, 'info');
           return;
         }

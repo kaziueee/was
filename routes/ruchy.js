@@ -762,7 +762,7 @@ router.post('/rozloz', async (req, res, next) => {
       `).run(lok_cel_id, artykul_gt_id, symbolDoWpisu, nazwaDoWpisu, eanDoWpisu, ilo, operator ?? null);
     }
     // Przeniesienie domu: SKU mial PUSTY dom K4 (stan 0) gdzie indziej, a czlowiek przy regale
-    // POTWIERDZIL zmiane lokalizacji (zwroty.js oferuje to WYLACZNIE gdy zapas K4+K4G+LS = 0).
+    // POTWIERDZIL zmiane lokalizacji (zwroty.js oferuje to, gdy stary dom jest PUSTY w WMS - od 08.12 takze przy zapasie na K4G/LS).
     // Zwalniamy stary pusty wpis, zeby zostal JEDEN dom (1 SKU = 1 lok) i tw_Pole1 wskazalo nowe
     // miejsce (przeliczy je wykonajRuchGT nizej). Kasujemy WYLACZNIE ilosc=0 - domu ze stanem ta
     // sciezka nie tyka (blok 1-SKU-1-lok wyzej odrzuca stan>0). To DRUGIE po "Czysc zera" miejsce

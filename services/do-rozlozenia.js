@@ -14,6 +14,7 @@
 const db = require('../db/database');
 const gtDokumenty = require('./gt-dokumenty');
 const { pobierzStanyGt } = require('./gt-produkty');
+const { bezAdnotacjiStref } = require('./adnotacja-stref');
 
 const MAG = 'K4';
 
@@ -63,6 +64,10 @@ async function zbierz(kandydaci, kubelek) {
     if (!wKubelku.length) continue;   // rozlozone albo zjedzone stanem - nie ma zadania
 
     const w = lokWms.get(k.artykul_gt_id);
+    // tw_Pole1 to pole czlowieka z dopiskiem stref ("M2-J14-P2 +StD20", samo "+StZ1"), a tu
+    // czytamy je jako ADRES - bez zdjecia dopisku Zebra kazala isc do "+StZ1" (BEN086017,
+    // 08.12). Sam dopisek = brak miejsca, czyli "zeskanuj, gdzie kladziesz".
+    const lokGt = bezAdnotacjiStref(k.lok_gt) || null;
     for (const d of wKubelku) {
       pozycje.push({
         artykul_gt_id: k.artykul_gt_id,
@@ -77,8 +82,8 @@ async function zbierz(kandydaci, kubelek) {
         kontrahent: d.kontrahent ?? null,
         data: d.data,
         ilosc: d.ilosc,
-        lokalizacja_kod: w?.kod ?? k.lok_gt ?? null,
-        lok_zrodlo: w?.kod ? 'WMS' : (k.lok_gt ? 'GT' : null),
+        lokalizacja_kod: w?.kod ?? lokGt,
+        lok_zrodlo: w?.kod ? 'WMS' : (lokGt ? 'GT' : null),
         stan_k4: stanK4,
         rezerwacja: sg.K4?.rezerwacja ?? 0,
       });

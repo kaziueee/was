@@ -4,6 +4,7 @@ const audyt = require('../services/audyt');
 const gtDokumenty = require('../services/gt-dokumenty');
 const doRozlozenia = require('../services/do-rozlozenia');
 const { zostaloPozycji } = require('../services/wozek-model');
+const { bezAdnotacjiStref } = require('../services/adnotacja-stref');
 
 const router = express.Router();
 
@@ -50,8 +51,13 @@ function stanPozycjiWozka(p) {
   const zostalo = zostaloPozycji(p.ilosc, rozlozonoDokument, p.rozlozono_baza);
   // rozlozono = ile z TEJ pozycji zeszlo (spojne z zostalo: ilosc = rozlozono + zostalo)
   const rozlozono = Math.max(Number(p.ilosc) - zostalo, 0);
-  return { ...p, rozlozono, zostalo };
+  return { ...p, lok_podpowiedz: podpowiedzMiejsca(p.lok_podpowiedz), rozlozono, zostalo };
 }
+
+// Podpowiedz miejsca zapisana na wozku przed 08.12 mogla byc surowym tw_Pole1 z dopiskiem stref
+// ("+StZ1" - BEN086017: Zebra kazala isc do strefy jak do polki). Zdejmujemy go przy odczycie;
+// nowe pozycje dostaja juz czysty adres z do-rozlozenia.
+const podpowiedzMiejsca = (kod) => bezAdnotacjiStref(kod) || null;
 
 const klucz = (p) => `${p.artykul_gt_id}|${p.zrodlo_dok}`;
 
@@ -160,7 +166,7 @@ router.get('/', async (req, res) => {
       data: null,
       ilosc: Number(r.ilosc),
       zostalo,
-      lokalizacja_kod: r.lok_podpowiedz,
+      lokalizacja_kod: podpowiedzMiejsca(r.lok_podpowiedz),
       lok_zrodlo: null,
       stan_k4: null,
       wozek: opisWozka(r),

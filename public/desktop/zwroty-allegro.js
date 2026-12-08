@@ -242,6 +242,7 @@ function zaHtmlAkcji(k) {
       : a.kfs_status === 'do_sprawdzenia' ? `<span class="za-ostrz">${zaEsc(a.kfs_blad || 'KFS do sprawdzenia')}</span>` : 'KFS w toku';
     return `<div class="za-akcja za-akcja--zrobione">WMS: zwrot wpłaty ${zaKw(a.kwota)} ${zaEsc(a.waluta || '')} (${zaEsc(a.refund_status)})`
       + ` · prowizja: ${claimsOk}/${(a.claims || []).length} wniosków · ${kfs}`
+      + zaBledyWnioskow(a.claims)
       + `<span class="za-szary"> · ${zaEsc(a.kto || '')}</span>`
       + (a.kfs_status === 'blad' ? ` <button type="button" class="btn btn-small" data-za="kfs" ${dane}>Ponów KFS</button>` : '')
       + zaHtmlWozek(a, dane)
@@ -281,6 +282,14 @@ async function zaOdlozNaWozek(b) {
   }
   if (zaOkno && b.closest('#za-okno')) zaZamknijOkno();
   zaOdswiezKarte(b.dataset.konto, b.dataset.id);
+}
+
+// Zasada usera 08.12: po każdej akcji wyraźnie sukces albo błąd — nieudany wniosek o prowizję z przyczyną,
+// a nie samo „0/1” (wniosek złożysz wtedy ręcznie w Sales Center).
+function zaBledyWnioskow(claims) {
+  const zle = (claims || []).filter((c) => !c.ok);
+  if (!zle.length) return '';
+  return `<div class="za-wada">Wniosek o prowizję nie przeszedł: ${zle.map((c) => zaEsc(c.blad || '?')).join('; ')} — złóż go ręcznie w Sales Center.</div>`;
 }
 
 function zaZamknijOkno() { el('za-okno').classList.add('hidden'); zaOkno = null; }
@@ -347,7 +356,8 @@ async function zaWykonaj() {
     });
     const claimsOk = (r.claims || []).filter((c) => c.ok).length;
     el('za-okno-tresc').innerHTML = `<p class="komunikat ok">Zwrot wpłaty ${zaKw(r.refund?.kwota)} ${zaEsc(o.plan.waluta)} przyjęty przez Allegro (${zaEsc(r.refund?.status || '')}).</p>`
-      + `<p>Wnioski o zwrot prowizji: ${claimsOk}/${(r.claims || []).length}.</p>`
+      + `<p class="komunikat ${claimsOk === (r.claims || []).length ? 'ok' : 'blad'}">Wnioski o zwrot prowizji: ${claimsOk}/${(r.claims || []).length}.</p>`
+      + zaBledyWnioskow(r.claims)
       + (r.kfs ? `<p class="komunikat ok">KFS: ${zaEsc(r.kfs.numer)}</p>` : `<p class="komunikat blad">${zaEsc(r.uwaga || 'KFS nie powstała.')}</p>`)
       + (r.akcja ? zaHtmlWozek(r.akcja, `data-konto="${zaEsc(o.konto)}" data-id="${zaEsc(o.id)}"`) : '');
   } catch (e) {

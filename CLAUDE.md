@@ -36,6 +36,7 @@ wms/
 │   │   ├── kreator.js        # wspólne helpery ekranów-kreatorów
 │   │   ├── karta-produktu.js
 │   │   ├── przerzuty.js      # „Do sklepu”: zbiórka zamówienia sklepu + MM na MAG
+│   │   ├── paczka-zwrotna.js # „Paczka zwrotna Allegro”: skan listu → zwrot, FS, kwota (podgląd)
 │   │   ├── produkty.html     # test wyszukiwania GT
 │   │   └── test-skan.html    # diagnostyka skanera DataWedge
 │   ├── sklep/                # strona sklepu (rola sklep): katalog K4/K4G + zamówienia przerzutów
@@ -173,6 +174,38 @@ Sklep stacjonarny zamawia towar z hali sam, a magazyn zbiera go Zebrą i wysyła
   - **Wysyłka czeka na wynik MM** (sklep od razu wie, czy dokument powstał). **Nieudana = „Niewysłane”** na stronie sklepu, z przyczyną i przyciskami **„Ponów próbę”** (`POST /przywozka/:id/ponow` — wstrzymane wracają z zerowym licznikiem, zdejmuje minutową pauzę grupy i pamięć możliwości mostu; idempotencja po kluczu grupy podepnie MM, który jednak powstał) i **„Anuluj”** (`/anuluj` — najpierw pyta GT o MM z kluczem grupy: jest = odmowa, GT padnięte = odmowa; potem kasuje ruchy bez dokumentu, przywózka `anulowana`, towar wraca na listę). **Job ponawiania (`ruchy-retry.js`) przywózek NIE rusza** (decyzja usera 04.12): automat po godzinie wystawiłby MM, który ktoś w międzyczasie zrobił ręcznie w Subiekcie. Ręczny MM MAG → K4 w Subiekcie działa jak dawniej (bez klucza WMS = zwykła przywózka).
   - Test lokalny 04.12 (udawany most, Z_KAJTEK): wysłana #1 (`WMS-RUCH:PRZYW1-MAG`), przy wyłączonym moście #2 → Niewysłane → restart serwera (job jej nie ruszył) → Ponów → wysłana; #3 → Anuluj → anulowana, towar wrócił na listę.
 - Rola `sklep` pisze wyłącznie pod `/api/przerzuty` i `/api/uzytkownicy` (`auth.ograniczSklep`, allow-lista przed wszystkimi trasami); zbiórka/wysyłka (`/zbiorka`, `/pobranie`, `/wyslij`…) tylko admin / biuro / magazynier.
+
+## Zwroty Allegro: paczka zwrotna (etap 1 = podgląd, 2026-12-08)
+
+Analiza, liczby z produkcji, przepływ docelowy i decyzje usera: `docs/zwroty-allegro.md`. Docelowo magazynier skanuje list,
+otwiera paczkę i jednym zatwierdzeniem: zwrot wpłaty w Allegro → KFS przez most (karta z FS) → PZ → wózek. **Dziś jest
+tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i KFS robi dalej biuro (Kasia, ~270 KFS/mies.).
+
+- **Zebra → Ścieżki → „Paczka zwrotna Allegro”** (`public/zebra/paczka-zwrotna.js`, widok `paczka`, bez ucznia):
+  skan listu albo numeru zwrotu (`5090/2026`) → karta: pozycje ze zdjęciem i powodem, kwota za towar, dostawa (gdy
+  zwrot całego zamówienia — do decyzji), już zwrócona wpłata, FS i jej karta, istniejące KFS, ostrzeżenia. Pod
+  polem skanu lista „dostarczone do nas / w drodze” z 60 dni (starsze DELIVERED z 2024 wiszą w Allegro bez zmian).
+- **Desktop → Zwroty → „Paczki Allegro”** (`#zwroty/zwroty-allegro`, `public/desktop/zwroty-allegro.js`, prefiks `za`):
+  tabela po lewej, karta po prawej. Lista bierze `?szczegoly=1` — każdy DOSTARCZONY zwrot ma od razu pełną kartę (4
+  naraz; 27 dostarczonych = ~6 s na produkcji 08.12), więc filtry „Do obsługi / Dostarczone bez uwag / Do wyjaśnienia” mówią biuru, co
+  czeka na zwrot pieniędzy. Stan (`gotowy` — na ekranie „dostarczony”, nazwa usera 08.12 / `do_wyjasnienia` / `obsluzony`) liczy backend (`kartaZwrotu`), Zebra i
+  desktop tylko malują. **Dni liczone od zgłoszenia, nie od `updatedAt`**: Allegro zmienia `updatedAt` wszystkim naraz
+  (08.12 każdy DELIVERED miał zmianę „dziś”), a daty doręczenia nie podaje; czerwone od 10 dni.
+- **Backend** `GET /api/zwroty-allegro/szukaj?kod=` · `/lista` · `/:konto/:id` (`routes/zwroty-allegro.js`, role
+  admin / biuro / magazynier także na odczyt; bez loginu, e-maila i adresu kupującego). Allegro pytane na żywo
+  (`pricing/allegro.js`, beta.v1 dla `/order/customer-returns`): **list szukamy w dwóch polach** —
+  `parcels.waybill` (InPost 24 cyfry, kod Allegro `A006G9EII1`) i `parcels.transportingWaybill` (przewoźnik
+  fizyczny przy „Allegro Delivery”: ORLEN / DPD / DHL). Skan ~0,3–0,6 s.
+- **FS = `dok_Uwagi` równe `payment.id`** (integracja tak zapisuje FS, KFS przepisuje to pole), nie numer zamówienia.
+  Pozycja zwrotu → pozycja zamówienia (offerId) → pozycja FS po symbolu = `offer.external.id`, potem SKU bez `-<cyfry>`,
+  jedyna pozycja z tą ceną w walucie (`ob_CenaWaluta`), jedyna pozycja. Ile zdjęły KFS: pozycja KFS → `ob_DoId` =
+  pozycja FS, `-ob_Znak × ob_Ilosc`. Czysta logika `services/zwroty-allegro-model.js` (testy
+  `test/zwroty-allegro-model.test.js`), zapytania `services/zwroty-allegro.js`. GT padnięte = „nie wiem”, nie „brak FS”.
+- **Do zapisu (etap 2–3) brakuje uprawnień**: token „WMS Price” ma `orders:read` + `payments:read`; zwrot wpłaty
+  wymaga `payments:write`, odmowa i wniosek o prowizję `orders:write` (user dodaje w apps.developer.allegro.pl
+  i autoryzuje konta ponownie). Most `/api/kfs` jest gotowy, ale niezacommitowany (worktree `zk-correction-89b76d`).
+- **Do sprawdzenia na pierwszej prawdziwej paczce**: co DataWedge oddaje z naklejki (InPost, DPD — `kandydaciKodu`
+  wycina numer paczki z 28-znakowego kodu DPD, to hipoteza).
 
 ## Zakładanie nowych zestawów (2026-11-18)
 

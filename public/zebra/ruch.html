@@ -286,6 +286,10 @@
              w menu glownym. Otwieraja wlasny widok - Back wraca do tego menu.
              NA GORZE: to codzienna robota, reszta scizek jest okresowa. -->
         <button type="button" id="btn-go-zwroty" class="btn-menu">Zwroty<span>rozłóż wózek z korekt</span></button>
+        <!-- Przyjecie paczki zwrotnej z Allegro (docs/zwroty-allegro.md). Dzis PODGLAD: skan listu -> zwrot,
+             FS, karta platnosci, kwota. Bez ucznia: backend i tak wpuszcza tylko admin/biuro/magazynier,
+             a z tego ekranu pojda w nastepnych etapach zwroty pieniedzy. -->
+        <button type="button" id="btn-go-paczka" class="btn-menu" data-bez-ucznia>Paczka zwrotna Allegro<span>skanuj list · co w środku, FS, kwota</span></button>
         <button type="button" id="btn-sciezka-ostatnie" class="btn-menu">Ostatnie sztuki<span>weryfikacja stanów K4 ≤ 5 szt.</span></button>
         <button type="button" id="btn-sciezka-raport" class="btn-menu btn-menu-2" data-bez-ucznia>Raport: Ostatnie sztuki<span>niezgodności do sprawdzenia</span></button>
         <button type="button" id="btn-sciezka-rez" class="btn-menu">K4 pełna rezerwacja<span>towar tylko w K4, cały zarezerwowany</span></button>
@@ -418,6 +422,31 @@
     </div>
   </div>
   </div><!-- /widok-zwroty -->
+
+  <!-- Paczka zwrotna Allegro: skan listu przewozowego -> karta zwrotu (podglad, bez zapisu).
+       Logika i kwoty liczy backend (/api/zwroty-allegro), ekran tylko pokazuje. -->
+  <div id="widok-paczka" class="hidden">
+  <div class="ekran">
+    <header class="ekran-naglowek"><div class="ekran-sku"><h1 id="paczka-tytul">Paczka zwrotna</h1></div></header>
+    <main class="ekran-tresc">
+      <div class="pole-blok" id="paczka-blok-skan">
+        <label class="pole-etykieta" for="paczka-skan">Skanuj list przewozowy</label>
+        <div class="pole-skan">
+          <input type="text" id="paczka-skan" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="List albo numer zwrotu">
+        </div>
+      </div>
+      <div id="paczka-komunikat" class="komunikat hidden"></div>
+      <section id="paczka-lista-sekcja">
+        <p id="paczka-lista-info" class="hint"></p>
+        <div id="paczka-lista" class="lista"></div>
+      </section>
+      <section id="paczka-karty" class="hidden"></section>
+    </main>
+    <footer class="ekran-stopka">
+      <button type="button" id="paczka-wstecz" class="btn-wstecz">← Wstecz</button>
+    </footer>
+  </div>
+  </div><!-- /widok-paczka -->
 
   <!-- Dostawy: faktury -> towary z faktury -> produkt (rozkladany zakladka Ruch).
        Trzy poziomy, bo dostawa to 24 dokumenty na kwartal po ~715 szt. i do 43 SKU -
@@ -628,6 +657,7 @@
   <script src="sprawdz.js"></script>
   <script src="sciezki.js"></script>
   <script src="zwroty.js"></script>
+  <script src="paczka-zwrotna.js"></script>
   <script src="dostawy.js"></script>
   <script src="przyjecia.js"></script>
   <script src="przywozki.js"></script>

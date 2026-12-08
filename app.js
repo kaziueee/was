@@ -12,6 +12,7 @@ const pulpitRouter = require('./routes/pulpit');
 const uzupelnieniaRouter = require('./routes/uzupelnienia');
 const sciezkiRouter = require('./routes/sciezki');
 const zwrotyRouter = require('./routes/zwroty');
+const zwrotyAllegroRouter = require('./routes/zwroty-allegro');
 const dostawyRouter = require('./routes/dostawy');
 const zestawieniaRouter = require('./routes/zestawienia');
 const doSprawdzeniaRouter = require('./routes/do-sprawdzenia');
@@ -90,6 +91,9 @@ app.use('/api/lokalizacje', auth.wymagajSesjiNaZapisie,
 app.use('/api/ruchy', auth.wymagajSesjiNaZapisie, auth.blokujUcznia(['/rozloz']), blokady.middlewareRuch, ruchyRouter);
 app.use('/api/uzupelnienia', auth.wymagajSesjiNaZapisie, auth.blokujUcznia(), uzupelnieniaRouter);
 app.use('/api/sciezki', auth.wymagajSesjiNaZapisie, sciezkiRouter);
+// Podglad paczki zwrotnej Allegro (Zebra, docs/zwroty-allegro.md): dane zamowien klientow, wiec rola takze na
+// odczyt, a uczen poza - z tego ekranu pojda w kolejnych etapach zwroty pieniedzy.
+app.use('/api/zwroty-allegro', auth.wymagajRoli('admin', 'biuro', 'magazynier'), zwrotyAllegroRouter);
 app.use('/api/zwroty', auth.wymagajSesjiNaZapisie, zwrotyRouter);   // uczen: zwroty to jego robota
 app.use('/api/dostawy', auth.wymagajSesjiNaZapisie, auth.blokujUcznia(), dostawyRouter);
 app.use('/api/zestawienia', zestawieniaRouter);  // czysty odczyt z GT - bez sesji

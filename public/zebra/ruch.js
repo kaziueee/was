@@ -2044,6 +2044,8 @@ function pokazWidok(nazwa, stan) {
   if (sciezki) sciezki.classList.toggle('hidden', nazwa !== 'sciezki');
   const zwroty = el('widok-zwroty');
   if (zwroty) zwroty.classList.toggle('hidden', nazwa !== 'zwroty');
+  const paczka = el('widok-paczka');
+  if (paczka) paczka.classList.toggle('hidden', nazwa !== 'paczka');
   const dostawy = el('widok-dostawy');
   if (dostawy) dostawy.classList.toggle('hidden', nazwa !== 'dostawy');
   const przyjecia = el('widok-przyjecia');
@@ -2067,6 +2069,7 @@ function pokazWidok(nazwa, stan) {
   if (nazwa === 'sprawdz' && window.sprawdzOtworz) window.sprawdzOtworz();
   if (nazwa === 'sciezki' && window.sciezkiOtworz) window.sciezkiOtworz();
   if (nazwa === 'zwroty' && window.zwrotyOtworz) window.zwrotyOtworz();
+  if (nazwa === 'paczka' && window.paczkaOtworz) window.paczkaOtworz(stan);
   if (nazwa === 'dostawy' && window.dostawyOtworz) window.dostawyOtworz(stan);
   if (nazwa === 'przywozki' && window.przywozkiOtworz) window.przywozkiOtworz();
   if (nazwa === 'pw' && window.przyjeciaWewnOtworz) window.przyjeciaWewnOtworz();
@@ -2100,7 +2103,7 @@ el('btn-pelny-ekran').addEventListener('click', () => {
 // stamtad do menu glownego - zamiast przeskakiwac od razu do menu glownego.
 // Widoki-SPA pushuja {v:<nazwa>} na wejsciu i przy podekranie, wiec Back cofa o jeden krok:
 // podekran -> menu widoku -> menu glowne. Nieznany/pusty stan = menu glowne.
-const WIDOKI_Z_HISTORIA = ['sciezki', 'zwroty', 'dostawy', 'przyjecia', 'przywozki', 'pw', 'dosp', 'parametry', 'przerzuty'];
+const WIDOKI_Z_HISTORIA = ['sciezki', 'zwroty', 'paczka', 'dostawy', 'przyjecia', 'przywozki', 'pw', 'dosp', 'parametry', 'przerzuty'];
 window.addEventListener('popstate', (e) => {
   const v = WIDOKI_Z_HISTORIA.includes(e.state?.v) ? e.state.v : 'menu';
   pokazWidok(v, e.state);   // caly wpis, bo niesie tez podekran (np. {v:'dostawy', dok})

@@ -99,6 +99,7 @@ const panele = {
   mm: { sekcja: 'panel-mm', zaladowano: false, odswiez: () => {} },
   uzupelnienia: { sekcja: 'panel-uzupelnienia', zaladowano: false, odswiez: odswiezUzupelnienia },
   zwroty: { sekcja: 'panel-zwroty', zaladowano: false, odswiez: odswiezZwroty },
+  'zwroty-allegro': { sekcja: 'panel-zwroty-allegro', zaladowano: false, odswiez: () => odswiezZwrotyAllegro() },   // zwroty-allegro.js
   dostawy: { sekcja: 'panel-dostawy', zaladowano: false, odswiez: odswiezDostawy },
   'do-sprawdzenia': { sekcja: 'panel-do-sprawdzenia', zaladowano: false, odswiez: odswiezDoSprawdzenia },
   zestawienia: { sekcja: 'panel-zestawienia', zaladowano: false, odswiez: odswiezZestawienia },
@@ -127,6 +128,8 @@ const panele = {
 const GRUPY = {
   ruchy: { domyslny: 'uzupelnienia', panele: ['uzupelnienia', 'dostawy', 'do-sprawdzenia', 'rozjazdy', 'mm'] },
   lokalizacje: { domyslny: 'lokalizacje', panele: ['lokalizacje', 'zajetosc'] },
+  // Zwroty: #zwroty jak dotad (rozkladanie korekt), paczki zwrotne Allegro jako druga podzakladka
+  zwroty: { domyslny: 'zwroty', panele: ['zwroty', 'zwroty-allegro'] },
   // Sprzedaz: #sprzedaz = analiza dnia (domyslna), trendy i zadanie sprzedazowe jako podzakladki
   sprzedaz: { domyslny: 'sprzedaz', panele: ['sprzedaz', 'sprzedaz-live', 'sprzedaz-trendy', 'sprzedaz-stan', 'sprzedaz-zadanie'] },
 };

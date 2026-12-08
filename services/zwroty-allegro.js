@@ -1,0 +1,151 @@
+'use strict';
+
+// Zwroty Allegro — podgląd paczki zwrotnej (etap 1, 2026-12-08, docs/zwroty-allegro.md). TYLKO ODCZYT:
+// Allegro (zwroty, zamówienie, zwroty wpłat) + GT SELECT-em (FS po payment.id, jej pozycje, KFS).
+// Nic tu nie zwraca pieniędzy ani nie wystawia dokumentów — to etapy 2–3, po uprawnieniach i decyzjach usera.
+//
+// Allegro pytamy na żywo, bez własnej tabeli: skan to kilka zapytań (dwa konta × list Allegro / list
+// przewoźnika), a limit zasobu to 25 zapytań/s na użytkownika. Wszystko to I/O, więc w głównym wątku
+// WMS-Node (zasada 7 dotyczy liczenia, nie czekania na sieć).
+
+const allegro = require('../pricing/allegro');
+const gtSql = require('./gt-sql');
+const M = require('./zwroty-allegro-model');
+
+const OPCJE = { accept: allegro.BETA, proby: 2, timeoutMs: 15_000 };
+const OPCJE_PUB = { proby: 2, timeoutMs: 15_000 };
+// Lista bierze zwroty z tylu dni. W Allegro wiszą w DELIVERED zwroty z 2024 r. (obsłużone poza Allegro,
+// status nigdy się nie zmienił) — bez okna zapychały limit listy (200 na ekajtek, 08.12).
+const OKNO_LISTY_DNI = 60;
+const q = async (tekst, parametry) => (await gtSql.query(tekst, parametry)).recordset;
+
+function konta() {
+  if (!allegro.skonfigurowany()) throw Object.assign(new Error('Allegro nie jest skonfigurowane (ALLEGRO_CLIENT_ID)'), { status: 503, wms: true });
+  const k = allegro.kontaAutoryzowane();
+  if (!k.length) throw Object.assign(new Error('Żadne konto Allegro nie jest podpięte'), { status: 503, wms: true });
+  return k;
+}
+
+const zwrotyZ = (j) => (j && Array.isArray(j.customerReturns) ? j.customerReturns : []);
+
+// Szukanie zwrotu po zeskanowanym kodzie: list Allegro (`waybill`), list przewoźnika fizycznego
+// (`transportingWaybill` — ORLEN/DPD/DHL przy „Allegro Delivery”), numer zwrotu (`referenceNumber`).
+// Oba konta równolegle. Wynik: [{ konto, zwrot }] bez duplikatów.
+async function szukaj(kod) {
+  const kandydaci = M.kandydaciKodu(kod);
+  if (!kandydaci.length) return [];
+  const pytania = [];
+  for (const konto of konta()) {
+    for (const c of kandydaci) {
+      pytania.push([konto, { 'parcels.waybill': c }]);
+      pytania.push([konto, { 'parcels.transportingWaybill': c }]);
+      if (M.wygladaNaNumerZwrotu(c)) pytania.push([konto, { referenceNumber: c }]);
+    }
+  }
+  const wyniki = await Promise.allSettled(pytania.map(([konto, query]) =>
+    allegro.api(konto, '/order/customer-returns', { ...OPCJE, query: { ...query, limit: 20 } })
+      .then((j) => zwrotyZ(j).map((zwrot) => ({ konto, zwrot })))));
+  const bledy = wyniki.filter((w) => w.status === 'rejected');
+  if (bledy.length === wyniki.length) throw bledy[0].reason;
+  const widziane = new Map();
+  for (const w of wyniki) if (w.status === 'fulfilled') for (const r of w.value) widziane.set(r.zwrot.id, r);
+  return [...widziane.values()].sort((a, b) => String(b.zwrot.createdAt).localeCompare(String(a.zwrot.createdAt)));
+}
+
+// Lista zwrotów w danym statusie z obu kont (domyślnie „dostarczone do nas” i „w drodze”).
+// `szczegoly` (desktop, biuro): dostarczone dostają od razu pełną kartę (zamówienie, zwroty wpłat, FS/KFS),
+// żeby tabela mówiła, które czekają na obsługę. Najwyżej 4 karty naraz — ~27 dostarczonych to ~80 zapytań
+// do Allegro i ~80 do GT. Zebra tego nie bierze (lista ma się otwierać od razu).
+async function lista(statusy = ['DELIVERED', 'IN_TRANSIT', 'DISPATCHED'], { teraz = Date.now(), szczegoly = false } = {}) {
+  const od = new Date(teraz - OKNO_LISTY_DNI * 864e5).toISOString();
+  const pytania = [];
+  for (const konto of konta()) for (const status of statusy) pytania.push([konto, status]);
+  const wyniki = await Promise.allSettled(pytania.map(([konto, status]) =>
+    allegro.api(konto, '/order/customer-returns', { ...OPCJE, query: { status, 'createdAt.gte': od, limit: 1000 } })
+      .then((j) => zwrotyZ(j).map((z) => ({ konto, z })))));
+  const bledy = wyniki.filter((w) => w.status === 'rejected');
+  if (bledy.length === wyniki.length) throw bledy[0].reason;
+  const surowe = wyniki.flatMap((w) => (w.status === 'fulfilled' ? w.value : []));
+  const out = surowe.map(({ konto, z }) => M.skrotZwrotu(konto, z));
+  if (szczegoly) {
+    const doKart = surowe.filter(({ z }) => z.status === 'DELIVERED');
+    const karty = await poKilka(doKart, 4, ({ konto, z }) => karta(konto, z).catch((e) => ({ id: z.id, blad: e.message })));
+    const poId = new Map(karty.map((k) => [k.id, k]));
+    for (const r of out) if (poId.has(r.id)) r.karta = poId.get(r.id);
+  }
+  // Najstarsze zgłoszenia na górze — przy dostarczonych to te, którym najbliżej do terminu zwrotu wpłaty.
+  // Nie po updatedAt: Allegro zmienia go wszystkim naraz (08.12 każdy DELIVERED miał zmianę „dziś”).
+  out.sort((a, b) => String(a.utworzony).localeCompare(String(b.utworzony)));
+  return { zwroty: out, niepelna: bledy.length > 0 };
+}
+
+// map z limitem równoległości (kolejność wyników = kolejność wejścia).
+async function poKilka(lista, n, fn) {
+  const wynik = new Array(lista.length);
+  let i = 0;
+  const pracownik = async () => { while (i < lista.length) { const moj = i++; wynik[moj] = await fn(lista[moj]); } };
+  await Promise.all(Array.from({ length: Math.min(n, lista.length) }, pracownik));
+  return wynik;
+}
+
+async function zwrotPoId(konto, id) {
+  if (!konta().includes(konto)) throw Object.assign(new Error('Nieznane konto Allegro'), { status: 404, wms: true });
+  return allegro.api(konto, `/order/customer-returns/${encodeURIComponent(id)}`, OPCJE);
+}
+
+// --- GT (SELECT) ---------------------------------------------------------------------------------------
+
+// FS po payment.id (dok_Uwagi — tak zapisuje ją integracja), pozycje z ceną w walucie FS i to, ile z każdej
+// pozycji zdjęły już KFS (pozycja KFS → ob_DoId = pozycja FS, ob_Znak -1). Wyjątek = GT nie odpowiada.
+async function daneGt(paymentId) {
+  if (!paymentId) return { fs: null, pozycje: [], kfs: [] };
+  const fsy = await q(`
+    SELECT TOP 2 d.dok_Id id, d.dok_NrPelny numer, d.dok_DataWyst data, d.dok_Waluta waluta,
+           d.dok_KartaId karta_id, fp.fp_Nazwa karta_nazwa
+    FROM dok__Dokument d LEFT JOIN sl_FormaPlatnosci fp ON fp.fp_Id = d.dok_KartaId
+    WHERE d.dok_Typ = 2 AND d.dok_Uwagi = @p
+    ORDER BY d.dok_Id`, { p: String(paymentId) });
+  const fs = fsy[0] || null;
+  if (!fs) return { fs: null, pozycje: [], kfs: [] };
+  const [pozycje, kfs] = await Promise.all([
+    q(`
+      SELECT o.ob_Id ob_id, o.ob_TowId tw_id, t.tw_Symbol symbol, t.tw_Nazwa nazwa, t.tw_Rodzaj tw_rodzaj,
+             o.ob_DokHanLp lp, o.ob_Ilosc ilosc, o.ob_CenaWaluta cena_waluta
+      FROM dok_Pozycja o LEFT JOIN tw__Towar t ON t.tw_Id = o.ob_TowId
+      WHERE o.ob_DokHanId = @fs ORDER BY o.ob_DokHanLp`, { fs: fs.id }),
+    q(`
+      SELECT k.dok_Id id, k.dok_NrPelny numer, k.dok_DataWyst data, k.dok_WartBrutto wartosc_pln
+      FROM dok__Dokument k WHERE k.dok_Typ = 6 AND k.dok_DoDokId = @fs ORDER BY k.dok_Id`, { fs: fs.id }),
+  ]);
+  if (kfs.length) {
+    const ids = kfs.map((k) => Number(k.id)).filter(Number.isInteger);
+    const korekty = await q(`
+      SELECT o.ob_DoId do_id, SUM(-o.ob_Znak * o.ob_Ilosc) szt
+      FROM dok_Pozycja o WHERE o.ob_DokHanId IN (${ids.join(',')}) GROUP BY o.ob_DoId`);
+    const mapa = new Map(korekty.map((r) => [Number(r.do_id), Number(r.szt) || 0]));
+    for (const p of pozycje) p.skorygowano = mapa.get(Number(p.ob_id)) || 0;
+  }
+  return {
+    fs: { ...fs, data: fs.data ? new Date(fs.data).toISOString().slice(0, 10) : null },
+    fs_wiecej: fsy.length > 1,
+    pozycje,
+    kfs: kfs.map((k) => ({ ...k, data: k.data ? new Date(k.data).toISOString().slice(0, 10) : null })),
+  };
+}
+
+// Pełna karta jednego zwrotu: zamówienie + zwroty wpłat z Allegro, FS/KFS z GT. Pad GT nie gasi karty
+// (model mówi wtedy „nie wiem”), pad zamówienia tak — bez niego nie ma ani kwoty, ani payment.id.
+async function karta(konto, zwrot) {
+  const [zamowienie, refunds] = await Promise.all([
+    allegro.api(konto, `/order/checkout-forms/${encodeURIComponent(zwrot.orderId)}`, OPCJE_PUB),
+    allegro.api(konto, '/payments/refunds', { ...OPCJE_PUB, query: { 'order.id': zwrot.orderId, limit: 50 } })
+      .then((j) => j?.refunds || []).catch(() => null),
+  ]);
+  let gt = null;
+  try { gt = await daneGt(zamowienie?.payment?.id); } catch (e) { console.warn('[zwroty-allegro] GT:', e.message); }
+  const k = M.kartaZwrotu({ konto, zwrot, zamowienie, refunds: refunds || [], gt });
+  if (refunds == null) k.ostrzezenia.push({ kod: 'wplaty', tekst: 'Nie udało się sprawdzić zwrotów wpłat w Allegro.' });
+  return k;
+}
+
+module.exports = { szukaj, lista, zwrotPoId, karta, daneGt };

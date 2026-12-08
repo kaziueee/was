@@ -64,6 +64,11 @@
       <a href="#lokalizacje" class="podzakladka" data-pod="lokalizacje">Lista lokalizacji</a>
       <a href="#lokalizacje/zajetosc" class="podzakladka" data-pod="zajetosc">Wolne miejsca</a>
     </nav>
+    <!-- Zwroty: rozkladanie korekt (#zwroty, jak dotad) + paczki zwrotne Allegro (podglad, docs/zwroty-allegro.md) -->
+    <nav id="podzakladki-zwroty" class="podzakladki hidden">
+      <a href="#zwroty" class="podzakladka" data-pod="zwroty">Do rozłożenia</a>
+      <a href="#zwroty/zwroty-allegro" class="podzakladka" data-pod="zwroty-allegro">Paczki Allegro</a>
+    </nav>
     <nav id="podzakladki-sprzedaz" class="podzakladki hidden">
       <a href="#sprzedaz" class="podzakladka" data-pod="sprzedaz">Dzień</a>
       <a href="#sprzedaz/sprzedaz-live" class="podzakladka" data-pod="sprzedaz-live">Live</a>
@@ -474,6 +479,32 @@
         </table>
       </div>
       <p id="zwroty-brak" class="hint hidden">Brak zwrotów do rozłożenia. 🎉</p>
+    </section>
+
+    <!-- Paczki zwrotne Allegro (zwroty-allegro.js): zwroty zgloszone przez klientow z obu kont, z FS, KFS i zwrotem
+         wplaty. PODGLAD - zwrot pieniedzy i KFS robi sie dalej w Sales Center i Subiekcie (etapy 2-3 w docs/zwroty-allegro.md). -->
+    <section id="panel-zwroty-allegro" class="panel hidden">
+      <div class="panel-naglowek">
+        <h2>Paczki zwrotne Allegro</h2>
+        <div class="filtry">
+          <input type="text" id="za-szukaj" placeholder="List przewozowy albo nr zwrotu + Enter" aria-label="Szukaj zwrotu">
+          <select id="za-filtr" aria-label="Które zwroty"></select>
+          <span id="za-licznik" class="filtry-info"></span>
+          <button type="button" id="za-odswiez" class="btn btn-small">↻ Odśwież</button>
+        </div>
+      </div>
+      <p class="hint">Podgląd z Allegro (60 dni) i Subiektu. Zwrot wpłaty i KFS robisz jeszcze w Sales Center i w Subiekcie.</p>
+      <div class="za-uklad">
+        <div class="tabela-wrapper za-lista">
+          <table class="tabela za-tabela">
+            <thead>
+              <tr><th>Stan</th><th>Zwrot</th><th>Towar</th><th>Szt.</th><th>Do zwrotu</th><th>FS</th><th>Przewoźnik</th><th title="Dni od zgłoszenia zwrotu przez klienta (Allegro nie podaje daty doręczenia). Czerwone: dostarczony, nieobsłużony, 10+ dni.">Zgłoszony</th></tr>
+            </thead>
+            <tbody id="za-tbody"></tbody>
+          </table>
+        </div>
+        <div id="za-szczegoly" class="za-szczegoly"><p class="hint">Kliknij zwrot na liście albo zeskanuj list.</p></div>
+      </div>
     </section>
 
     <!-- Panel Dostawy: faktury -> towary. Rozkladanie samo w sobie jest na Zebrze (przy towarze),
@@ -1260,6 +1291,7 @@
   <script src="ceny-kontrola.js"></script>
   <script src="ceny-sklep.js"></script>
   <script src="obsluga.js"></script>
+  <script src="zwroty-allegro.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

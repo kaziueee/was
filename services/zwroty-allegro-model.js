@@ -1,0 +1,283 @@
+'use strict';
+
+// Zwroty Allegro — czysta logika podglądu paczki zwrotnej (etap 1, 2026-12-08, docs/zwroty-allegro.md).
+// Bez SQLite, GT i sieci: dostaje surowe odpowiedzi Allegro (zwrot, zamówienie, zwroty wpłat) i to, co GT
+// wie o FS / KFS, a oddaje kartę do pokazania na Zebrze. Testy: test/zwroty-allegro-model.test.js.
+//
+// Fakty z produkcji (08.12), na których to stoi:
+//  - FS do zamówienia Allegro ma w dok_Uwagi DOKŁADNIE payment.id (34 162 z 34 204 FS z listopada), KFS
+//    przepisuje je z FS. Szukamy więc FS po payment.id, nie po numerze zamówienia.
+//  - offer.external.id pozycji zamówienia = symbol GT (sygnatura oferty).
+//  - pozycja KFS wskazuje pozycję FS przez ob_DoId; ob_Znak = -1 i ob_Ilosc = ile sztuk zdjęto.
+//  - karta na KFS = karta z FS (259 z 269 w listopadzie; reszta to pomyłki ręczne).
+
+const zaokr = (x) => Math.round(Number(x) * 100) / 100;
+// Kwota w tekście dla człowieka: przecinek, dwa miejsca („954,00”) — jak na ekranach WMS.
+const zl = (x) => Number(x).toFixed(2).replace('.', ',');
+const kwota = (p) => (p && p.amount != null ? Number(p.amount) : null);
+const normSymbol = (s) => String(s || '').trim().toUpperCase();
+const bezSufiksu = (s) => normSymbol(s).replace(/-\d+$/, '');
+
+const STATUSY = {
+  CREATED: 'zgłoszony, nienadany',
+  DISPATCHED: 'nadany',
+  IN_TRANSIT: 'w drodze',
+  DELIVERED: 'dostarczony do nas',
+  FINISHED: 'zwrot wpłaty zrobiony',
+  FINISHED_APT: 'zwrot wpłaty zrobiło Allegro',
+  REJECTED: 'odmowa zwrotu wpłaty',
+  COMMISSION_REFUND_CLAIMED: 'wpłata zwrócona, wniosek o prowizję',
+  COMMISSION_REFUNDED: 'wpłata i prowizja zwrócone',
+  WAREHOUSE_DELIVERED: 'w magazynie Allegro',
+  WAREHOUSE_VERIFICATION: 'weryfikacja w magazynie Allegro',
+};
+
+const POWODY = {
+  NONE: 'bez podania powodu',
+  MISTAKE: 'kupiony przez pomyłkę',
+  DONT_LIKE_IT: 'nie podoba się',
+  TRANSPORT: 'uszkodzony w transporcie',
+  DAMAGED: 'uszkodzony',
+  NOT_AS_DESCRIBED: 'niezgodny z opisem',
+  DIFFERENT: 'inny niż zamówiony',
+  OVERDUE_DELIVERY: 'za późna dostawa',
+  INCOMPLETE: 'niekompletny',
+  HIDDEN_FLAW: 'wada ukryta',
+  OTHER_FLAW: 'inna wada',
+  COUNTERFEIT: 'podróbka',
+  NOT_NEW: 'nie jest nowy',
+};
+// Powody, przy których towar może nie nadawać się z powrotem na półkę — przyjęcie powinno go obejrzeć
+// uważniej. Nic nie blokują, tylko podświetlają pozycję.
+const POWODY_WADA = new Set(['TRANSPORT', 'DAMAGED', 'NOT_AS_DESCRIBED', 'DIFFERENT', 'INCOMPLETE', 'HIDDEN_FLAW',
+  'OTHER_FLAW', 'COUNTERFEIT', 'NOT_NEW']);
+
+// Statusy, po których wpłata jest już zwrócona albo odmówiona — nic tu po nas.
+const ZROBIONE = new Set(['FINISHED', 'FINISHED_APT', 'COMMISSION_REFUND_CLAIMED', 'COMMISSION_REFUNDED', 'REJECTED']);
+
+const RYNKI = { 'allegro-pl': 'PL', 'allegro-cz': 'CZ', 'allegro-sk': 'SK', 'allegro-hu': 'HU' };
+
+// Statusy zwrotu wpłaty, które znaczą „pieniądze poszły albo idą”. CANCELED / VALIDATE_FAILED nie.
+const REFUND_LICZY_SIE = new Set(['SUCCESS', 'PARTIAL', 'IN_PROGRESS', 'VALIDATED', 'NEW', 'WAITING']);
+
+// --- kod ze skanu -------------------------------------------------------------------------------------
+
+// Co wpisać do parcels.waybill / parcels.transportingWaybill / referenceNumber. Skaner oddaje kod naklejki
+// przewoźnika (InPost: 24 cyfry; ORLEN/DPD/DHL w transportingWaybill; Allegro: krótki kod w waybill).
+// Kod przyjmujemy tak, jak przyszedł (po trim/uppercase z onScan), plus wersję bez znaków spoza [A-Z0-9]
+// (spacje, myślniki z ręcznego wpisania). Etykieta DPD niesie w kodzie 28 znaków: '%' + 7 znaków kodu
+// pocztowego + 14 cyfr numeru paczki + 6 cyfr usługi — numer paczki wycinamy. DO SPRAWDZENIA na prawdziwej
+// paczce (test-skan.html), czy DataWedge oddaje go w tej postaci.
+function kandydaciKodu(surowy) {
+  const kod = String(surowy || '').trim().toUpperCase();
+  if (!kod) return [];
+  const goly = kod.replace(/[^A-Z0-9]/g, '');
+  const wynik = [kod, goly];
+  const dpd = /^%?[A-Z0-9]{7}(\d{14})\d{6}$/.exec(kod);
+  if (dpd) wynik.push(dpd[1]);
+  return [...new Set(wynik.filter((k) => k.length >= 4))];
+}
+
+// Numer zwrotu z Allegro („5090/2026”, „073G/2026”) — magazynier może go przepisać z kartki w paczce.
+const wygladaNaNumerZwrotu = (kod) => /^[A-Z0-9]{3,6}\/\d{4}$/.test(String(kod || '').trim().toUpperCase());
+
+// --- dopasowanie pozycji zwrotu do pozycji FS ------------------------------------------------------------
+
+// Pozycja zwrotu → pozycja zamówienia (po offerId) → pozycja FS (po symbolu = external.id).
+// Kolejność dopasowania do FS, od najpewniejszego:
+//   'symbol' — tw_Symbol = external.id,
+//   'sufiks' — external.id z końcówką -<cyfry> (SKU-1, decyzja usera 07.12: to ten sam towar),
+//   'cena'   — jedyna niewykorzystana pozycja towarowa FS z tą samą ceną jednostkową w walucie,
+//   'jedyna' — FS ma jedną pozycję towarową, a zwrot jedną pozycję.
+// Pozycja FS raz dopasowana nie jest brana drugi raz (dwie oferty tego samego towaru w zamówieniu).
+function dopasujPozycje(itemsZwrotu, lineItems, pozycjeFs) {
+  const li = Array.isArray(lineItems) ? lineItems : [];
+  const fsTowary = (pozycjeFs || []).filter((p) => p.tw_rodzaj !== 2 && p.tw_id != null);
+  const zajete = new Set();
+  const wolne = () => fsTowary.filter((p) => !zajete.has(p.ob_id));
+  const items = Array.isArray(itemsZwrotu) ? itemsZwrotu : [];
+
+  return items.map((it) => {
+    const linia = li.find((l) => String(l?.offer?.id) === String(it.offerId)) || null;
+    const sku = linia?.offer?.external?.id ? String(linia.offer.external.id).trim() : null;
+    const cena = kwota(linia?.price) ?? kwota(it.price);
+    const waluta = linia?.price?.currency || it.price?.currency || null;
+
+    let fs = null; let dopasowanie = null;
+    if (sku) {
+      fs = wolne().find((p) => normSymbol(p.symbol) === normSymbol(sku)) || null;
+      if (fs) dopasowanie = 'symbol';
+      if (!fs && bezSufiksu(sku) !== normSymbol(sku)) {
+        fs = wolne().find((p) => normSymbol(p.symbol) === bezSufiksu(sku)) || null;
+        if (fs) dopasowanie = 'sufiks';
+      }
+    }
+    if (!fs && cena != null) {
+      const tePasuja = wolne().filter((p) => p.cena_waluta != null && Math.abs(Number(p.cena_waluta) - cena) < 0.005);
+      if (tePasuja.length === 1) { fs = tePasuja[0]; dopasowanie = 'cena'; }
+    }
+    if (!fs && items.length === 1 && fsTowary.length === 1 && !zajete.has(fsTowary[0].ob_id)) {
+      fs = fsTowary[0]; dopasowanie = 'jedyna';
+    }
+    if (fs) zajete.add(fs.ob_id);
+
+    const powod = it?.reason?.type || null;
+    return {
+      offer_id: String(it.offerId || ''),
+      nazwa: it.name || linia?.offer?.name || '',
+      ilosc: Number(it.quantity) || 0,
+      cena,
+      waluta,
+      wartosc: cena != null ? zaokr(cena * (Number(it.quantity) || 0)) : null,
+      powod,
+      powod_opis: POWODY[powod] || powod || '',
+      komentarz: String(it?.reason?.userComment || '').trim(),
+      do_obejrzenia: POWODY_WADA.has(powod),
+      line_item_id: linia?.id || null,
+      sku,
+      fs: fs ? {
+        ob_id: fs.ob_id, tw_id: fs.tw_id, symbol: fs.symbol, nazwa: fs.nazwa, lp: fs.lp,
+        ilosc: Number(fs.ilosc) || 0, skorygowano: Number(fs.skorygowano) || 0,
+      } : null,
+      dopasowanie,
+    };
+  });
+}
+
+// --- kwoty ----------------------------------------------------------------------------------------------
+
+// Ile zwrócić (podgląd). Towar = cena z zamówienia × zwracane sztuki — tak samo liczy Allegro przy zwrocie
+// typu QUANTITY. Dostawę pokazujemy osobno: czy ją zwracamy, to decyzja usera (docs/zwroty-allegro.md, pkt 2).
+// `caly` = zwrot obejmuje wszystkie sztuki zamówienia (wtedy ustawa każe oddać najtańszą dostawę).
+function kwotyZwrotu(pozycje, zamowienie) {
+  const towary = zaokr(pozycje.reduce((s, p) => s + (p.wartosc || 0), 0));
+  const li = zamowienie?.lineItems || [];
+  const sztZamowienia = li.reduce((s, l) => s + (Number(l.quantity) || 0), 0);
+  const sztZwrotu = pozycje.reduce((s, p) => s + p.ilosc, 0);
+  const dostawa = kwota(zamowienie?.delivery?.cost) || 0;
+  const waluta = pozycje.find((p) => p.waluta)?.waluta || zamowienie?.summary?.totalToPay?.currency || null;
+  const zaplacono = kwota(zamowienie?.payment?.paidAmount);
+  return {
+    towary,
+    dostawa: zaokr(dostawa),
+    caly: sztZamowienia > 0 && sztZwrotu >= sztZamowienia,
+    waluta,
+    zaplacono: zaplacono != null ? zaokr(zaplacono) : null,
+  };
+}
+
+// Zwroty wpłat zrobione już do tego zamówienia (ktoś w Sales Center, Allegro samo, albo wcześniejszy zwrot).
+function zwrotyWplat(refunds) {
+  const lista = (Array.isArray(refunds) ? refunds : []).map((r) => ({
+    id: r.id,
+    status: r.status,
+    kwota: kwota(r.totalValue),
+    waluta: r?.totalValue?.currency || null,
+    data: r.createdAt || null,
+    z_dostawa: !!r.delivery,
+    liczy_sie: REFUND_LICZY_SIE.has(r.status),
+  }));
+  return { lista, suma: zaokr(lista.filter((r) => r.liczy_sie).reduce((s, r) => s + (r.kwota || 0), 0)) };
+}
+
+// --- karta (forma płatności) ----------------------------------------------------------------------------
+
+// Nazwa karty, jaką powinna mieć FS tego zamówienia: „<Konto>-<WALUTA>-Allegro-<operator>”
+// (sl_FormaPlatnosci, np. „Natropie-CZK-Allegro-Finance”). Operator: AF = Finance, PAYU = PayU,
+// P24 = Przelewy24. Nieznany operator → null (nie sprawdzamy, nie zgadujemy).
+const KONTO_KARTY = { EKAJTEK: 'Ekajtek', NATROPIE: 'Natropie' };
+const WALUTA_KARTY = { PLN: 'PLN', CZK: 'CZK', EUR: 'EURO', HUF: 'HUF' };
+const OPERATOR_KARTY = { AF: 'Finance', PAYU: 'PayU', P24: 'Przelewy24' };
+function oczekiwanaKarta(konto, waluta, operator) {
+  const k = KONTO_KARTY[konto]; const w = WALUTA_KARTY[waluta]; const o = OPERATOR_KARTY[String(operator || '').toUpperCase()];
+  return k && w && o ? `${k}-${w}-Allegro-${o}` : null;
+}
+
+// --- karta zwrotu (całość) ------------------------------------------------------------------------------
+
+// Składa wszystko, co pokazuje Zebra, i listę ostrzeżeń. `gt` = { fs, pozycje, kfs } albo null, gdy GT
+// nie odpowiedziało (wtedy mówimy „nie wiem”, nie „brak FS”).
+function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt }) {
+  const pozycje = dopasujPozycje(zwrot?.items, zamowienie?.lineItems, gt?.pozycje);
+  const kwoty = kwotyZwrotu(pozycje, zamowienie);
+  const wplaty = zwrotyWplat(refunds);
+  const platnosc = zamowienie?.payment || null;
+  const fs = gt?.fs || null;
+  const karta = oczekiwanaKarta(konto, kwoty.waluta, platnosc?.provider);
+
+  const ostrzezenia = [];
+  const dodaj = (kod, tekst) => ostrzezenia.push({ kod, tekst });
+  if (zwrot?.rejection) dodaj('odmowa', 'Zwrot wpłaty odrzucony w Allegro.');
+  if (wplaty.suma > 0) dodaj('zwrocono', `Wpłata już zwrócona: ${zl(wplaty.suma)} ${kwoty.waluta || ''}`.trim() + '.');
+  if (!gt) dodaj('gt', 'GT nie odpowiada — nie wiem, czy jest FS i KFS.');
+  else if (!fs) dodaj('brak_fs', 'Nie znalazłem FS do tego zamówienia (po numerze płatności).');
+  if (gt && fs && gt.fs_wiecej) dodaj('wiele_fs', 'Do tej płatności jest więcej niż jedna FS — pokazuję najstarszą.');
+  if (gt && fs && (gt.kfs || []).length) dodaj('kfs', `Jest już korekta: ${gt.kfs.map((k) => k.numer).join(', ')}.`);
+  // Pozycję „już skorygowaną” wymieniamy tylko przy korekcie CZĘŚCIOWEJ zwrotu — gdy KFS zdjęła wszystko,
+  // linia „Jest już korekta” mówi to samo, a lista pozycji tylko zasłaniała ekran (073G/2026, 08.12).
+  const skorygowane = pozycje.filter((p) => p.fs && p.fs.ilosc > 0 && p.fs.skorygowano >= p.fs.ilosc);
+  for (const p of pozycje) {
+    if (gt && fs && !p.fs) dodaj('pozycja_bez_fs', `${p.sku || p.nazwa}: nie ma tego towaru na FS.`);
+    if (skorygowane.includes(p) && skorygowane.length < pozycje.length) dodaj('pozycja_skorygowana', `${p.fs.symbol}: cała pozycja FS już skorygowana.`);
+  }
+  if (fs && karta && fs.karta_nazwa && fs.karta_nazwa !== karta) {
+    dodaj('karta', `Karta na FS „${fs.karta_nazwa}”, a z zamówienia wychodzi „${karta}”. KFS weźmie kartę z FS.`);
+  }
+  if (platnosc && platnosc.type && platnosc.type !== 'ONLINE') dodaj('platnosc', `Płatność ${platnosc.type} — zwrot wpłaty może iść poza Allegro Finanse.`);
+  if (!(zwrot?.parcels || []).length) dodaj('bez_paczki', 'Allegro nie zna listu tej paczki (klient odesłał sam?).');
+
+  // Co z tym zrobić (kolor na Zebrze i filtr na desktopie): obsłużony = pieniądze albo KFS już poszły,
+  // gotowy = dostarczony i nic do wyjaśnienia, reszta = do wyjaśnienia (ostrzeżenia, jeszcze w drodze).
+  const obsluzony = ZROBIONE.has(zwrot?.status) || wplaty.suma > 0 || !!(gt && fs && (gt.kfs || []).length);
+  const stan = obsluzony ? 'obsluzony' : (zwrot?.status === 'DELIVERED' && !ostrzezenia.length ? 'gotowy' : 'do_wyjasnienia');
+
+  return {
+    id: zwrot?.id || null,
+    stan,
+    konto,
+    numer: zwrot?.referenceNumber || null,
+    rynek: RYNKI[zwrot?.marketplaceId] || zwrot?.marketplaceId || null,
+    status: zwrot?.status || null,
+    status_opis: STATUSY[zwrot?.status] || zwrot?.status || '',
+    utworzony: zwrot?.createdAt || null,
+    zaktualizowany: zwrot?.updatedAt || null,
+    zamowienie_id: zwrot?.orderId || null,
+    paczki: (zwrot?.parcels || []).map((p) => ({
+      list: p.waybill || null,
+      list_przewoznika: p.transportingWaybill || null,
+      przewoznik: p.transportingCarrierId || p.carrierId || null,
+    })),
+    pozycje,
+    kwoty,
+    wplaty,
+    platnosc: platnosc ? { typ: platnosc.type || null, operator: platnosc.provider || null } : null,
+    dane_do_przelewu: !!zwrot?.refund?.bankAccount,
+    fs: fs ? { id: fs.id, numer: fs.numer, data: fs.data, waluta: fs.waluta, karta_id: fs.karta_id, karta_nazwa: fs.karta_nazwa } : null,
+    kfs: gt ? (gt.kfs || []) : null,
+    karta_oczekiwana: karta,
+    gt_ok: !!gt,
+    ostrzezenia,
+  };
+}
+
+// Krótki wiersz listy („dostarczone do nas”, „w drodze”) — bez odpytywania zamówienia i GT.
+function skrotZwrotu(konto, z) {
+  return {
+    id: z.id,
+    konto,
+    numer: z.referenceNumber || null,
+    rynek: RYNKI[z.marketplaceId] || z.marketplaceId || null,
+    status: z.status,
+    status_opis: STATUSY[z.status] || z.status,
+    utworzony: z.createdAt || null,
+    zaktualizowany: z.updatedAt || null,
+    pozycje: (z.items || []).map((i) => ({ nazwa: i.name || '', ilosc: Number(i.quantity) || 0, powod: i?.reason?.type || null })),
+    przewoznik: (z.parcels || [])[0] ? ((z.parcels[0].transportingCarrierId || z.parcels[0].carrierId) || null) : null,
+    list: (z.parcels || [])[0]?.waybill || null,
+  };
+}
+
+module.exports = {
+  STATUSY, POWODY, POWODY_WADA, RYNKI,
+  kandydaciKodu, wygladaNaNumerZwrotu, dopasujPozycje, kwotyZwrotu, zwrotyWplat, oczekiwanaKarta, kartaZwrotu, skrotZwrotu,
+};

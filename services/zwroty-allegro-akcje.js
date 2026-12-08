@@ -21,6 +21,7 @@ const audyt = require('./audyt');
 const awarie = require('./awarie');
 const M = require('./zwroty-allegro-model');
 const Z = require('./zwroty-allegro');
+const wozki = require('./wozki');
 
 const zapisWlaczony = () => process.env.ZWROTY_ALLEGRO_ZAPIS === '1';
 const wToku = new Set();
@@ -39,10 +40,20 @@ function zmien(zwrotId, pola) {
 // Skrót do listy / karty: co WMS już zrobił przy tym zwrocie.
 function opisAkcji(w) {
   if (!w) return null;
+  const towary = w.towary_json ? JSON.parse(w.towary_json) : [];
+  // Na wózku = KAŻDY towar zwrotu leży na wózku w obiegu (prawda z pozycje_wozka, nie własna flaga). Gdy coś
+  // już na nim jest, pokazujemy który; przycisk „Odłóż” znika dopiero, gdy leży wszystko.
+  const naWozkach = w.pz_numer ? towary.map((t) => wozki.wozekPozycji(t.tw_id, w.pz_numer)) : [];
+  const aktywny = wozki.aktywnyWozek();
   return {
     refund_status: w.refund_status, refund_blad: w.refund_blad, kwota: w.kwota, waluta: w.waluta,
-    kfs_status: w.kfs_status, kfs_numer: w.kfs_numer, kfs_blad: w.kfs_blad,
+    kfs_status: w.kfs_status, kfs_numer: w.kfs_numer, kfs_blad: w.kfs_blad, pz_numer: w.pz_numer || null,
+    towary: towary.map((t) => t.tw_id),
     claims: w.claims_json ? JSON.parse(w.claims_json) : [], kto: w.kto, utworzono: w.utworzono,
+    wozek: naWozkach.find(Boolean) || null,
+    na_wozku: naWozkach.length > 0 && naWozkach.every(Boolean),
+    // dokąd pójdzie „Odłóż”: aktywny otwarty wózek albo nowy z najniższym wolnym numerem (POST /api/zwroty/wozki)
+    wozek_cel: aktywny ? { id: aktywny.id, numer: aktywny.numer, nowy: false } : { id: null, numer: wozki.wolnyNumer(), nowy: true },
   };
 }
 
@@ -55,6 +66,15 @@ async function kfsWGt(zwrotId, fsId) {
     fsId ? q('SELECT dok_Id id, dok_NrPelny numer, dok_Uwagi uwagi FROM dok__Dokument WHERE dok_Typ = 6 AND dok_DoDokId = @fs', { fs: Number(fsId) }) : [],
   ]);
   return { nasze, doFs };
+}
+
+// PZ, którą Subiekt zrobił do naszej KFS (zwrot towaru na K4) — po niej pozycja wchodzi na wózek.
+async function pzDoKfs(zwrotId) {
+  const r = (await gtSql.query(`SELECT TOP 1 pz.dok_NrPelny numer FROM dok__Dokument k
+    JOIN dok__Dokument pz ON pz.dok_DoDokId = k.dok_Id AND pz.dok_Typ = 10
+    WHERE k.dok_Typ = 6 AND k.dok_DataWyst >= DATEADD(day, -60, GETDATE()) AND k.dok_Uwagi LIKE @k
+    ORDER BY pz.dok_Id DESC`, { k: `%${M.kluczKfs(zwrotId)}%` })).recordset;
+  return r[0]?.numer || null;
 }
 
 // Plan + podgląd KFS w Sferze. Bez zapisu — woła go i ekran (okno potwierdzenia), i obsluz() przed zwrotem.
@@ -90,7 +110,7 @@ async function przygotuj(konto, zwrotId, { zDostawa = false } = {}) {
 async function wystawKfs(w, kto) {
   const zgt = await kfsWGt(w.zwrot_id, w.fs_id);
   if (zgt.nasze.length) {
-    zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: zgt.nasze[0].numer, kfs_blad: null });
+    zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: zgt.nasze[0].numer, kfs_blad: null, pz_numer: await pzDoKfs(w.zwrot_id).catch(() => null) });
     return { numer: zgt.nasze[0].numer, juz_byla: true };
   }
   if (zgt.doFs.length) {
@@ -102,7 +122,7 @@ async function wystawKfs(w, kto) {
   const uwagi = M.uwagiKfs({ platnoscId: w.platnosc_id, zwrotId: w.zwrot_id, numer: w.numer, kto, kiedy: new Date().toISOString().slice(0, 16).replace('T', ' ') });
   const odp = await gtBridge.wystawKfs({ ...plan, uwagi, podglad: false });
   if (odp.ok && odp.dane?.numer) {
-    zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: odp.dane.numer, kfs_blad: null });
+    zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: odp.dane.numer, kfs_blad: null, pz_numer: await pzDoKfs(w.zwrot_id).catch(() => null) });
     audyt.zapisz({ uzytkownik: kto, akcja: 'zwrot_allegro_kfs', wynik: 'ok', dok_gt_numer: odp.dane.numer,
       szczegoly: { zwrot: w.numer, zwrot_id: w.zwrot_id, fs: w.fs_numer, kwota: w.kwota } });
     return { numer: odp.dane.numer };
@@ -111,7 +131,7 @@ async function wystawKfs(w, kto) {
   if (odp.status === 0) {
     const po = await kfsWGt(w.zwrot_id, null).catch(() => ({ nasze: [] }));
     if (po.nasze.length) {
-      zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: po.nasze[0].numer, kfs_blad: null });
+      zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: po.nasze[0].numer, kfs_blad: null, pz_numer: await pzDoKfs(w.zwrot_id).catch(() => null) });
       return { numer: po.nasze[0].numer };
     }
   }
@@ -141,11 +161,12 @@ async function obsluz(konto, zwrotId, { zDostawa = false, oczekiwanaKwota, kto }
       zwrot_id: id, konto, numer: karta.numer, zamowienie_id: karta.zamowienie_id, platnosc_id: karta.platnosc.id,
       fs_id: karta.fs.id, fs_numer: karta.fs.numer, kwota: plan.kwota, waluta: plan.waluta, z_dostawa: plan.dostawa > 0 ? 1 : 0,
       kfs_json: JSON.stringify(plan.kfs), kto,
+      towary_json: JSON.stringify(karta.pozycje.map((p) => ({ tw_id: p.fs.tw_id, symbol: p.fs.symbol, ilosc: p.ilosc }))),
     };
-    db.prepare(`INSERT INTO zwroty_allegro (zwrot_id, konto, numer, zamowienie_id, platnosc_id, fs_id, fs_numer, kwota, waluta, z_dostawa, kfs_json, kto, refund_status)
-      VALUES (@zwrot_id, @konto, @numer, @zamowienie_id, @platnosc_id, @fs_id, @fs_numer, @kwota, @waluta, @z_dostawa, @kfs_json, @kto, 'start')
+    db.prepare(`INSERT INTO zwroty_allegro (zwrot_id, konto, numer, zamowienie_id, platnosc_id, fs_id, fs_numer, kwota, waluta, z_dostawa, kfs_json, towary_json, kto, refund_status)
+      VALUES (@zwrot_id, @konto, @numer, @zamowienie_id, @platnosc_id, @fs_id, @fs_numer, @kwota, @waluta, @z_dostawa, @kfs_json, @towary_json, @kto, 'start')
       ON CONFLICT (zwrot_id) DO UPDATE SET kwota = excluded.kwota, z_dostawa = excluded.z_dostawa, kfs_json = excluded.kfs_json,
-        kto = excluded.kto, refund_status = 'start', refund_blad = NULL, zmieniono = CURRENT_TIMESTAMP`).run(pola);
+        towary_json = excluded.towary_json, kto = excluded.kto, refund_status = 'start', refund_blad = NULL, zmieniono = CURRENT_TIMESTAMP`).run(pola);
     const wpis = { uzytkownik: kto, akcja: 'zwrot_allegro', szczegoly: { zwrot: karta.numer, zwrot_id: id, konto, kwota: plan.kwota, waluta: plan.waluta, dostawa: plan.dostawa, fs: karta.fs.numer } };
     audyt.zapisz({ ...wpis, wynik: 'start' });
 
@@ -189,7 +210,7 @@ async function obsluz(konto, zwrotId, { zDostawa = false, oczekiwanaKwota, kto }
     }
     let kfs = null; let uwaga = null;
     try { kfs = await wystawKfs(wiersz(id), kto); } catch (e) { uwaga = e.message; }
-    return { refund: { id: refund.id, status: refund.status, kwota: kwotaAllegro }, claims, kfs, uwaga };
+    return { refund: { id: refund.id, status: refund.status, kwota: kwotaAllegro }, claims, kfs, uwaga, akcja: opisAkcji(wiersz(id)) };
   } finally {
     wToku.delete(id);
   }
@@ -207,4 +228,4 @@ async function ponowKfs(zwrotId, kto) {
   try { return await wystawKfs(w, kto); } finally { wToku.delete(id); }
 }
 
-module.exports = { przygotuj, obsluz, ponowKfs, wiersz, opisAkcji, BladAkcji };
+module.exports = { przygotuj, obsluz, ponowKfs, wiersz, opisAkcji, pzDoKfs, BladAkcji };

@@ -1903,3 +1903,4 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
 .za-zw { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 4px; font-weight: bold; color: #fff; }
 .za-zw--ok { background: #2d7a46; }
 .za-zw--brak { background: #b42318; }
+.za-wozek { margin-top: 0.4rem; }

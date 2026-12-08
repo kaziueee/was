@@ -71,6 +71,11 @@ function zaPodepnij() {
     if (!b) return;
     if (b.dataset.za === 'obsluz') zaOtworzOkno(b.dataset.konto, b.dataset.id);
     if (b.dataset.za === 'kfs') zaPonowKfs(b.dataset.konto, b.dataset.id, b);
+    if (b.dataset.za === 'wozek') zaOdlozNaWozek(b);
+  });
+  el('za-okno-tresc').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-za="wozek"]');
+    if (b) zaOdlozNaWozek(b);
   });
   el('za-okno-anuluj').addEventListener('click', zaZamknijOkno);
   el('za-okno-ok').addEventListener('click', zaWykonaj);
@@ -239,12 +244,43 @@ function zaHtmlAkcji(k) {
       + ` · prowizja: ${claimsOk}/${(a.claims || []).length} wniosków · ${kfs}`
       + `<span class="za-szary"> · ${zaEsc(a.kto || '')}</span>`
       + (a.kfs_status === 'blad' ? ` <button type="button" class="btn btn-small" data-za="kfs" ${dane}>Ponów KFS</button>` : '')
+      + zaHtmlWozek(a, dane)
       + `</div>`;
   }
   if (k.status !== 'DELIVERED' || k.stan !== 'gotowy') return '';
   return `<div class="za-akcja">`
     + (a && a.refund_blad ? `<div class="za-wada">Poprzednia próba: ${zaEsc(a.refund_blad)}</div>` : '')
     + `<button type="button" class="btn btn-primary" data-za="obsluz" ${dane}>Zwróć pieniądze i wystaw KFS…</button></div>`;
+}
+
+// „Odłóż na wózek N” — towar zwrotu (PZ z KFS) na aktywny otwarty wózek albo nowy, bez wchodzenia na
+// zakładkę „Do rozłożenia” (prośba usera 08.12). Ta sama trasa co tam (POST /api/zwroty/wozki), więc numery,
+// rozkładanie na Zebrze i kontrola, czy pozycja jest jeszcze do rozłożenia, zostają w jednym miejscu.
+function zaHtmlWozek(a, dane) {
+  if (a.kfs_status !== 'ok') return '';
+  if (a.na_wozku) return `<div class="za-wozek">Towar na wózku: <strong>${zaEsc(a.wozek?.etykieta || '')}</strong></div>`;
+  if (!a.pz_numer || !(a.towary || []).length) return '<div class="za-wozek za-szary">PZ zwrotu jeszcze nie widać — odłóż z zakładki „Do rozłożenia”.</div>';
+  const cel = a.wozek_cel || {};
+  return `<div class="za-wozek">${a.wozek ? `Część na ${zaEsc(a.wozek.etykieta)}. ` : ''}`
+    + `<button type="button" class="btn btn-primary btn-small" data-za="wozek" ${dane} data-pz="${zaEsc(a.pz_numer)}"`
+    + ` data-towary="${zaEsc((a.towary || []).join(','))}" data-wozek="${cel.nowy ? '' : zaEsc(cel.id)}">`
+    + `Odłóż na ${cel.nowy ? 'nowy ' : ''}wózek ${zaEsc(cel.numer)}</button>`
+    + ` <span class="za-szary">${zaEsc(a.pz_numer)}</span></div>`;
+}
+
+async function zaOdlozNaWozek(b) {
+  b.disabled = true; b.textContent = 'Odkładam…';
+  const body = { pozycje: String(b.dataset.towary).split(',').filter(Boolean).map((tw) => ({ artykul_gt_id: tw, zrodlo_dok: b.dataset.pz })) };
+  if (b.dataset.wozek) body.wozek_id = Number(b.dataset.wozek);
+  try {
+    const r = await api('/api/zwroty/wozki', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const odrz = (r.odrzucone || []).map((o) => o.powod).join('; ');
+    pokazKomunikat(`Na ${r.etykieta}${r.utworzony ? ' (nowy)' : ''}: ${r.dodane} poz.${odrz ? ` · pominięte: ${odrz}` : ''}`, 'ok');
+  } catch (e) {
+    pokazKomunikat(`Wózek: ${e.message}`, 'blad');
+  }
+  if (zaOkno && b.closest('#za-okno')) zaZamknijOkno();
+  zaOdswiezKarte(b.dataset.konto, b.dataset.id);
 }
 
 function zaZamknijOkno() { el('za-okno').classList.add('hidden'); zaOkno = null; }
@@ -312,7 +348,8 @@ async function zaWykonaj() {
     const claimsOk = (r.claims || []).filter((c) => c.ok).length;
     el('za-okno-tresc').innerHTML = `<p class="komunikat ok">Zwrot wpłaty ${zaKw(r.refund?.kwota)} ${zaEsc(o.plan.waluta)} przyjęty przez Allegro (${zaEsc(r.refund?.status || '')}).</p>`
       + `<p>Wnioski o zwrot prowizji: ${claimsOk}/${(r.claims || []).length}.</p>`
-      + (r.kfs ? `<p class="komunikat ok">KFS: ${zaEsc(r.kfs.numer)}</p>` : `<p class="komunikat blad">${zaEsc(r.uwaga || 'KFS nie powstała.')}</p>`);
+      + (r.kfs ? `<p class="komunikat ok">KFS: ${zaEsc(r.kfs.numer)}</p>` : `<p class="komunikat blad">${zaEsc(r.uwaga || 'KFS nie powstała.')}</p>`)
+      + (r.akcja ? zaHtmlWozek(r.akcja, `data-konto="${zaEsc(o.konto)}" data-id="${zaEsc(o.id)}"`) : '');
   } catch (e) {
     el('za-okno-tresc').innerHTML = `<p class="komunikat blad">${zaEsc(e.message)}</p>`;
   }

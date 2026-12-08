@@ -489,6 +489,12 @@ db.exec(`CREATE TABLE IF NOT EXISTS zwroty_allegro (
   zmieniono DATETIME DEFAULT CURRENT_TIMESTAMP
 )`);
 
+// PZ zwrotu (Subiekt robi ja sam przy zapisie KFS) i towary zwrotu — do przycisku „Odloz na wozek N” w karcie
+// zwrotu (2026-12-08). Kolumny dokladane, bo tabela juz istnieje na produkcji.
+for (const [kol, typ] of [['pz_numer', 'TEXT'], ['towary_json', 'TEXT']]) {
+  if (!db.prepare('PRAGMA table_info(zwroty_allegro)').all().some((k) => k.name === kol)) db.exec(`ALTER TABLE zwroty_allegro ADD COLUMN ${kol} ${typ}`);
+}
+
 // Seed: pierwszy admin, gdy brak uzytkownikow (bez PIN - mozna od razu wejsc i zalozyc reszte).
 if (db.prepare('SELECT COUNT(*) AS c FROM uzytkownicy').get().c === 0) {
   db.prepare("INSERT INTO uzytkownicy (imie, rola) VALUES ('Admin', 'admin')").run();

@@ -215,6 +215,12 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
   `wartosc_brutto` ujemną = wartość korekty (Z_KAJTEK 08.12: FS 14854/K4/2026 → −140,00, z transportem −150,95; karta 7,
   gotówka 0). Historia w tabeli `zwroty_allegro` (wms.db) + audyt `zwrot_allegro` / `zwrot_allegro_kfs`.
   **Zapis tylko przy `ZWROTY_ALLEGRO_ZAPIS=1`** w `.env`; Node woła `/api/kfs` dopiero, gdy most zgłasza możliwość `kfs`.
+- **„Odłóż na wózek N” w karcie zwrotu** (prośba usera 08.12: „żeby nie wchodzić na kolejną kartę”): po KFS zapisujemy
+  PZ, którą Subiekt robi do korekty (`pzDoKfs`, PZ z `dok_DoDokId` = KFS), i towary zwrotu (`zwroty_allegro.pz_numer`,
+  `towary_json`). Przycisk woła tę samą trasę co „Dodaj do wózka” na liście Do rozłożenia (`POST /api/zwroty/wozki`
+  z `wozek_id` aktywnego otwartego wózka, albo bez — wtedy nowy). „Który wózek jest aktywny / jaki numer dostanie
+  nowy” i „na którym wózku leży pozycja” — jedno miejsce `services/wozki.js` (wydzielone z `routes/zwroty.js`).
+  „Na wózku” liczymy z `pozycje_wozka`, nie z własnej flagi.
 - **Wymaga od usera**: w apps.developer.allegro.pl dodać aplikacji „WMS Price” `allegro:api:payments:write` (zwrot
   wpłaty) i `allegro:api:orders:write` (wniosek o prowizję), potem `node pricing/allegro-autoryzuj.js EKAJTEK` /
   `NATROPIE` na SRV. Bez tego Allegro odmówi 403 i nic się nie stanie (KFS idzie dopiero po zwrocie).

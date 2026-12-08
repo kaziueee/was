@@ -15,7 +15,9 @@ const db = new DatabaseSync(':memory:');
 db.exec(`CREATE TABLE zwroty_allegro (zwrot_id TEXT PRIMARY KEY, konto TEXT NOT NULL, numer TEXT, zamowienie_id TEXT, platnosc_id TEXT,
   fs_id INTEGER, fs_numer TEXT, kwota REAL, waluta TEXT, z_dostawa INTEGER NOT NULL DEFAULT 0, refund_id TEXT, refund_status TEXT,
   refund_blad TEXT, claims_json TEXT, kfs_json TEXT, kfs_status TEXT, kfs_numer TEXT, kfs_blad TEXT, kto TEXT,
-  utworzono DATETIME DEFAULT CURRENT_TIMESTAMP, zmieniono DATETIME DEFAULT CURRENT_TIMESTAMP)`);
+  utworzono DATETIME DEFAULT CURRENT_TIMESTAMP, zmieniono DATETIME DEFAULT CURRENT_TIMESTAMP, pz_numer TEXT, towary_json TEXT)`);
+db.exec(`CREATE TABLE wozki (id INTEGER PRIMARY KEY AUTOINCREMENT, numer INTEGER, status TEXT NOT NULL DEFAULT 'otwarty', utworzyl TEXT)`);
+db.exec(`CREATE TABLE pozycje_wozka (id INTEGER PRIMARY KEY AUTOINCREMENT, wozek_id INTEGER, artykul_gt_id TEXT, zrodlo_dok TEXT)`);
 
 const stan = { wywolania: [], refundOdp: null, kfsOdp: null, podgladBrutto: 99.99, kfsWGt: [], kfsDoFs: [], obsluguje: true, karta: null };
 function podstaw(modul, exportsObj) {
@@ -40,7 +42,7 @@ podstaw('services/gt-bridge', {
   },
 });
 podstaw('services/gt-sql', {
-  query: async (t) => ({ recordset: t.includes('dok_Uwagi LIKE') ? stan.kfsWGt : stan.kfsDoFs }),
+  query: async (t) => ({ recordset: t.includes('pz.dok_NrPelny') ? [{ numer: 'PZ 77/2026' }] : t.includes('dok_Uwagi LIKE') ? stan.kfsWGt : stan.kfsDoFs }),
 });
 podstaw('services/audyt', { zapisz: () => {} });
 podstaw('services/awarie', { blad: () => {} });
@@ -164,4 +166,20 @@ test('Allegro zwróciło inną kwotę niż plan = KFS ręcznie (do sprawdzenia)'
   assert.strictEqual(r.kfs, null);
   assert.strictEqual(A.wiersz('z9').kfs_status, 'do_sprawdzenia');
   assert.ok(!stan.wywolania.some((w) => w[0] === 'kfs' && w[1] === 'zapis'));
+});
+
+test('po KFS: PZ i towary zapamiętane, „Odłóż” celuje w aktywny wózek, po odłożeniu — „na wózku”', async () => {
+  reset('w1');
+  const r = await A.obsluz('EKAJTEK', 'w1', { oczekiwanaKwota: 99.99, kto: 'K' });
+  assert.strictEqual(r.akcja.pz_numer, 'PZ 77/2026');
+  assert.deepStrictEqual(r.akcja.towary, [85813]);
+  assert.deepStrictEqual(r.akcja.wozek_cel, { id: null, numer: 1, nowy: true });   // brak otwartego = nowy nr 1
+  assert.strictEqual(r.akcja.na_wozku, false);
+  db.prepare("INSERT INTO wozki (numer, status) VALUES (3, 'otwarty')").run();
+  const w = db.prepare('SELECT id FROM wozki WHERE numer = 3').get();
+  assert.deepStrictEqual(A.opisAkcji(A.wiersz('w1')).wozek_cel, { id: w.id, numer: 3, nowy: false });
+  db.prepare("INSERT INTO pozycje_wozka (wozek_id, artykul_gt_id, zrodlo_dok) VALUES (?, '85813', 'PZ 77/2026')").run(w.id);
+  const a = A.opisAkcji(A.wiersz('w1'));
+  assert.strictEqual(a.na_wozku, true);
+  assert.strictEqual(a.wozek.etykieta, 'Wózek 3');
 });

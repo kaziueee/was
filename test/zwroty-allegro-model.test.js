@@ -283,3 +283,14 @@ test('uwagi KFS zaczynają się od payment.id, klucz WMS-ZWROT; commandId stały
   assert.match(a, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.notStrictEqual(M.commandIdZwrotu('zw-1', 'claim:li-a'), a);
 });
+
+test('zwrot_wplaty: zrobiony / brak / poza Allegro (pobranie) / nie wiem', () => {
+  const zw = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: { ...ZWROT_CZ, status: 'DELIVERED' }, zamowienie: ZAM_CZ, gt: GT,
+    refunds: [{ id: 'r', status: 'SUCCESS', createdAt: '2026-12-01T10:00:00Z', totalValue: { amount: '954.00', currency: 'CZK' } }] });
+  assert.deepStrictEqual(zw.zwrot_wplaty, { stan: 'zrobiony', kwota: 954, waluta: 'CZK', data: '2026-12-01T10:00:00Z' });
+  assert.strictEqual(M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: { ...ZWROT_CZ, status: 'DELIVERED' }, zamowienie: ZAM_CZ, refunds: [], gt: GT }).zwrot_wplaty.stan, 'brak');
+  const cod = { ...ZAM_CZ, payment: { id: 'p', type: 'CASH_ON_DELIVERY' } };
+  assert.strictEqual(M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: { ...ZWROT_CZ, status: 'DELIVERED' }, zamowienie: cod, refunds: [], gt: GT }).zwrot_wplaty.stan, 'poza_allegro');
+  assert.strictEqual(M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: { ...ZWROT_CZ, status: 'DELIVERED' }, zamowienie: ZAM_CZ, refunds: null, gt: GT }).zwrot_wplaty.stan, 'nie_wiem');
+  assert.strictEqual(M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: ZWROT_CZ, zamowienie: ZAM_CZ, refunds: [], gt: GT }).zwrot_wplaty.stan, 'zrobiony');   // COMMISSION_REFUNDED
+});

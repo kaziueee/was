@@ -244,9 +244,20 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt }) {
   const obsluzony = ZROBIONE.has(zwrot?.status) || wplaty.suma > 0 || (kfsJest && zaPobraniem);
   const stan = obsluzony ? 'obsluzony' : (zwrot?.status === 'DELIVERED' && !ostrzezenia.length ? 'gotowy' : 'do_wyjasnienia');
 
+  // Czy klient dostał pieniądze — jedno pole dla obu ekranów (prośba usera 08.12: „od razu widać, czy zwrot
+  // środków jest zrobiony”). zrobiony = zwrot wpłaty w Allegro albo status Allegro po zwrocie; poza_allegro =
+  // pobranie (przelew na konto klienta, Allegro go nie zna); nie_wiem = Allegro nie odpowiedziało.
+  const ostatniZwrot = wplaty.lista.filter((r) => r.liczy_sie).map((r) => r.data).filter(Boolean).sort().pop() || null;
+  const zwrotWplaty = wplaty.suma > 0 ? { stan: 'zrobiony', kwota: wplaty.suma, waluta: kwoty.waluta, data: ostatniZwrot }
+    : ['FINISHED', 'FINISHED_APT', 'COMMISSION_REFUND_CLAIMED', 'COMMISSION_REFUNDED'].includes(zwrot?.status) ? { stan: 'zrobiony', kwota: null, waluta: kwoty.waluta, data: null }
+    : zaPobraniem ? { stan: 'poza_allegro' }
+    : !wplatyZnane ? { stan: 'nie_wiem' }
+    : { stan: 'brak' };
+
   return {
     id: zwrot?.id || null,
     stan,
+    zwrot_wplaty: zwrotWplaty,
     konto,
     numer: zwrot?.referenceNumber || null,
     rynek: RYNKI[zwrot?.marketplaceId] || zwrot?.marketplaceId || null,

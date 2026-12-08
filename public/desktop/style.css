@@ -1900,3 +1900,9 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
 .za-akcja--zrobione { background: #eef7ef; border-color: #b9dcbf; }
 .za-okno-box { max-width: 680px; }
 .za-okno-dostawa { display: block; margin: 0 0 0.6rem; font-weight: bold; }
+.za-zw { white-space: nowrap; font-weight: bold; }
+.za-zw--ok { color: #1b6b3a; }
+.za-zw--brak { color: #9b2226; }
+.za-zw-linia { margin: 0.35rem 0; padding: 0.35rem 0.6rem; border-radius: 4px; font-weight: bold; }
+.za-zw-linia.za-zw--ok { background: #e8f5ec; }
+.za-zw-linia.za-zw--brak { background: #fde2e2; }

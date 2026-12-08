@@ -168,6 +168,16 @@
       + `</div>`;
   }
 
+  // Czy klient dostał pieniądze — pole zwrot_wplaty liczy backend (ten sam, co na desktopie).
+  function zwrotWplatyHtml(k) {
+    const z = k.zwrot_wplaty;
+    if (!z) return '';
+    if (z.stan === 'zrobiony') return `<span class="paczka-zw paczka-zw--ok">✓ Zwrot środków zrobiony${z.kwota != null ? ` ${zl(z.kwota)} ${esc(z.waluta || '')}` : ''}</span>`;
+    if (z.stan === 'brak') return '<span class="paczka-zw paczka-zw--brak">✗ Zwrotu środków jeszcze nie ma</span>';
+    if (z.stan === 'poza_allegro') return '<span class="paczka-zw">Za pobraniem — zwrot przelewem (poza Allegro)</span>';
+    return '<span class="paczka-zw">Nie wiem, czy jest zwrot środków</span>';
+  }
+
   function htmlKarty(k) {
     const w = k.kwoty?.waluta || '';
     const klasa = { gotowy: 'paczka-karta--ok', obsluzony: 'paczka-karta--zrobione' }[k.stan] || 'paczka-karta--uwaga';
@@ -180,6 +190,7 @@
     return `<div class="karta-info paczka-karta ${klasa}">`
       + `<span class="paczka-naglowek">${esc(KONTA[k.konto] || k.konto)} · Allegro ${esc(k.rynek || '')} · ${esc(k.status_opis)}</span>`
       + `<strong>Zwrot ${esc(k.numer || '')}</strong>`
+      + zwrotWplatyHtml(k)
       + (paczki ? `<span>${paczki}</span>` : '')
       + (ostrz ? `<ul class="paczka-ostrzezenia">${ostrz}</ul>` : '')
       + `<div class="paczka-pozycje">${k.pozycje.map((p) => htmlPozycji(p, w)).join('')}</div>`

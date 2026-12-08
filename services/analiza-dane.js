@@ -412,8 +412,10 @@ async function odtworzBezStanu(dzis) {
     WHERE z.data_zam >= ? AND (t.rodzaj IS NULL OR t.rodzaj <> 8)`).all(od).map((x) => x.tw_id);
   const r = await query(`
     WITH r AS (
+      -- Kierunek z typu dokumentu, bez ob_Znak: PZ ze zwrotu klienta (z KFS) ma znak -1, a jest przyjęciem
+      -- (do 08.12 każdy zwrot liczył się jak sprzedaż — patrz docs/analiza-sprzedazy.md „Stany wstecz”).
       SELECT p.ob_TowId tw, m.dok_MagId mag, CONVERT(char(10), m.dok_DataWyst, 23) dzien,
-             CASE WHEN m.dok_Typ IN (10, 12) THEN 1 ELSE -1 END * p.ob_Znak * p.ob_Ilosc il
+             CASE WHEN m.dok_Typ IN (10, 12) THEN 1 ELSE -1 END * p.ob_Ilosc il
         FROM dok_Pozycja p JOIN dok__Dokument m ON m.dok_Id = p.ob_DokMagId
        WHERE m.dok_Typ IN (10, 11, 12, 13) AND m.dok_Status = 1 AND m.dok_DataWyst >= @od
       UNION ALL

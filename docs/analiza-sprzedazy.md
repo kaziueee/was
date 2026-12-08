@@ -213,7 +213,7 @@ pokazujemy je tak, jak są w Subiekcie.
 GT nie trzyma stanów wstecz, ale da się je odtworzyć: **stan na koniec dnia D = dzisiejszy `st_Stan` − suma
 ruchów po D**, osobno dla każdego magazynu. Ruch magazynowy niosą wyłącznie dokumenty MM, PZ, WZ, PW i RW
 (pozycje pod `ob_DokMagId`; FS i PA ruszają stan przez swoje WZ, KFS przez PZ/WZ ze znakiem):
-- PZ (10), PW (12): `+ ob_Ilosc × ob_Znak`; WZ (11), RW (13): `− ob_Ilosc × ob_Znak` (korekty mają znak −1).
+- PZ (10), PW (12): `+ ob_Ilosc`; WZ (11), RW (13): `− ob_Ilosc`. **Bez `ob_Znak`** (poprawka 2026-12-08): ilość jest zawsze dodatnia, a znak −1 mają PZ ze zwrotu klienta (z KFS, ~500 pozycji/mies.) i WZ ze zwrotu do dostawcy (z KFZ) — oba ruszają stan zgodnie z typem. Wcześniejszy wzór `× ob_Znak` liczył każdy zwrot od klienta jak sprzedaż, przez co stan wstecz wychodził zawyżony i część dni bez stanu ginęła.
 - MM (9) to **jeden dokument**: `dok_MagId` = źródło (−), `dok_OdbiorcaId` = cel (+).
 
 Test 2026-10-20 (365 dni wstecz, ~95 tys. towarów × 4 magazyny, `tw_Rodzaj` 1 i 8; stan ujemny = błąd metody):

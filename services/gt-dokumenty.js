@@ -729,8 +729,10 @@ async function historiaStanuK4(paczka, od) {
   const [{ recordset: ruchy }, { recordset: stany }] = await Promise.all([
     query(`
       WITH r AS (
+        -- Kierunek daje TYP dokumentu, nie ob_Znak: PZ ze zwrotu klienta (z KFS) ma ob_Znak = -1,
+        -- a towar wraca na stan (WZ z KFZ tak samo: -1, a schodzi). Pomiar OKITRADE 08.12: ilosc zawsze > 0.
         SELECT p.ob_TowId tw, CONVERT(char(10), m.dok_DataWyst, 23) dzien,
-               CASE WHEN m.dok_Typ IN (10, 12) THEN 1 ELSE -1 END * p.ob_Znak * p.ob_Ilosc il
+               CASE WHEN m.dok_Typ IN (10, 12) THEN 1 ELSE -1 END * p.ob_Ilosc il
           FROM dok_Pozycja p JOIN dok__Dokument m ON m.dok_Id = p.ob_DokMagId
          WHERE m.dok_Typ IN (10, 11, 12, 13) AND m.dok_Status = 1 AND m.dok_MagId = @mag
            AND m.dok_DataWyst >= @od AND p.ob_TowId IN (${placeholders})

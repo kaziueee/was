@@ -73,6 +73,21 @@ namespace GtBridge.Models
         public string? NumerOryginalny { get; set; }
     }
 
+    // RW-sierota automatu kompletacji (RW skladnikow bez PW zestawu) - POST /api/rw-sierota.
+    // Bez usun_towary: usuniecie calego RW. Z usun_towary: usuniecie tylko tych pozycji (reszta RW zostaje).
+    // numer musi sie zgadzac z dok_NrPelny - zabezpieczenie przed pomylka w dok_Id.
+    public class RwSierotaRequest
+    {
+        [JsonPropertyName("dok_id")]
+        public int DokId { get; set; }
+
+        [JsonPropertyName("numer")]
+        public string? Numer { get; set; }
+
+        [JsonPropertyName("usun_towary")]
+        public List<int>? UsunTowary { get; set; }
+    }
+
     public class ZkUsunResponse
     {
         [JsonPropertyName("sukces")]

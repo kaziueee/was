@@ -92,6 +92,16 @@ namespace GtBridge.Controllers
             return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
         }
 
+        // POST /api/rw-sierota - RW automatu kompletacji bez PW zestawu: usuniecie calego RW albo wybranych pozycji.
+        // Straznik: RW bez uwag, numer zgodny z dok_Id (magazyn, wystawiajacy i brak PW - SQL w scripts/rw-sieroty.js). Odmowa = 409, awaria = 502.
+        [HttpPost("rw-sierota")]
+        public async Task<ActionResult<ZkUsunResponse>> RwSierota([FromBody] RwSierotaRequest request)
+        {
+            var wynik = await _sfera.RwSierotaAsync(request);
+            if (wynik.Sukces) return Ok(wynik);
+            return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
+        }
+
         // POST /api/zk/numer-oryginalny - numer oryginalu w ZK z WMS (straznik jak przy usuwaniu).
         [HttpPost("zk/numer-oryginalny")]
         public async Task<ActionResult<ZkUsunResponse>> ZkNumer([FromBody] ZkNumerRequest request)

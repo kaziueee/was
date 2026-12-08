@@ -114,6 +114,12 @@ namespace GtBridge.Services
             });
         }
 
+        public Task<ZkUsunResponse> RwSierotaAsync(RwSierotaRequest request)
+        {
+            _logger.LogInformation("MOCK RW-sierota: dok_id={DokId} numer={Numer}", request.DokId, request.Numer);
+            return Task.FromResult(new ZkUsunResponse { Sukces = true, Numer = request.Numer });
+        }
+
         public Task<ZkUsunResponse> UstawNumerOryginalnyZkAsync(ZkNumerRequest request)
         {
             _logger.LogInformation("MOCK ZK numer: dok_id={DokId} numer={Numer}", request.DokId, request.NumerOryginalny);

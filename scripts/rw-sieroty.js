@@ -4,6 +4,9 @@
 //
 //   node scripts/rw-sieroty.js plan --dok 7163386,7162304 [--plik db/rw-sieroty-plan.json]
 //       → czyta z GT pozycje podanych RW (póki jeszcze istnieją) i zapisuje plan. Nic nie zmienia.
+//   node scripts/rw-sieroty.js usun --most http://127.0.0.1:5003 [--plik …] [--zapisz]
+//       → usuwa RW z planu przez Sferę (most /api/rw-sierota); pozycje z "pomin" zostają na RW (kasowane są
+//         tylko pozostałe linie). Przed każdym RW SQL: nadal RW z K4 od automatu, bez PW, pozycje jak w planie.
 //   node scripts/rw-sieroty.js przywroc [--plik …]            → podgląd
 //   node scripts/rw-sieroty.js przywroc [--plik …] --zapisz   → dopisuje sztuki na półki K4 w WMS
 //
@@ -69,6 +72,45 @@ async function plan() {
   }
   fs.writeFileSync(PLIK, JSON.stringify({ zapisano: new Date().toISOString(), rw }, null, 1));
   console.log(`\nPlan: ${rw.length} RW → ${PLIK}`);
+}
+
+async function usun() {
+  const most = opcja('--most');
+  if (!most) throw new Error('Podaj --most <url kopii mostu z /api/rw-sierota>');
+  if (!fs.existsSync(PLIK)) throw new Error(`Brak planu ${PLIK}`);
+  const { rw } = JSON.parse(fs.readFileSync(PLIK, 'utf8'));
+  let ok = 0;
+  for (const r of rw) {
+    const { recordset: [d] } = await query(
+      `SELECT dok_NrPelny nr, dok_Typ typ, dok_MagId mag, dok_Wystawil kto, ISNULL(dok_DoDokNrPelny, '') doDok, ISNULL(dok_Uwagi, '') uw
+       FROM dok__Dokument WHERE dok_Id = @id`, { id: r.dok_id });
+    if (!d) { console.log(`${r.nr}: już usunięte`); continue; }
+    const powod = d.nr.trim() !== r.nr ? `numer ${d.nr}` : d.typ !== 13 ? `typ ${d.typ}` : d.mag !== MAG_ID_K4 ? `magazyn ${d.mag}`
+      : d.kto !== r.wystawil ? `wystawił ${d.kto}` : d.doDok ? `powiązane z ${d.doDok}` : d.uw.trim() ? 'ma uwagi' : null;
+    if (powod) { console.log(`${r.nr}: POMIJAM — ${powod}`); continue; }
+    const { recordset: pw } = await query(
+      `SELECT TOP 1 dok_NrPelny FROM dok__Dokument WHERE dok_Typ = 12 AND dok_DoDokNrPelny = @nr
+         AND dok_DataWyst BETWEEN DATEADD(day, -2, @data) AND DATEADD(day, 2, @data)`, { nr: r.nr, data: r.data });
+    if (pw.length) { console.log(`${r.nr}: POMIJAM — wskazuje na nie ${pw[0].dok_NrPelny}`); continue; }
+    const { recordset: teraz } = await query('SELECT ob_TowId tw, CAST(SUM(ob_Ilosc) AS int) i FROM dok_Pozycja WHERE ob_DokMagId = @id GROUP BY ob_TowId', { id: r.dok_id });
+    const zgodne = teraz.length === r.pozycje.length && r.pozycje.every((p) => teraz.some((t) => Number(t.tw) === Number(p.tw_id) && Number(t.i) === p.ilosc));
+    if (!zgodne) { console.log(`${r.nr}: POMIJAM — pozycje inne niż w planie (ktoś je zmienił)`); continue; }
+
+    const zostaw = r.pozycje.filter((p) => p.pomin);
+    const cialo = { dok_id: r.dok_id, numer: r.nr };
+    if (zostaw.length) cialo.usun_towary = r.pozycje.filter((p) => !p.pomin).map((p) => Number(p.tw_id));
+    const opis = zostaw.length ? `linie ${r.pozycje.filter((p) => !p.pomin).map((p) => p.symbol).join(', ')} (zostaje ${zostaw.map((p) => p.symbol).join(', ')})` : 'cały dokument';
+    if (!ZAPISZ) { console.log(`${r.nr}: usunąłbym ${opis}`); continue; }
+    const odp = await fetch(`${most.replace(/\/$/, '')}/api/rw-sierota`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cialo) });
+    const tekst = await odp.text();
+    console.log(`${r.nr}: ${odp.ok ? 'USUNIĘTE' : `BŁĄD ${odp.status}`} ${opis}${odp.ok ? '' : ` — ${tekst}`}`);
+    if (odp.ok) {
+      ok++;
+      audyt.zapisz({ uzytkownik: OPERATOR, akcja: 'rw_sierota_usuniecie', wynik: 'ok', magazyn: MAG, dok_gt_numer: r.nr,
+        szczegoly: { dok_id: r.dok_id, usun_towary: cialo.usun_towary || 'cały', pozycje: r.pozycje } });
+    } else if (odp.status !== 409) { console.log('Przerywam — błąd techniczny.'); break; }
+  }
+  console.log(`\n${ZAPISZ ? `Usunięto: ${ok}` : 'Podgląd — dodaj --zapisz'}`);
 }
 
 function lokalizacjeK4(artykulGtId) {
@@ -166,6 +208,7 @@ async function przywroc() {
 
 (async () => {
   if (tryb === 'plan') await plan();
+  else if (tryb === 'usun') await usun();
   else if (tryb === 'przywroc') await przywroc();
-  else { console.log('Użycie: node scripts/rw-sieroty.js plan --dok <id,…> | przywroc [--zapisz]'); process.exitCode = 1; }
+  else { console.log('Użycie: node scripts/rw-sieroty.js plan --dok <id,…> | usun --most <url> [--zapisz] | przywroc [--zapisz]'); process.exitCode = 1; }
 })().then(() => process.exit(process.exitCode || 0)).catch((e) => { console.error(e.message); process.exit(1); });

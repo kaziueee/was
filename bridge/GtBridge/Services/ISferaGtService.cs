@@ -35,6 +35,9 @@ namespace GtBridge.Services
         // Usuwa ZK zalozone przez WMS (klucz "WMS-..." w uwagach). Nie rzuca - bledy w ZkUsunResponse.Blad.
         Task<ZkUsunResponse> UsunZkAsync(ZkUsunRequest request);
 
+        // RW-sierota automatu kompletacji: usuniecie RW albo jego wybranych pozycji (scripts/rw-sieroty.js).
+        Task<ZkUsunResponse> RwSierotaAsync(RwSierotaRequest request);
+
         // Wpisuje numer oryginalu w ZK zalozonym przez WMS (straznik jak przy usuwaniu).
         Task<ZkUsunResponse> UstawNumerOryginalnyZkAsync(ZkNumerRequest request);
 

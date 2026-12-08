@@ -874,6 +874,112 @@ namespace GtBridge.Services
                 return false;   // po Usun obiekt jest nieaktualny - nie zamykamy
             });
 
+        // RW-sierota automatu kompletacji (RW skladnikow, do ktorego nie powstalo PW zestawu - automat zawisl albo
+        // PW odrzucone). Sfera, nie SQL: na dokumentach magazynowych wisza ruchy (dok_MagRuch) i triggery InsERT.
+        // Straznik po stronie mostu: dokument musi byc RW, BEZ uwag (automat ich nie wpisuje; nasze RW montazu
+        // maja klucz WMS-MONTAZ, reczne zwykle opis) i z numerem podanym przez wolajacego. Reszte (magazyn K4 -
+        // SuDokument nie wystawia magazynu, to ustawienie sesji; wystawil automat; brak PW wskazujacego na RW)
+        // sprawdza SQL-em scripts/rw-sieroty.js.
+        public Task<ZkUsunResponse> RwSierotaAsync(RwSierotaRequest request)
+        {
+            var usun = request.UsunTowary ?? new List<int>();
+            var etykieta = $"RW-SIEROTA dok_id={request.DokId} {request.Numer} {(usun.Count > 0 ? "pozycje " + string.Join(",", usun) : "caly dokument")}";
+            var zegar = Stopwatch.StartNew();
+            Dziennik.Zapisz("rw", $"START {etykieta}");
+            try
+            {
+                if (request.DokId <= 0) throw new OdmowaZk("Brak dok_Id.");
+                var oczekiwany = request.Numer?.Trim() ?? "";
+                if (oczekiwany.Length == 0) throw new OdmowaZk("Brak numeru dokumentu.");
+
+                var numer = NaWatkuSta(() =>
+                {
+                    dynamic? dok = null;
+                    dynamic subiekt = Polacz();
+                    try
+                    {
+                        dok = subiekt.Dokumenty.Wczytaj(request.DokId);
+                        int typ = (int)dok.Typ;
+                        if (typ != DokTypRW && typ != SubiektDokumentRW) throw new OdmowaZk($"dok_Id {request.DokId} to nie RW (typ {typ}).");
+                        string nr = (Convert.ToString(dok.NumerPelny) ?? "").Trim();
+                        if (nr != oczekiwany) throw new OdmowaZk($"dok_Id {request.DokId} to {nr}, nie {oczekiwany}.");
+                        string uwagi = (Convert.ToString(dok.Uwagi) ?? "").Trim();
+                        if (uwagi.Length > 0) throw new OdmowaZk($"{nr} ma uwagi ({uwagi}) - to nie RW automatu.");
+
+                        if (usun.Count == 0)
+                        {
+                            dok.Usun(false);
+                            dok = null;   // po Usun obiekt jest nieaktualny
+                            return nr;
+                        }
+
+                        // Od konca, bo indeksy przesuwaja sie po usunieciu.
+                        dynamic pozycje = dok.Pozycje;
+                        int liczba = (int)pozycje.Liczba;
+                        var trafione = new HashSet<int>();
+                        for (int i = liczba; i >= 1; i--)
+                        {
+                            dynamic el = pozycje.Element(i);
+                            int tw = Convert.ToInt32(el.TowarId);
+                            if (!usun.Contains(tw)) continue;
+                            UsunPozycje(pozycje, el, i);
+                            trafione.Add(tw);
+                        }
+                        var brak = usun.Where(t => !trafione.Contains(t)).ToList();
+                        if (brak.Count > 0) throw new OdmowaZk($"Na {nr} nie ma pozycji towarow: {string.Join(",", brak)}.");
+                        if ((int)pozycje.Liczba == 0) throw new OdmowaZk($"Usuniecie tych pozycji oprozniloby {nr} - usun caly dokument.");
+                        dok.Zapisz();
+                        return nr;
+                    }
+                    catch (Exception ex) when (CzyZerwanie(ex))
+                    {
+                        PorzucSesje("zerwana przy RW-SIEROTA");
+                        dok = null;
+                        throw;
+                    }
+                    finally
+                    {
+                        if (dok != null) { try { dok.Zamknij(); } catch { /* zamykamy mimo bledu */ } }
+                    }
+                }, etykieta);
+
+                _stan.ZapiszOk($"RW-sierota {numer}");
+                Dziennik.Zapisz("rw", $"OK {numer} po {zegar.ElapsedMilliseconds} ms :: {etykieta}");
+                return Task.FromResult(new ZkUsunResponse { Sukces = true, Numer = numer });
+            }
+            catch (Exception ex)
+            {
+                bool biznesowy = ex is OdmowaZk || CzyBiznesowy(ex);
+                var blad = ex is OdmowaZk ? ex.Message : OpisBledu(ex);
+                if (biznesowy) _stan.ZapiszOdmowa($"RW-sierota odrzucone: {blad}");
+                else _stan.ZapiszBlad($"RW-sierota: {blad}");
+                Dziennik.Zapisz("rw", $"{(biznesowy ? "ODMOWA" : "BLAD")} po {zegar.ElapsedMilliseconds} ms :: {etykieta} :: {blad} :: {ex.GetType().Name}"
+                    + (ex is COMException c ? $" HRESULT=0x{(uint)c.ErrorCode:X8}" : "") + $" :: {ex.Message}");
+                return Task.FromResult(new ZkUsunResponse { Sukces = false, Blad = blad, Rodzaj = biznesowy ? "biznesowy" : "techniczny" });
+            }
+        }
+
+        private const int DokTypRW = 13;                 // dok__Dokument.dok_Typ RW
+
+        // SuPozycje nie ma Usun(indeks) (Z_KAJTEK 08.12: RuntimeBinderException). Probujemy kolejno warianty,
+        // ktore Sfera moze wystawiac; brak metody = kolejny, reszta bledow leci dalej.
+        private static void UsunPozycje(dynamic pozycje, dynamic element, int indeks)
+        {
+            var proby = new List<Action>
+            {
+                () => element.Usun(),
+                () => pozycje.Usun(element),
+                () => pozycje.Usun((object)indeks),
+            };
+            Microsoft.CSharp.RuntimeBinder.RuntimeBinderException? ostatni = null;
+            foreach (var p in proby)
+            {
+                try { p(); return; }
+                catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException ex) { ostatni = ex; }
+            }
+            throw new OdmowaZk($"Sfera nie pozwala usunac pozycji dokumentu ({ostatni?.Message}).");
+        }
+
         // Numer oryginalu (dok_NrPelnyOryg, varchar 30) w ZK z WMS: Wczytaj -> straznik -> NumerOryginalny -> Zapisz.
         public Task<ZkUsunResponse> UstawNumerOryginalnyZkAsync(ZkNumerRequest request)
         {

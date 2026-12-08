@@ -132,6 +132,15 @@ namespace GtBridge.Controllers
             return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
         }
 
+        // POST /api/komplet/edytuj - usuniecie skladnikow / zmiana nazwy istniejacego kompletu.
+        [HttpPost("komplet/edytuj")]
+        public async Task<ActionResult<KompletEdycjaResponse>> KompletEdytuj([FromBody] KompletEdycjaRequest request)
+        {
+            var wynik = await _sfera.EdytujKompletAsync(request);
+            if (wynik.Sukces) return Ok(wynik);
+            return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
+        }
+
         [HttpPost("lok")]
         public async Task<ActionResult<DokumentResponse>> Lok([FromBody] LokRequest request)
         {

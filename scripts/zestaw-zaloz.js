@@ -12,7 +12,8 @@
 //     "ceny": [{ "poziom": 3, "brutto": 89.99 }, { "poziom": 5, "netto": 13 }],
 //     "pola_wlasne": { "Wymiary": "42x22x8" },
 //     "grupa_id": 307 (opcjonalnie - domyslnie grupa pierwszego skladnika),
-//     "sklep_internetowy": true (domyslnie) }
+//     "sklep_internetowy": true (domyslnie),
+//     "bez_wagi": true (opcjonalnie - skladnik bez wagi nie blokuje, "Waga produktu" zestawu pusta) }
 // Poziomy cen (potwierdzone w Sferze 2026-11-18): 1 Detaliczna PLN, 2 Emag_RO RON,
 // 3 Specjalna PLN (sklep internetowy), 4 EUR, 5 Hurt EUR. Cena kartotekowa (koszt) liczy sie
 // sama = suma kosztow skladnikow x ilosc. Ze skladnikow licza sie tez (zasady usera 2026-11-18):

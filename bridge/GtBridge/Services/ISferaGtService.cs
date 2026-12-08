@@ -48,5 +48,8 @@ namespace GtBridge.Services
         // Montaz zestawu: RW skladnikow + PW zestawu po cenie z RW (przycisk „Zmontuj z K4” w WMS).
         // Nie rzuca - bledy w MontazResponse.Blad. Podglad = oba dokumenty zbudowane i zamkniete bez zapisu.
         Task<MontazResponse> ZmontujAsync(MontazRequest request);
+
+        // Usuwa skladniki / zmienia nazwe istniejacego kompletu. Nie rzuca. Podglad = bez zapisu.
+        Task<KompletEdycjaResponse> EdytujKompletAsync(KompletEdycjaRequest request);
     }
 }

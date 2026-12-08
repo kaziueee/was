@@ -35,8 +35,11 @@ const POLE_BATERII = 'Baterie';
 const POLE_OP_ZBIORCZEGO = 'Ilość w opakowaniu zbiorczym';
 const POLA_ZE_SKLADNIKOW = [POLE_WAGI, ...POLA_WAG_OPAKOWAN, POLE_BATERII];
 
+// Całe kilogramy z ",0" — samo "2" w GT czyta się jak gramy (mieszane jednostki), a WMS i ten skrypt
+// odrzucają liczbę bez przecinka jako niejednoznaczną (Aqua Gelz 07.12: 1 + 1 kg dawało "2").
 function formatKg(kg) {
-  return String(Math.round(kg * 1000) / 1000).replace('.', ',');
+  const r = Math.round(kg * 1000) / 1000;
+  return Number.isInteger(r) ? `${r},0` : String(r).replace('.', ',');
 }
 
 // Suma wagi (kg) skladnikow x ilosc. Wagi w GT sa tekstem o MIESZANYCH jednostkach (CLAUDE.md:
@@ -96,12 +99,20 @@ function baterieZestawu(skladniki) {
 // Pola wlasne zestawu liczone ze skladnikow + kontrola tego, co ktos wpisal recznie w pliku.
 //   skladniki: [{ symbol, ilosc, pola: { 'Waga produktu': '0,2', ... } }]
 //   reczne:    spec.pola_wlasne
+//   opcje.bezWagi: zestaw zakladany zanim ktos zwazy skladnik (decyzja usera 2026-11-22, Miraculous
+//                  e-Beetle) - gdy ktorykolwiek skladnik nie ma danej wagi (produktu albo opakowania),
+//                  to pole zestawu zostaje PUSTE (suma czesciowa bylaby zanizona); do uzupelnienia
+//                  w Parametrach.
 // Zwraca { pola, bledy }: pola gotowe do wyslania (puste pomijane).
-function polaZestawu(skladniki, reczne = {}) {
+function polaZestawu(skladniki, reczne = {}, opcje = {}) {
   const bledy = [];
   const pola = {};
-  const wyniki = [[POLE_WAGI, sumaWag(POLE_WAGI, skladniki, { wymagane: true })],
-    ...POLA_WAG_OPAKOWAN.map((p) => [p, sumaWag(p, skladniki, { wymagane: false })])];
+  const waga = (pole, wymagane) => {
+    const brak = skladniki.some((s) => !String(s.pola?.[pole] ?? '').trim());
+    return opcje.bezWagi && brak ? { wartosc: null, bledy: [] } : sumaWag(pole, skladniki, { wymagane });
+  };
+  const wyniki = [[POLE_WAGI, waga(POLE_WAGI, true)],
+    ...POLA_WAG_OPAKOWAN.map((p) => [p, waga(p, false)])];
   for (const [pole, w] of wyniki) {
     bledy.push(...w.bledy);
     if (w.wartosc != null) pola[pole] = w.wartosc;
@@ -110,9 +121,14 @@ function polaZestawu(skladniki, reczne = {}) {
     }
   }
 
+  // Ręcznie wpisane "Baterie" wygrywają zawsze, gdy składnik ma zapis, którego nie umiemy
+  // policzyć (w GT bywa "3xLR44;T", "3xLR44-T") - człowiek podaje sumę sam (Furby 2026-11-25).
   const bat = baterieZestawu(skladniki);
-  bledy.push(...bat.bledy);
-  if (bat.niejednoznaczne) {
+  if (bat.bledy.length && reczne[POLE_BATERII] != null) {
+    pola[POLE_BATERII] = String(reczne[POLE_BATERII]);
+  } else if (bat.bledy.length) {
+    bledy.push(...bat.bledy);
+  } else if (bat.niejednoznaczne) {
     if (reczne[POLE_BATERII] == null) bledy.push(`baterie skladnikow roznego rodzaju (${bat.opis}) - wpisz "${POLE_BATERII}" recznie w pliku`);
     else pola[POLE_BATERII] = String(reczne[POLE_BATERII]);
   } else if (bat.wartosc != null) {
@@ -166,7 +182,7 @@ function sprawdzSpecyfikacje(spec, gt) {
 
   // Pola wlasne liczone ze skladnikow (wagi, baterie) - tylko gdy wszystkie skladniki sa w GT.
   if (skl.length && skl.every((s) => gt.skladniki.has(s.symbol))) {
-    bledy.push(...polaZestawu(wejsciePol(spec, gt), spec.pola_wlasne || {}).bledy);
+    bledy.push(...polaZestawu(wejsciePol(spec, gt), spec.pola_wlasne || {}, { bezWagi: !!spec.bez_wagi }).bledy);
   }
 
   for (const c of spec.ceny || []) {
@@ -185,7 +201,7 @@ function wejsciePol(spec, gt) {
 
 // Zadanie dla POST /api/komplet mostu. Wolac po sprawdzSpecyfikacje bez bledow.
 function zbudujZadanie(spec, gt, { podglad }) {
-  const { pola } = polaZestawu(wejsciePol(spec, gt), spec.pola_wlasne || {});
+  const { pola } = polaZestawu(wejsciePol(spec, gt), spec.pola_wlasne || {}, { bezWagi: !!spec.bez_wagi });
   const skladniki = spec.skladniki.map((s) => {
     const t = gt.skladniki.get(s.symbol);
     return { tw_id: t.tw_Id, ilosc: Number(s.ilosc), koszt: t.koszt };

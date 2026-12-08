@@ -39,8 +39,9 @@ namespace GtBridge.Models
 
         // Co ten most umie ponad podstawe - Node wlacza nowe sciezki dopiero, gdy je tu zobaczy,
         // wiec Node i most mozna wdrazac w dowolnej kolejnosci. "mm_pozycje" = MM wielopozycyjne,
-        // "cena_poziom_1" = /api/towar/cena zmienia tez cene Detaliczna (strona sklepu stacjonarnego).
+        // "cena_poziom_1" = /api/towar/cena zmienia tez cene Detaliczna (strona sklepu stacjonarnego),
+        // "kfs" = /api/kfs (korekta FS - zwroty Allegro z ekranu WMS).
         [JsonPropertyName("mozliwosci")]
-        public string[] Mozliwosci { get; set; } = new[] { "mm_pozycje", "cena_poziom_1" };
+        public string[] Mozliwosci { get; set; } = new[] { "mm_pozycje", "cena_poziom_1", "kfs" };
     }
 }

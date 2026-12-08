@@ -1,0 +1,210 @@
+'use strict';
+
+// Zwroty Allegro — przycisk „Zwróć pieniądze i wystaw KFS” (etap 2, desktop, biuro; 2026-12-08).
+// Kolejność: zwrot wpłaty w Allegro → wnioski o zwrot prowizji → KFS w GT przez most. Pieniądze idą pierwsze, bo to
+// obowiązek wobec klienta z terminem; KFS jest księgowością i może dogonić (przycisk „Ponów KFS”).
+//
+// Zabezpieczenia:
+//  - ZWROTY_ALLEGRO_ZAPIS=1 w .env — bez tego tylko plan i podgląd (nic nie wychodzi do Allegro ani do GT),
+//  - plan liczony od nowa z Allegro i GT przy każdym kliknięciu (zwroty-allegro-model.planObslugi), a klient
+//    przysyła tylko kwotę, którą widział — inna = 409 (coś się zmieniło),
+//  - podgląd KFS w Sferze PRZED zwrotem pieniędzy: KFS, która wyszłaby na inną kwotę niż zwrot (ceny FS ≠ cena
+//    w zamówieniu, rabaty), zatrzymuje przycisk — tak nie oddamy pieniędzy za zwrot, którego nie da się zaksięgować,
+//  - commandId zwrotu wyliczony z id zwrotu (Allegro przy powtórce oddaje ten sam zwrot) + jeden zwrot naraz,
+//  - KFS z kluczem WMS-ZWROT:<id> w uwagach; przed wystawieniem szukamy go w GT (zgubiona odpowiedź mostu).
+
+const db = require('../db/database');
+const allegro = require('../pricing/allegro');
+const gtBridge = require('./gt-bridge');
+const gtSql = require('./gt-sql');
+const audyt = require('./audyt');
+const awarie = require('./awarie');
+const M = require('./zwroty-allegro-model');
+const Z = require('./zwroty-allegro');
+
+const zapisWlaczony = () => process.env.ZWROTY_ALLEGRO_ZAPIS === '1';
+const wToku = new Set();
+
+class BladAkcji extends Error {
+  constructor(komunikat, status = 409, dane = {}) { super(komunikat); this.status = status; this.wms = true; this.dane = dane; }
+}
+
+const wiersz = (zwrotId) => db.prepare('SELECT * FROM zwroty_allegro WHERE zwrot_id = ?').get(String(zwrotId)) || null;
+function zmien(zwrotId, pola) {
+  const klucze = Object.keys(pola);
+  db.prepare(`UPDATE zwroty_allegro SET ${klucze.map((k) => `${k} = @${k}`).join(', ')}, zmieniono = CURRENT_TIMESTAMP WHERE zwrot_id = @zwrot_id`)
+    .run({ ...pola, zwrot_id: String(zwrotId) });
+}
+
+// Skrót do listy / karty: co WMS już zrobił przy tym zwrocie.
+function opisAkcji(w) {
+  if (!w) return null;
+  return {
+    refund_status: w.refund_status, refund_blad: w.refund_blad, kwota: w.kwota, waluta: w.waluta,
+    kfs_status: w.kfs_status, kfs_numer: w.kfs_numer, kfs_blad: w.kfs_blad,
+    claims: w.claims_json ? JSON.parse(w.claims_json) : [], kto: w.kto, utworzono: w.utworzono,
+  };
+}
+
+// KFS z naszym kluczem (zgubiona odpowiedź mostu) i wszystkie korekty do tej FS (ktoś zrobił ręcznie).
+async function kfsWGt(zwrotId, fsId) {
+  const q = async (t, p) => (await gtSql.query(t, p)).recordset;
+  const [nasze, doFs] = await Promise.all([
+    q(`SELECT TOP 3 dok_Id id, dok_NrPelny numer FROM dok__Dokument WHERE dok_Typ = 6 AND dok_DataWyst >= DATEADD(day, -60, GETDATE())
+       AND dok_Uwagi LIKE @k`, { k: `%${M.kluczKfs(zwrotId)}%` }),
+    fsId ? q('SELECT dok_Id id, dok_NrPelny numer, dok_Uwagi uwagi FROM dok__Dokument WHERE dok_Typ = 6 AND dok_DoDokId = @fs', { fs: Number(fsId) }) : [],
+  ]);
+  return { nasze, doFs };
+}
+
+// Plan + podgląd KFS w Sferze. Bez zapisu — woła go i ekran (okno potwierdzenia), i obsluz() przed zwrotem.
+async function przygotuj(konto, zwrotId, { zDostawa = false } = {}) {
+  const zwrot = await Z.zwrotPoId(konto, zwrotId);
+  const karta = await Z.karta(konto, zwrot);
+  const plan = M.planObslugi(karta, { zDostawa });
+  let podglad = null;
+  if (plan.mozna && !(await gtBridge.obsluguje('kfs'))) {
+    plan.mozna = false;
+    plan.powody = ['Most GT nie umie jeszcze KFS — potrzebna nowa wersja mostu.'];
+  }
+  if (plan.mozna) {
+    const odp = await gtBridge.wystawKfs({ ...plan.kfs, uwagi: 'podglad', podglad: true });
+    if (!odp.ok) {
+      plan.mozna = false;
+      plan.powody = [`Podgląd KFS w Subiekcie: ${odp.dane?.blad || odp.blad || `HTTP ${odp.status}`}`];
+    } else {
+      const n = odp.dane?.naglowek || {};
+      const brutto = Math.abs(Number(n.wartosc_brutto));
+      podglad = { wartosc_brutto: Number.isFinite(brutto) ? brutto : null, do_dokumentu: n.do_dokumentu || null, waluta: n.waluta || null };
+      if (!Number.isFinite(brutto) || Math.abs(brutto - plan.kwota) > 0.01) {
+        plan.mozna = false;
+        plan.powody = [`KFS wyszłaby na ${Number.isFinite(brutto) ? brutto.toFixed(2) : '?'} ${plan.waluta}, a zwrot wpłaty na ${plan.kwota.toFixed(2)} — `
+          + 'ceny na FS różnią się od zamówienia. Do ręcznej obsługi.'];
+      }
+    }
+  }
+  return { karta, plan, podglad, akcja: opisAkcji(wiersz(zwrotId)), zapis_wlaczony: zapisWlaczony() };
+}
+
+// Wystawia KFS z zapisanego planu (wiersz.kfs_json). Wspólne dla obsluz() i „Ponów KFS”.
+async function wystawKfs(w, kto) {
+  const zgt = await kfsWGt(w.zwrot_id, w.fs_id);
+  if (zgt.nasze.length) {
+    zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: zgt.nasze[0].numer, kfs_blad: null });
+    return { numer: zgt.nasze[0].numer, juz_byla: true };
+  }
+  if (zgt.doFs.length) {
+    const tekst = `Na FS jest już korekta ${zgt.doFs.map((k) => k.numer).join(', ')} — KFS nie wystawiona, sprawdź w Subiekcie.`;
+    zmien(w.zwrot_id, { kfs_status: 'do_sprawdzenia', kfs_blad: tekst });
+    throw new BladAkcji(tekst, 409);
+  }
+  const plan = JSON.parse(w.kfs_json);
+  const uwagi = M.uwagiKfs({ platnoscId: w.platnosc_id, zwrotId: w.zwrot_id, numer: w.numer, kto, kiedy: new Date().toISOString().slice(0, 16).replace('T', ' ') });
+  const odp = await gtBridge.wystawKfs({ ...plan, uwagi, podglad: false });
+  if (odp.ok && odp.dane?.numer) {
+    zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: odp.dane.numer, kfs_blad: null });
+    audyt.zapisz({ uzytkownik: kto, akcja: 'zwrot_allegro_kfs', wynik: 'ok', dok_gt_numer: odp.dane.numer,
+      szczegoly: { zwrot: w.numer, zwrot_id: w.zwrot_id, fs: w.fs_numer, kwota: w.kwota } });
+    return { numer: odp.dane.numer };
+  }
+  // Brak odpowiedzi mostu — KFS mogła powstać: sprawdzamy po kluczu, zamiast zgadywać.
+  if (odp.status === 0) {
+    const po = await kfsWGt(w.zwrot_id, null).catch(() => ({ nasze: [] }));
+    if (po.nasze.length) {
+      zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: po.nasze[0].numer, kfs_blad: null });
+      return { numer: po.nasze[0].numer };
+    }
+  }
+  const blad = odp.dane?.blad || odp.blad || `HTTP ${odp.status}`;
+  zmien(w.zwrot_id, { kfs_status: 'blad', kfs_blad: blad });
+  audyt.zapisz({ uzytkownik: kto, akcja: 'zwrot_allegro_kfs', wynik: 'blad', szczegoly: { zwrot: w.numer, zwrot_id: w.zwrot_id, blad } });
+  awarie.blad('zwroty-allegro', `KFS do zwrotu ${w.numer} nie powstała: ${blad}`, { zwrot_id: w.zwrot_id });
+  throw new BladAkcji(`Pieniądze zwrócone, ale KFS nie powstała: ${blad}. Użyj „Ponów KFS”.`, 502);
+}
+
+// Główny przycisk. oczekiwanaKwota = kwota z okna potwierdzenia (inna niż z planu = 409).
+async function obsluz(konto, zwrotId, { zDostawa = false, oczekiwanaKwota, kto }) {
+  if (!zapisWlaczony()) throw new BladAkcji('Zapis zwrotów jest wyłączony (ZWROTY_ALLEGRO_ZAPIS).', 503);
+  const id = String(zwrotId);
+  if (wToku.has(id)) throw new BladAkcji('Ten zwrot jest właśnie obsługiwany — poczekaj chwilę.');
+  wToku.add(id);
+  try {
+    const istn = wiersz(id);
+    if (istn && istn.refund_id) throw new BladAkcji('Ten zwrot WMS już obsłużył — zwrot wpłaty jest w Allegro.');
+    const { karta, plan } = await przygotuj(konto, id, { zDostawa });
+    if (!plan.mozna) throw new BladAkcji(plan.powody.join(' '), 409, { powody: plan.powody });
+    if (!(Math.abs(Number(oczekiwanaKwota) - plan.kwota) < 0.005)) {
+      throw new BladAkcji(`Kwota zmieniła się od podglądu (${Number(oczekiwanaKwota).toFixed(2)} → ${plan.kwota.toFixed(2)}). Otwórz zwrot jeszcze raz.`);
+    }
+
+    const pola = {
+      zwrot_id: id, konto, numer: karta.numer, zamowienie_id: karta.zamowienie_id, platnosc_id: karta.platnosc.id,
+      fs_id: karta.fs.id, fs_numer: karta.fs.numer, kwota: plan.kwota, waluta: plan.waluta, z_dostawa: plan.dostawa > 0 ? 1 : 0,
+      kfs_json: JSON.stringify(plan.kfs), kto,
+    };
+    db.prepare(`INSERT INTO zwroty_allegro (zwrot_id, konto, numer, zamowienie_id, platnosc_id, fs_id, fs_numer, kwota, waluta, z_dostawa, kfs_json, kto, refund_status)
+      VALUES (@zwrot_id, @konto, @numer, @zamowienie_id, @platnosc_id, @fs_id, @fs_numer, @kwota, @waluta, @z_dostawa, @kfs_json, @kto, 'start')
+      ON CONFLICT (zwrot_id) DO UPDATE SET kwota = excluded.kwota, z_dostawa = excluded.z_dostawa, kfs_json = excluded.kfs_json,
+        kto = excluded.kto, refund_status = 'start', refund_blad = NULL, zmieniono = CURRENT_TIMESTAMP`).run(pola);
+    const wpis = { uzytkownik: kto, akcja: 'zwrot_allegro', szczegoly: { zwrot: karta.numer, zwrot_id: id, konto, kwota: plan.kwota, waluta: plan.waluta, dostawa: plan.dostawa, fs: karta.fs.numer } };
+    audyt.zapisz({ ...wpis, wynik: 'start' });
+
+    // 1. Zwrot wpłaty
+    let refund;
+    try {
+      refund = (await allegro.zapytanie(konto, '/payments/refunds', {
+        metoda: 'POST', body: { ...plan.refund, commandId: M.commandIdZwrotu(id) }, proby: 2, timeoutMs: 30_000,
+      })).j;
+    } catch (e) {
+      zmien(id, { refund_status: 'blad', refund_blad: e.message });
+      audyt.zapisz({ ...wpis, wynik: 'blad', szczegoly: { ...wpis.szczegoly, blad: e.message } });
+      throw new BladAkcji(`Allegro nie przyjęło zwrotu wpłaty: ${e.message}`, 502);
+    }
+    if (!refund?.id || ['CANCELED', 'VALIDATE_FAILED'].includes(refund.status)) {
+      const blad = `zwrot ${refund?.status || 'bez id'}`;
+      zmien(id, { refund_status: refund?.status || 'blad', refund_id: refund?.id || null, refund_blad: blad });
+      throw new BladAkcji(`Allegro nie zrobiło zwrotu wpłaty (${blad}).`, 502);
+    }
+    zmien(id, { refund_id: refund.id, refund_status: refund.status, refund_blad: null });
+    audyt.zapisz({ ...wpis, wynik: 'zwrot_wplaty', szczegoly: { ...wpis.szczegoly, refund_id: refund.id, status: refund.status, kwota_allegro: refund.totalValue?.amount } });
+
+    // 2. Wnioski o zwrot prowizji (biuro składało je dotąd ręcznie przy każdym zwrocie). Błąd nie zatrzymuje KFS.
+    const claims = [];
+    for (const c of plan.claims) {
+      try {
+        const r = (await allegro.zapytanie(konto, '/order/refund-claims', { metoda: 'POST', body: c, proby: 1, timeoutMs: 20_000 })).j;
+        claims.push({ line_item: c.lineItem.id, ok: true, id: r?.id || null, status: r?.status || null });
+      } catch (e) {
+        claims.push({ line_item: c.lineItem.id, ok: false, blad: e.message });
+      }
+    }
+    zmien(id, { claims_json: JSON.stringify(claims) });
+
+    // 3. KFS — tylko gdy Allegro oddało dokładnie tyle, ile wynika z planu.
+    const kwotaAllegro = Number(refund.totalValue?.amount);
+    if (Number.isFinite(kwotaAllegro) && Math.abs(kwotaAllegro - plan.kwota) > 0.01) {
+      const tekst = `Allegro zwróciło ${kwotaAllegro.toFixed(2)}, plan był ${plan.kwota.toFixed(2)} — KFS do wystawienia ręcznie.`;
+      zmien(id, { kfs_status: 'do_sprawdzenia', kfs_blad: tekst });
+      return { refund: { id: refund.id, status: refund.status, kwota: kwotaAllegro }, claims, kfs: null, uwaga: tekst };
+    }
+    let kfs = null; let uwaga = null;
+    try { kfs = await wystawKfs(wiersz(id), kto); } catch (e) { uwaga = e.message; }
+    return { refund: { id: refund.id, status: refund.status, kwota: kwotaAllegro }, claims, kfs, uwaga };
+  } finally {
+    wToku.delete(id);
+  }
+}
+
+// „Ponów KFS” — gdy pieniądze już poszły, a KFS nie powstała (most leżał, Sfera odmówiła).
+async function ponowKfs(zwrotId, kto) {
+  if (!zapisWlaczony()) throw new BladAkcji('Zapis zwrotów jest wyłączony (ZWROTY_ALLEGRO_ZAPIS).', 503);
+  const id = String(zwrotId);
+  const w = wiersz(id);
+  if (!w || !w.refund_id) throw new BladAkcji('WMS nie robił zwrotu wpłaty przy tym zwrocie.');
+  if (w.kfs_status === 'ok') throw new BladAkcji(`KFS już jest: ${w.kfs_numer}.`);
+  if (wToku.has(id)) throw new BladAkcji('Ten zwrot jest właśnie obsługiwany — poczekaj chwilę.');
+  wToku.add(id);
+  try { return await wystawKfs(w, kto); } finally { wToku.delete(id); }
+}
+
+module.exports = { przygotuj, obsluz, ponowKfs, wiersz, opisAkcji, BladAkcji };

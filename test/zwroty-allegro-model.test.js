@@ -207,3 +207,79 @@ test('skrót do listy: bez danych kupującego', () => {
   assert.strictEqual(s.przewoznik, 'ZIGZAG');
   assert.strictEqual(s.pozycje.length, 2);
 });
+
+// --- przycisk „Zwróć pieniądze i wystaw KFS” (planObslugi) ---------------------------------------------
+
+const ZAM_PL = {
+  id: 'zam-1',
+  payment: { id: 'pay-1', type: 'ONLINE', provider: 'AF', paidAmount: { amount: '110.94', currency: 'PLN' } },
+  delivery: { cost: { amount: '10.95', currency: 'PLN' } },
+  lineItems: [
+    { id: 'li-a', offer: { id: '11', external: { id: 'TEF82458' } }, quantity: 1, price: { amount: '99.99', currency: 'PLN' } },
+  ],
+};
+const ZWROT_PL = {
+  id: 'zw-1', referenceNumber: '5090/2026', orderId: 'zam-1', marketplaceId: 'allegro-pl', status: 'DELIVERED',
+  items: [{ offerId: '11', quantity: 1, name: 'TEFAL', price: { amount: '99.99', currency: 'PLN' }, reason: { type: 'DONT_LIKE_IT', userComment: '' } }],
+  parcels: [{ waybill: 'A006G9EII1', carrierId: 'ALLEGRO' }],
+};
+const GT_PL = {
+  fs: { id: 7041969, numer: 'FS 128276/K4/2026', waluta: 'PLN', karta_id: 7, karta_nazwa: 'Ekajtek-PLN-Allegro-Finance' },
+  pozycje: [
+    { ob_id: 1, tw_id: 85813, symbol: 'TEF82458', nazwa: 'Tefal', tw_rodzaj: 1, lp: 1, ilosc: 1, cena_waluta: 99.99, skorygowano: 0 },
+    { ob_id: 2, tw_id: 29843, symbol: 'TRANSPORT', nazwa: 'Transport', tw_rodzaj: 2, lp: 2, ilosc: 1, cena_waluta: 10.95, skorygowano: 0 },
+  ],
+  kfs: [],
+};
+const kartaPl = (zmiany = {}) => M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: ZWROT_PL, zamowienie: ZAM_PL, refunds: [], gt: GT_PL, ...zmiany });
+
+test('plan: czysty zwrot PLN — zwrot wpłaty pozycji, wniosek o prowizję, KFS z kartą z FS i przyczyną 8', () => {
+  const k = kartaPl();
+  assert.strictEqual(k.stan, 'gotowy');
+  assert.deepStrictEqual(k.fs_dostawa, { tw_id: 29843, lp: 2, ilosc: 1, cena_waluta: 10.95, skorygowano: 0 });
+  const p = M.planObslugi(k);
+  assert.strictEqual(p.mozna, true, p.powody.join(';'));
+  assert.strictEqual(p.kwota, 99.99);
+  assert.deepStrictEqual(p.refund, { payment: { id: 'pay-1' }, order: { id: 'zam-1' }, reason: 'REFUND',
+    lineItems: [{ id: 'li-a', type: 'QUANTITY', quantity: 1 }] });
+  assert.deepStrictEqual(p.claims, [{ lineItem: { id: 'li-a' }, quantity: 1 }]);
+  assert.deepStrictEqual(p.kfs, { fs_id: 7041969, przyczyna_id: 8, platnosc_karta_id: 7, platnosc_karta_kwota: 99.99,
+    pozycje: [{ tw_id: 85813, lp: 1, ilosc_po: 0, przyczyna_id: 8 }] });
+});
+
+test('plan: z dostawą przy zwrocie całego zamówienia — delivery w zwrocie i TRANSPORT do 0 w KFS', () => {
+  const p = M.planObslugi(kartaPl(), { zDostawa: true });
+  assert.strictEqual(p.mozna, true, p.powody.join(';'));
+  assert.strictEqual(p.kwota, 110.94);
+  assert.deepStrictEqual(p.refund.delivery, { value: { amount: '10.95', currency: 'PLN' } });
+  assert.deepStrictEqual(p.kfs.pozycje[1], { tw_id: 29843, lp: 2, ilosc_po: 0, przyczyna_id: 8 });
+  assert.strictEqual(p.kfs.platnosc_karta_kwota, 110.94);
+});
+
+test('plan: dostawa przy zwrocie częściowym — odmowa', () => {
+  const zam = { ...ZAM_PL, lineItems: [{ ...ZAM_PL.lineItems[0], quantity: 2 }] };
+  const gt = { ...GT_PL, pozycje: GT_PL.pozycje.map((x) => (x.lp === 1 ? { ...x, ilosc: 2 } : x)) };
+  const k = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: ZWROT_PL, zamowienie: zam, refunds: [], gt });
+  assert.strictEqual(M.planObslugi(k).mozna, true);
+  assert.strictEqual(M.planObslugi(k).kfs.pozycje[0].ilosc_po, 1);
+  const zD = M.planObslugi(k, { zDostawa: true });
+  assert.strictEqual(zD.mozna, false);
+  assert.match(zD.powody.join(' '), /całego zamówienia/);
+});
+
+test('plan: waluta obca, uwagi, obsłużony, w drodze — bez przycisku', () => {
+  assert.match(M.planObslugi(M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: { ...ZWROT_CZ, status: 'DELIVERED' }, zamowienie: ZAM_CZ, refunds: [], gt: GT })).powody.join(' '), /tylko dla PLN/);
+  assert.match(M.planObslugi(kartaPl({ gt: { ...GT_PL, kfs: [{ numer: 'KFS 1/K4/2026' }] } })).powody.join(' '), /uwagi/);
+  assert.match(M.planObslugi(kartaPl({ refunds: [{ id: 'r', status: 'SUCCESS', totalValue: { amount: '99.99', currency: 'PLN' } }] })).powody.join(' '), /obsłużony/);
+  assert.match(M.planObslugi(kartaPl({ zwrot: { ...ZWROT_PL, status: 'IN_TRANSIT' } })).powody.join(' '), /nie jest jeszcze u nas/);
+  assert.match(M.planObslugi(kartaPl({ gt: { ...GT_PL, fs: { ...GT_PL.fs, karta_id: null } } })).powody.join(' '), /karta/);
+});
+
+test('uwagi KFS zaczynają się od payment.id, klucz WMS-ZWROT; commandId stały i w formacie UUID', () => {
+  const u = M.uwagiKfs({ platnoscId: '4755c20e-e8ab-11f1-a102-575e19c4e8ff', zwrotId: 'zw-1', numer: '5090/2026', kto: 'Kasia', kiedy: '2026-12-08 17:00' });
+  assert.ok(u.startsWith('4755c20e-e8ab-11f1-a102-575e19c4e8ff | WMS-ZWROT:zw-1 | zwrot 5090/2026'));
+  const a = M.commandIdZwrotu('zw-1'); const b = M.commandIdZwrotu('zw-1');
+  assert.strictEqual(a, b);
+  assert.match(a, /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.notStrictEqual(M.commandIdZwrotu('zw-1', 'claim:li-a'), a);
+});

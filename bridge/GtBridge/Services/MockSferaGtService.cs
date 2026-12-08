@@ -145,6 +145,18 @@ namespace GtBridge.Services
             });
         }
 
+        public Task<KfsResponse> WystawKfsAsync(KfsRequest request)
+        {
+            _logger.LogInformation("MOCK KFS: fs={Fs} pozycji={Liczba} podglad={Podglad}",
+                request.FsId, request.Pozycje.Count, request.Podglad);
+            return Task.FromResult(new KfsResponse
+            {
+                Sukces = true,
+                Podglad = request.Podglad,
+                Numer = request.Podglad ? null : $"KFS {_licznikDokumentow++}/{DateTime.Now:yyyy}/MOCK",
+            });
+        }
+
         public Task<DokumentResponse> WystawRwAsync(InwentaryzacjaDokumentRequest request)
         {
             _logger.LogInformation("MOCK RW: magazyn={Magazyn} pozycji={Liczba}", request.Magazyn, request.Pozycje.Count);

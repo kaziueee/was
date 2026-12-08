@@ -1,0 +1,167 @@
+'use strict';
+
+// Przebieg przycisku „Zwróć pieniądze i wystaw KFS” z podstawionym Allegro, mostem, GT i bazą w pamięci —
+// bez sieci i bez prawdziwych pieniędzy. Sprawdza kolejność (zwrot → prowizja → KFS), blokady i ponowienie KFS.
+
+const test = require('node:test');
+const assert = require('node:assert');
+const path = require('path');
+const { DatabaseSync } = require('node:sqlite');
+
+const M = require('../services/zwroty-allegro-model');
+
+// --- podstawki ------------------------------------------------------------------------------------------
+const db = new DatabaseSync(':memory:');
+db.exec(`CREATE TABLE zwroty_allegro (zwrot_id TEXT PRIMARY KEY, konto TEXT NOT NULL, numer TEXT, zamowienie_id TEXT, platnosc_id TEXT,
+  fs_id INTEGER, fs_numer TEXT, kwota REAL, waluta TEXT, z_dostawa INTEGER NOT NULL DEFAULT 0, refund_id TEXT, refund_status TEXT,
+  refund_blad TEXT, claims_json TEXT, kfs_json TEXT, kfs_status TEXT, kfs_numer TEXT, kfs_blad TEXT, kto TEXT,
+  utworzono DATETIME DEFAULT CURRENT_TIMESTAMP, zmieniono DATETIME DEFAULT CURRENT_TIMESTAMP)`);
+
+const stan = { wywolania: [], refundOdp: null, kfsOdp: null, podgladBrutto: 99.99, kfsWGt: [], kfsDoFs: [], obsluguje: true, karta: null };
+function podstaw(modul, exportsObj) {
+  const p = require.resolve(path.join(__dirname, '..', modul));
+  require.cache[p] = { id: p, filename: p, loaded: true, exports: exportsObj };
+}
+podstaw('db/database', db);
+podstaw('pricing/allegro', {
+  zapytanie: async (konto, sciezka, o) => {
+    stan.wywolania.push(['allegro', sciezka, o.body]);
+    if (sciezka === '/payments/refunds') { if (stan.refundOdp instanceof Error) throw stan.refundOdp; return { j: stan.refundOdp }; }
+    if (sciezka === '/order/refund-claims') return { j: { id: 'claim-1', status: 'IN_PROGRESS' } };
+    throw new Error('nieznane ' + sciezka);
+  },
+});
+podstaw('services/gt-bridge', {
+  obsluguje: async () => stan.obsluguje,
+  wystawKfs: async (b) => {
+    stan.wywolania.push(['kfs', b.podglad ? 'podglad' : 'zapis', b]);
+    if (b.podglad) return { ok: true, status: 200, dane: { naglowek: { wartosc_brutto: -stan.podgladBrutto, do_dokumentu: 'FS 1' } } };
+    return stan.kfsOdp;
+  },
+});
+podstaw('services/gt-sql', {
+  query: async (t) => ({ recordset: t.includes('dok_Uwagi LIKE') ? stan.kfsWGt : stan.kfsDoFs }),
+});
+podstaw('services/audyt', { zapisz: () => {} });
+podstaw('services/awarie', { blad: () => {} });
+podstaw('services/zwroty-allegro', {
+  zwrotPoId: async () => ({}),
+  karta: async () => stan.karta,
+});
+
+const A = require('../services/zwroty-allegro-akcje');
+
+// Karta czystego zwrotu PLN (jak w test/zwroty-allegro-model.test.js).
+const ZAM = {
+  id: 'zam-1', payment: { id: 'pay-1', type: 'ONLINE', provider: 'AF', paidAmount: { amount: '99.99', currency: 'PLN' } },
+  delivery: { cost: { amount: '0.00', currency: 'PLN' } },
+  lineItems: [{ id: 'li-a', offer: { id: '11', external: { id: 'TEF82458' } }, quantity: 1, price: { amount: '99.99', currency: 'PLN' } }],
+};
+const zwrot = (id) => ({ id, referenceNumber: 'T1/2026', orderId: 'zam-1', marketplaceId: 'allegro-pl', status: 'DELIVERED',
+  items: [{ offerId: '11', quantity: 1, name: 'TEFAL', price: { amount: '99.99', currency: 'PLN' }, reason: { type: 'NONE' } }],
+  parcels: [{ waybill: 'X1', carrierId: 'ALLEGRO' }] });
+const GT = { fs: { id: 500, numer: 'FS 1/K4/2026', waluta: 'PLN', karta_id: 7, karta_nazwa: 'Ekajtek-PLN-Allegro-Finance' },
+  pozycje: [{ ob_id: 1, tw_id: 85813, symbol: 'TEF82458', tw_rodzaj: 1, lp: 1, ilosc: 1, cena_waluta: 99.99, skorygowano: 0 }], kfs: [] };
+
+function reset(id) {
+  stan.wywolania = []; stan.podgladBrutto = 99.99; stan.kfsWGt = []; stan.kfsDoFs = []; stan.obsluguje = true;
+  stan.refundOdp = { id: 'ref-1', status: 'SUCCESS', totalValue: { amount: '99.99', currency: 'PLN' } };
+  stan.kfsOdp = { ok: true, status: 200, dane: { numer: 'KFS 9/K4/2026' } };
+  stan.karta = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: zwrot(id), zamowienie: ZAM, refunds: [], gt: GT });
+  process.env.ZWROTY_ALLEGRO_ZAPIS = '1';
+}
+
+test('bez ZWROTY_ALLEGRO_ZAPIS=1 nic nie wychodzi', async () => {
+  reset('z0'); process.env.ZWROTY_ALLEGRO_ZAPIS = '';
+  await assert.rejects(A.obsluz('EKAJTEK', 'z0', { oczekiwanaKwota: 99.99, kto: 'K' }), /wyłączony/);
+  assert.deepStrictEqual(stan.wywolania, []);
+});
+
+test('przebieg: podgląd KFS → zwrot z commandId → wniosek o prowizję → KFS z kluczem w uwagach', async () => {
+  reset('z1');
+  const r = await A.obsluz('EKAJTEK', 'z1', { oczekiwanaKwota: 99.99, kto: 'Kasia' });
+  assert.strictEqual(r.refund.id, 'ref-1');
+  assert.strictEqual(r.kfs.numer, 'KFS 9/K4/2026');
+  assert.deepStrictEqual(stan.wywolania.map((w) => w[0] + ':' + w[1]),
+    ['kfs:podglad', 'allegro:/payments/refunds', 'allegro:/order/refund-claims', 'kfs:zapis']);
+  assert.strictEqual(stan.wywolania[1][2].commandId, M.commandIdZwrotu('z1'));
+  const kfs = stan.wywolania[3][2];
+  assert.ok(kfs.uwagi.startsWith('pay-1 | WMS-ZWROT:z1'));
+  assert.strictEqual(kfs.platnosc_karta_id, 7);
+  const w = A.wiersz('z1');
+  assert.strictEqual(w.refund_id, 'ref-1');
+  assert.strictEqual(w.kfs_status, 'ok');
+});
+
+test('drugie kliknięcie po zwrocie = odmowa, bez drugiego zwrotu', async () => {
+  reset('z1');
+  await assert.rejects(A.obsluz('EKAJTEK', 'z1', { oczekiwanaKwota: 99.99, kto: 'K' }), /już obsłużył/);
+  assert.deepStrictEqual(stan.wywolania, []);
+});
+
+test('kwota z okna inna niż z planu = 409 przed zwrotem', async () => {
+  reset('z2');
+  await assert.rejects(A.obsluz('EKAJTEK', 'z2', { oczekiwanaKwota: 50, kto: 'K' }), /Kwota zmieniła się/);
+  assert.ok(!stan.wywolania.some((w) => w[1] === '/payments/refunds'));
+});
+
+test('podgląd KFS na inną kwotę niż zwrot = brak przycisku, pieniądze nie idą', async () => {
+  reset('z3'); stan.podgladBrutto = 120;
+  await assert.rejects(A.obsluz('EKAJTEK', 'z3', { oczekiwanaKwota: 99.99, kto: 'K' }), /ceny na FS różnią się/);
+  assert.ok(!stan.wywolania.some((w) => w[1] === '/payments/refunds'));
+});
+
+test('stary most bez KFS = brak przycisku', async () => {
+  reset('z4'); stan.obsluguje = false;
+  const p = await A.przygotuj('EKAJTEK', 'z4');
+  assert.strictEqual(p.plan.mozna, false);
+  assert.match(p.plan.powody[0], /nowa wersja mostu/);
+});
+
+test('Allegro odrzuca zwrot = KFS nie powstaje, błąd zapisany, można ponowić', async () => {
+  reset('z5'); stan.refundOdp = new Error('Allegro EKAJTEK POST /payments/refunds: HTTP 403 brak uprawnień');
+  await assert.rejects(A.obsluz('EKAJTEK', 'z5', { oczekiwanaKwota: 99.99, kto: 'K' }), /nie przyjęło zwrotu/);
+  assert.ok(!stan.wywolania.some((w) => w[0] === 'kfs' && w[1] === 'zapis'));
+  assert.strictEqual(A.wiersz('z5').refund_status, 'blad');
+  stan.refundOdp = { id: 'ref-5', status: 'SUCCESS', totalValue: { amount: '99.99', currency: 'PLN' } };
+  const r = await A.obsluz('EKAJTEK', 'z5', { oczekiwanaKwota: 99.99, kto: 'K' });
+  assert.strictEqual(r.refund.id, 'ref-5');
+});
+
+test('KFS odrzucona przez Sferę → pieniądze zostają, „Ponów KFS” dokańcza', async () => {
+  reset('z6'); stan.kfsOdp = { ok: false, status: 409, dane: { blad: 'Nie można zapisać dokumentu' } };
+  const r = await A.obsluz('EKAJTEK', 'z6', { oczekiwanaKwota: 99.99, kto: 'K' });
+  assert.strictEqual(r.kfs, null);
+  assert.match(r.uwaga, /Ponów KFS/);
+  assert.strictEqual(A.wiersz('z6').kfs_status, 'blad');
+  stan.kfsOdp = { ok: true, status: 200, dane: { numer: 'KFS 10/K4/2026' } };
+  const p = await A.ponowKfs('z6', 'K');
+  assert.strictEqual(p.numer, 'KFS 10/K4/2026');
+  assert.strictEqual(A.wiersz('z6').kfs_status, 'ok');
+});
+
+test('ponowienie KFS: KFS z naszym kluczem już jest w GT (zgubiona odpowiedź) — nie wystawiamy drugiej', async () => {
+  reset('z7'); stan.kfsOdp = { ok: false, status: 0, dane: null, blad: 'brak połączenia' };
+  await A.obsluz('EKAJTEK', 'z7', { oczekiwanaKwota: 99.99, kto: 'K' });
+  stan.wywolania = []; stan.kfsWGt = [{ id: 1, numer: 'KFS 11/K4/2026' }];
+  const p = await A.ponowKfs('z7', 'K');
+  assert.strictEqual(p.numer, 'KFS 11/K4/2026');
+  assert.ok(!stan.wywolania.some((w) => w[0] === 'kfs'));
+});
+
+test('ponowienie KFS: na FS jest już cudza korekta = do sprawdzenia, bez drugiej KFS', async () => {
+  reset('z8'); stan.kfsOdp = { ok: false, status: 502, dane: { blad: 'x' } };
+  await A.obsluz('EKAJTEK', 'z8', { oczekiwanaKwota: 99.99, kto: 'K' });
+  stan.wywolania = []; stan.kfsDoFs = [{ id: 2, numer: 'KFS 12/K4/2026' }];
+  await assert.rejects(A.ponowKfs('z8', 'K'), /już korekta/);
+  assert.ok(!stan.wywolania.some((w) => w[0] === 'kfs'));
+  assert.strictEqual(A.wiersz('z8').kfs_status, 'do_sprawdzenia');
+});
+
+test('Allegro zwróciło inną kwotę niż plan = KFS ręcznie (do sprawdzenia)', async () => {
+  reset('z9'); stan.refundOdp = { id: 'ref-9', status: 'SUCCESS', totalValue: { amount: '89.99', currency: 'PLN' } };
+  const r = await A.obsluz('EKAJTEK', 'z9', { oczekiwanaKwota: 99.99, kto: 'K' });
+  assert.strictEqual(r.kfs, null);
+  assert.strictEqual(A.wiersz('z9').kfs_status, 'do_sprawdzenia');
+  assert.ok(!stan.wywolania.some((w) => w[0] === 'kfs' && w[1] === 'zapis'));
+});

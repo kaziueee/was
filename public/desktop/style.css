@@ -1896,3 +1896,7 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
 .za-lista-wplat { margin: 0; padding-left: 1.1rem; }
 .za-tabela .badge, .za-tabela td:nth-child(6) { white-space: nowrap; }
 .za-konto { font-size: 0.8rem; white-space: nowrap; }
+.za-akcja { margin: 0.5rem 0; padding: 0.5rem 0.6rem; background: #eef4fb; border: 1px solid #c9dbef; border-radius: 6px; font-size: 0.92rem; }
+.za-akcja--zrobione { background: #eef7ef; border-color: #b9dcbf; }
+.za-okno-box { max-width: 680px; }
+.za-okno-dostawa { display: block; margin: 0 0 0.6rem; font-weight: bold; }

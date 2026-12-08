@@ -7,6 +7,14 @@
 const express = require('express');
 const zwroty = require('../services/zwroty-allegro');
 const M = require('../services/zwroty-allegro-model');
+const akcje = require('../services/zwroty-allegro-akcje');
+const auth = require('../services/auth');
+
+// Przyciski z pieniędzmi i dokumentami — tylko biuro i admin (decyzja usera 08.12: „na razie biuro desktop”).
+// Odczyt zostaje dla magazyniera (Zebra).
+const tylkoBiuro = auth.wymagajRoli('admin', 'biuro');
+// Co WMS już zrobił przy zwrocie (tabela zwroty_allegro) — dokładane do każdej karty.
+const zAkcja = (k) => (k && k.id ? { ...k, akcja: akcje.opisAkcji(akcje.wiersz(k.id)) } : k);
 
 const router = express.Router();
 
@@ -27,7 +35,7 @@ router.get('/szukaj', async (req, res) => {
     const trafienia = await zwroty.szukaj(kod);
     if (trafienia.length > 0 && trafienia.length <= 3) {
       const karty = await Promise.all(trafienia.map((t) => zwroty.karta(t.konto, t.zwrot)));
-      return res.json({ kod, karty });
+      return res.json({ kod, karty: karty.map(zAkcja) });
     }
     res.json({ kod, karty: [], lista: trafienia.map((t) => M.skrotZwrotu(t.konto, t.zwrot)) });
   } catch (e) { blad(res, e); }
@@ -36,7 +44,11 @@ router.get('/szukaj', async (req, res) => {
 // GET /lista — zwroty „dostarczone do nas”, „w drodze” i „nadane” z obu kont (60 dni).
 // ?szczegoly=1 (desktop): dostarczone z pełną kartą (FS, KFS, zwroty wpłat) — kilka sekund.
 router.get('/lista', async (req, res) => {
-  try { res.json(await zwroty.lista(undefined, { szczegoly: req.query.szczegoly === '1' })); } catch (e) { blad(res, e); }
+  try {
+    const l = await zwroty.lista(undefined, { szczegoly: req.query.szczegoly === '1' });
+    for (const z of l.zwroty) { if (z.karta) z.karta = zAkcja(z.karta); z.akcja = akcje.opisAkcji(akcje.wiersz(z.id)); }
+    res.json(l);
+  } catch (e) { blad(res, e); }
 });
 
 // GET /:konto/:id — karta jednego zwrotu (wejście z listy).
@@ -44,8 +56,34 @@ router.get('/:konto/:id', async (req, res) => {
   try {
     const konto = String(req.params.konto).toUpperCase();
     const zwrot = await zwroty.zwrotPoId(konto, req.params.id);
-    res.json({ karty: [await zwroty.karta(konto, zwrot)] });
+    res.json({ karty: [zAkcja(await zwroty.karta(konto, zwrot))] });
   } catch (e) { blad(res, e); }
+});
+
+// GET /:konto/:id/plan?z_dostawa=1 — co zrobi przycisk: kwota zwrotu, pozycje KFS, karta, podgląd KFS w Sferze.
+// Bez zapisu (podgląd KFS = zamknięty bez zapisu). Okno potwierdzenia na desktopie.
+router.get('/:konto/:id/plan', tylkoBiuro, async (req, res) => {
+  try {
+    const konto = String(req.params.konto).toUpperCase();
+    const w = await akcje.przygotuj(konto, req.params.id, { zDostawa: req.query.z_dostawa === '1' });
+    res.json({ karta: zAkcja(w.karta), plan: w.plan, podglad: w.podglad, zapis_wlaczony: w.zapis_wlaczony });
+  } catch (e) { blad(res, e); }
+});
+
+// POST /:konto/:id/obsluz {z_dostawa, oczekiwana_kwota} — zwrot wpłaty w Allegro + wnioski o prowizję + KFS.
+router.post('/:konto/:id/obsluz', tylkoBiuro, async (req, res) => {
+  try {
+    const konto = String(req.params.konto).toUpperCase();
+    const wynik = await akcje.obsluz(konto, req.params.id, {
+      zDostawa: req.body?.z_dostawa === true, oczekiwanaKwota: req.body?.oczekiwana_kwota, kto: req.uzytkownik?.imie || null,
+    });
+    res.json(wynik);
+  } catch (e) { res.status(e.wms ? e.status : 502).json({ blad: e.message, ...(e.dane || {}) }); }
+});
+
+// POST /:konto/:id/kfs — „Ponów KFS”, gdy pieniądze już poszły, a korekta nie powstała.
+router.post('/:konto/:id/kfs', tylkoBiuro, async (req, res) => {
+  try { res.json(await akcje.ponowKfs(req.params.id, req.uzytkownik?.imie || null)); } catch (e) { blad(res, e); }
 });
 
 module.exports = router;

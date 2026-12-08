@@ -141,6 +141,15 @@ namespace GtBridge.Controllers
             return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
         }
 
+        // POST /api/kfs - korekta istniejacej FS (zwroty Allegro: services/zwroty-allegro-akcje.js). Odmowa = 409, awaria = 502.
+        [HttpPost("kfs")]
+        public async Task<ActionResult<KfsResponse>> Kfs([FromBody] KfsRequest request)
+        {
+            var wynik = await _sfera.WystawKfsAsync(request);
+            if (wynik.Sukces) return Ok(wynik);
+            return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
+        }
+
         [HttpPost("lok")]
         public async Task<ActionResult<DokumentResponse>> Lok([FromBody] LokRequest request)
         {

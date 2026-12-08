@@ -263,9 +263,11 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt }) {
     pozycje,
     kwoty,
     wplaty,
-    platnosc: platnosc ? { typ: platnosc.type || null, operator: platnosc.provider || null } : null,
+    platnosc: platnosc ? { id: platnosc.id || null, typ: platnosc.type || null, operator: platnosc.provider || null } : null,
     dane_do_przelewu: !!zwrot?.refund?.bankAccount,
     fs: fs ? { id: fs.id, numer: fs.numer, data: fs.data, waluta: fs.waluta, karta_id: fs.karta_id, karta_nazwa: fs.karta_nazwa } : null,
+    // Pozycja transportu na FS (usługa TRANSPORT) — potrzebna, gdy zwracamy też koszt dostawy (KFS zdejmuje ją do 0).
+    fs_dostawa: fs ? dostawaNaFs(gt?.pozycje) : null,
     kfs: gt ? (gt.kfs || []) : null,
     karta_oczekiwana: karta,
     gt_ok: !!gt,
@@ -290,7 +292,96 @@ function skrotZwrotu(konto, z) {
   };
 }
 
+// Pozycja dostawy na FS: usługa (tw_Rodzaj 2) — w FS z Allegro to „TRANSPORT” (tw_Id 29843). Gdy usług jest
+// kilka, bierzemy TRANSPORT; bez niego nie zgadujemy.
+function dostawaNaFs(pozycjeFs) {
+  const uslugi = (pozycjeFs || []).filter((p) => p.tw_rodzaj === 2 && Number(p.ilosc) > 0);
+  const t = uslugi.find((p) => normSymbol(p.symbol) === 'TRANSPORT') || (uslugi.length === 1 ? uslugi[0] : null);
+  return t ? { tw_id: t.tw_id, lp: t.lp, ilosc: Number(t.ilosc) || 0, cena_waluta: t.cena_waluta != null ? Number(t.cena_waluta) : null,
+    skorygowano: Number(t.skorygowano) || 0 } : null;
+}
+
+// --- przycisk „Zwróć pieniądze i wystaw KFS” (etap 2, desktop, biuro) --------------------------------------
+
+const PRZYCZYNA_ZWROT_TOWARU = 8;       // sl_PrzyczynaKorekty „zwrot towaru” — tak biuro wystawia KFS do Allegro
+// Na start tylko PLN: przy walutach KFS ma kwotę karty w walucie dokumentu, a wartości z podglądu Sfery
+// jeszcze nie sprawdziliśmy na CZK/EUR/HUF (test Z_KAJTEK 27.11 był w RON). Waluta obca = do biura.
+const WALUTY_PRZYCISKU = new Set(['PLN']);
+
+// Plan obsługi zwrotu z karty (kartaZwrotu). Nic nie wysyła — zwraca, co trzeba zrobić, albo listę powodów,
+// dla których przycisku nie ma (wtedy biuro robi to ręcznie jak dotąd). Kwoty liczymy z zamówienia Allegro,
+// nie z ekranu; KFS wybiera pozycje FS z dopasowania (symbol / SKU-n / cena).
+//   zDostawa — biuro zaznaczyło zwrot kosztu dostawy (ma sens tylko przy zwrocie całego zamówienia).
+function planObslugi(karta, { zDostawa = false } = {}) {
+  const powody = [];
+  if (!karta) return { mozna: false, powody: ['Brak danych zwrotu.'] };
+  if (karta.status !== 'DELIVERED') powody.push('Paczka nie jest jeszcze u nas (Allegro: ' + (karta.status_opis || karta.status) + ').');
+  if (karta.stan !== 'gotowy') powody.push(karta.stan === 'obsluzony' ? 'Zwrot jest już obsłużony.' : 'Zwrot ma uwagi — do ręcznej obsługi.');
+  if (!karta.platnosc?.id || karta.platnosc?.typ !== 'ONLINE') powody.push('Płatność nie przez Allegro Finanse — zwrot poza przyciskiem.');
+  if (!karta.zamowienie_id) powody.push('Brak numeru zamówienia.');
+  const waluta = karta.kwoty?.waluta;
+  if (!WALUTY_PRZYCISKU.has(waluta)) powody.push(`Waluta ${waluta || '?'} — na razie przycisk tylko dla PLN.`);
+  if (!karta.fs?.id) powody.push('Brak FS do korekty.');
+  else {
+    if (!karta.fs.karta_id) powody.push('FS bez formy płatności „karta” — KFS nie dostałaby karty.');
+    if (karta.fs.waluta && karta.fs.waluta !== waluta) powody.push(`Waluta FS (${karta.fs.waluta}) inna niż zamówienia (${waluta}).`);
+  }
+  const pozycje = karta.pozycje || [];
+  if (!pozycje.length) powody.push('Zwrot bez pozycji.');
+  for (const p of pozycje) {
+    if (!p.line_item_id) powody.push(`${p.nazwa}: nie znalazłem pozycji w zamówieniu Allegro.`);
+    if (!p.fs) powody.push(`${p.sku || p.nazwa}: nie ma tego towaru na FS.`);
+    else if (!(p.ilosc > 0) || p.ilosc > p.fs.ilosc - p.fs.skorygowano) powody.push(`${p.fs.symbol}: zwrot ${p.ilosc} szt., a na FS do skorygowania ${p.fs.ilosc - p.fs.skorygowano}.`);
+    if (!(p.cena > 0)) powody.push(`${p.sku || p.nazwa}: brak ceny w zamówieniu.`);
+  }
+  const dostawa = zDostawa && karta.kwoty?.caly && karta.kwoty?.dostawa > 0 ? zaokr(karta.kwoty.dostawa) : 0;
+  if (zDostawa && !karta.kwoty?.caly) powody.push('Koszt dostawy zwracamy tylko przy zwrocie całego zamówienia.');
+  if (dostawa > 0 && (!karta.fs_dostawa || karta.fs_dostawa.skorygowano >= karta.fs_dostawa.ilosc)) powody.push('Na FS nie ma pozycji transportu do skorygowania.');
+  if (powody.length) return { mozna: false, powody };
+
+  const towary = zaokr(pozycje.reduce((s, p) => s + p.cena * p.ilosc, 0));
+  const kwota = zaokr(towary + dostawa);
+  const refund = {
+    payment: { id: karta.platnosc.id },
+    order: { id: karta.zamowienie_id },
+    reason: 'REFUND',
+    lineItems: pozycje.map((p) => ({ id: p.line_item_id, type: 'QUANTITY', quantity: p.ilosc })),
+    ...(dostawa > 0 ? { delivery: { value: { amount: dostawa.toFixed(2), currency: waluta } } } : {}),
+  };
+  const kfsPozycje = pozycje.map((p) => ({ tw_id: p.fs.tw_id, lp: p.fs.lp, ilosc_po: p.fs.ilosc - p.ilosc, przyczyna_id: PRZYCZYNA_ZWROT_TOWARU }));
+  if (dostawa > 0) kfsPozycje.push({ tw_id: karta.fs_dostawa.tw_id, lp: karta.fs_dostawa.lp, ilosc_po: 0, przyczyna_id: PRZYCZYNA_ZWROT_TOWARU });
+  return {
+    mozna: true,
+    powody: [],
+    kwota, towary, dostawa, waluta,
+    refund,
+    claims: pozycje.map((p) => ({ lineItem: { id: p.line_item_id }, quantity: p.ilosc })),
+    kfs: {
+      fs_id: Number(karta.fs.id),
+      przyczyna_id: PRZYCZYNA_ZWROT_TOWARU,
+      pozycje: kfsPozycje,
+      platnosc_karta_id: Number(karta.fs.karta_id),
+      platnosc_karta_kwota: kwota,
+    },
+  };
+}
+
+// Uwagi KFS: payment.id na początku — tak jak w KFS wystawianych ręcznie (Subiekt przepisuje je z FS),
+// żeby nic, co czyta pierwsze 36 znaków, nie zauważyło różnicy; dalej klucz WMS-ZWROT do idempotencji.
+const kluczKfs = (zwrotId) => `WMS-ZWROT:${zwrotId}`;
+function uwagiKfs({ platnoscId, zwrotId, numer, kto, kiedy }) {
+  return [platnoscId, kluczKfs(zwrotId), `zwrot ${numer || ''}`.trim(), kto || '', kiedy || ''].filter(Boolean).join(' | ').slice(0, 500);
+}
+
+// commandId Allegro (UUID) wyliczany z id zwrotu — ponowione kliknięcie albo zgubiona odpowiedź nie zrobi
+// drugiego zwrotu pieniędzy: Allegro przy tym samym commandId oddaje ten sam zwrot.
+function commandIdZwrotu(zwrotId, rodzaj = 'refund') {
+  const h = require('crypto').createHash('sha1').update(`wms-zwrot:${rodzaj}:${zwrotId}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 module.exports = {
   STATUSY, POWODY, POWODY_WADA, RYNKI,
   kandydaciKodu, wygladaNaNumerZwrotu, dopasujPozycje, kwotyZwrotu, zwrotyWplat, oczekiwanaKarta, kartaZwrotu, skrotZwrotu,
+  dostawaNaFs, planObslugi, uwagiKfs, kluczKfs, commandIdZwrotu, PRZYCZYNA_ZWROT_TOWARU,
 };

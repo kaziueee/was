@@ -104,6 +104,7 @@ namespace GtBridge.Services
         private const int DokumentStatusWywolany = 1;    // SubiektDokumentStatusEnum.gtaSubiektDokumentStatusWywolany
         private const int SubiektDokumentMM = -27;       // SubiektDokumentEnum.gtaSubiektDokumentMM (0xFFFFFFE5)
         private const int SubiektDokumentZK = -8;        // SubiektDokumentEnum.gtaSubiektDokumentZK (0xFFFFFFF8)
+        private const int SubiektDokumentKFS = -26;      // SubiektDokumentEnum.gtaSubiektDokumentKFS (0xFFFFFFE6)
         private const int DokTypZK = 16;                 // dok__Dokument.dok_Typ ZK - tak oddaje go SuDokument.Typ po Wczytaj
 
         // Laczy sie z Subiektem GT przez Sfere (obiekt InsERT.GT -> Subiekt). Uruchamia
@@ -738,6 +739,189 @@ namespace GtBridge.Services
         }
 
         // Odmowa ZK z powodu danych wykrytych przez most przed Sfera (brak pozycji, ilosc <= 0).
+        // Korekta (KFS) do istniejacej FS przez Sfere - schemat z gta.chm (SuDokument.NaPodstawie,
+        // przyklad 7): Dokumenty.Dodaj(gtaSubiektDokumentKFS) -> NaPodstawie(dok_Id FS) -> Sfera
+        // wczytuje wszystkie pozycje FS jako "przed korekta" (tylko do odczytu), a my ustawiamy na
+        // wybranych IloscJmPoKorekcie / CenaNettoPrzedRabatemPoKorekcie / PrzyczynaKorektyId.
+        // Magazyn, kontrahent, waluta i kurs przychodza z FS - niczego tu nie przestawiamy.
+        // Skutek magazynowy (PZ zwrotu przy zmniejszeniu ilosci) robi Subiekt sam przy Zapisz.
+        // Zerwania nie powtarzamy - skrypt przed ponowieniem szuka KFS po kluczu "WMS-KFS:" w uwagach.
+        public Task<KfsResponse> WystawKfsAsync(KfsRequest request)
+        {
+            var etykieta = $"KFS do fs={request.FsId} pozycji={request.Pozycje.Count} [{request.Uwagi}]" + (request.Podglad ? " [PODGLAD]" : "");
+            var zegar = Stopwatch.StartNew();
+            Dziennik.Zapisz("kfs", $"START {etykieta}");
+            try
+            {
+                if (request.FsId <= 0) throw new OdmowaZk("Brak faktury do korekty.");
+                if (request.Pozycje.Count == 0) throw new OdmowaZk("Korekta bez pozycji.");
+                foreach (var p in request.Pozycje)
+                {
+                    int wskazan = (p.TwId > 0 ? 1 : 0) + (p.UslugaJednorazowa ? 1 : 0) + (p.Lp > 0 && !(p.TwId > 0) && !p.UslugaJednorazowa ? 1 : 0);
+                    if (wskazan != 1 || (p.IloscPo is null && p.CenaNettoPo is null) || p.IloscPo < 0 || p.CenaNettoPo < 0)
+                        throw new OdmowaZk($"Zla pozycja korekty: {OpisPozycji(p)} ilosc_po={p.IloscPo} cena_po={p.CenaNettoPo}.");
+                }
+                if ((request.PlatnoscKartaId is null) != (request.PlatnoscKartaKwota is null) || request.PlatnoscKartaKwota < 0)
+                    throw new OdmowaZk("Platnosc karta: podaj razem platnosc_karta_id i platnosc_karta_kwota (>= 0).");
+
+                var odpowiedz = NaWatkuSta(() =>
+                {
+                    dynamic? dok = null;
+                    dynamic subiekt = Polacz();
+                    try
+                    {
+                        dok = subiekt.Dokumenty.Dodaj(SubiektDokumentKFS);
+                        dok.NaPodstawie(request.FsId);
+
+                        int liczba = (int)dok.Pozycje.Liczba;
+                        var uzyte = new HashSet<int>();
+                        foreach (var p in request.Pozycje)
+                        {
+                            var pasujace = new List<int>();
+                            for (int i = 1; i <= liczba; i++)
+                            {
+                                dynamic e = dok.Pozycje.Element(i);
+                                if (p.TwId > 0 && JakoInt((object)e.TowarId) != p.TwId) continue;
+                                if (p.UslugaJednorazowa && !(bool)e.UslugaJednorazowa) continue;
+                                if (p.Lp.HasValue && JakoInt((object)e.Lp) != p.Lp.Value) continue;
+                                pasujace.Add(i);
+                            }
+                            if (pasujace.Count == 0)
+                                throw new OdmowaZk($"Na FS nie ma pozycji {OpisPozycji(p)}.");
+                            if (pasujace.Count > 1)
+                                throw new OdmowaZk($"{OpisPozycji(p)} pasuje do {pasujace.Count} pozycji FS - podaj lp.");
+                            if (!uzyte.Add(pasujace[0]))
+                                throw new OdmowaZk($"Pozycja {OpisPozycji(p)} podana dwa razy.");
+
+                            dynamic poz = dok.Pozycje.Element(pasujace[0]);
+                            if (p.IloscPo.HasValue)
+                            {
+                                if (p.IloscPo.Value > (decimal)(double)poz.IloscJm)
+                                    throw new OdmowaZk($"{OpisPozycji(p)}: ilosc po korekcie {p.IloscPo} wieksza niz na FS ({(double)poz.IloscJm}).");
+                                poz.IloscJmPoKorekcie = (double)p.IloscPo.Value;
+                            }
+                            if (p.CenaNettoPo.HasValue) poz.CenaNettoPrzedRabatemPoKorekcie = (double)p.CenaNettoPo.Value;
+                            var przyczyna = p.PrzyczynaId ?? request.PrzyczynaId;
+                            if (przyczyna.HasValue) poz.PrzyczynaKorektyId = przyczyna.Value;
+                        }
+                        dok.Przelicz();
+
+                        if (request.PlatnoscKartaId.HasValue)
+                        {
+                            dok.PlatnoscKartaId = request.PlatnoscKartaId.Value;
+                            dok.PlatnoscKartaKwota = (double)request.PlatnoscKartaKwota!.Value;
+                        }
+                        if (!string.IsNullOrEmpty(request.Uwagi)) dok.Uwagi = request.Uwagi;
+
+                        var wynik = new KfsResponse { Sukces = true, Podglad = request.Podglad };
+                        OdczytajKfs(dok, wynik);
+
+                        if (request.Podglad)
+                        {
+                            Dziennik.Zapisz("kfs", $"PODGLAD bez zapisu :: {etykieta}");
+                        }
+                        else
+                        {
+                            dok.Zapisz();
+                            wynik.Numer = (string)dok.NumerPelny;
+                        }
+                        return wynik;
+                    }
+                    catch (Exception ex) when (CzyZerwanie(ex))
+                    {
+                        PorzucSesje("zerwana przy KFS");
+                        dok = null;
+                        throw;
+                    }
+                    finally
+                    {
+                        if (dok != null) { try { dok.Zamknij(); } catch { /* zamykamy mimo bledu */ } }
+                    }
+                }, etykieta);
+
+                _stan.ZapiszOk(request.Podglad ? "Podglad KFS" : $"KFS {odpowiedz.Numer}");
+                Dziennik.Zapisz("kfs", $"OK {odpowiedz.Numer ?? "-"} po {zegar.ElapsedMilliseconds} ms :: {etykieta}");
+                return Task.FromResult(odpowiedz);
+            }
+            catch (Exception ex)
+            {
+                bool biznesowy = ex is OdmowaZk || CzyBiznesowy(ex);
+                var blad = ex is OdmowaZk ? ex.Message : OpisBledu(ex);
+                if (biznesowy) _stan.ZapiszOdmowa($"KFS odrzucone: {blad}");
+                else _stan.ZapiszBlad($"KFS: {blad}");
+                Dziennik.Zapisz("kfs", $"{(biznesowy ? "ODMOWA" : "BLAD")} po {zegar.ElapsedMilliseconds} ms :: {etykieta} :: {blad} :: {ex.GetType().Name}"
+                    + (ex is COMException c ? $" HRESULT=0x{(uint)c.ErrorCode:X8}" : "") + $" :: {ex.Message}");
+                return Task.FromResult(new KfsResponse
+                {
+                    Sukces = false,
+                    Podglad = request.Podglad,
+                    Blad = blad,
+                    Rodzaj = biznesowy ? "biznesowy" : "techniczny",
+                });
+            }
+        }
+
+        private static string OpisPozycji(KfsPozycja p) =>
+            (p.TwId > 0 ? $"tw_Id={p.TwId}" : p.UslugaJednorazowa ? "usluga jednorazowa" : "") + (p.Lp.HasValue ? $" Lp={p.Lp}" : "");
+
+        // Atrybuty pozycji korekty bywaja puste (DBNull) - np. TowarId na pozycji bez towaru.
+        private static int? JakoInt(object? v) =>
+            v is null || v is DBNull ? null : Convert.ToInt32(v);
+
+        private static void OdczytajKfs(dynamic dok, KfsResponse wynik)
+        {
+            static object? Bezp(Func<object?> f)
+            {
+                try { return f(); } catch (Exception e) { return $"! {e.Message}"; }
+            }
+
+            wynik.Naglowek["typ"] = Bezp(() => (object?)dok.Typ);
+            wynik.Naglowek["do_dokumentu"] = Bezp(() => (object?)dok.DoDokumentuNumerPelny);
+            wynik.Naglowek["do_dokumentu_id"] = Bezp(() => (object?)dok.DoDokumentuId);
+            wynik.Naglowek["kontrahent_id"] = Bezp(() => (object?)dok.KontrahentId);
+            wynik.Naglowek["magazyn_id"] = Bezp(() => (object?)dok.MagazynNadawczyId);
+            wynik.Naglowek["waluta"] = Bezp(() => (object?)dok.WalutaSymbol);
+            wynik.Naglowek["kurs"] = Bezp(() => (object?)dok.WalutaKurs);
+            wynik.Naglowek["data_wystawienia"] = Bezp(() => (object?)dok.DataWystawienia);
+            wynik.Naglowek["ujecie_korekty_typ"] = Bezp(() => (object?)dok.UjecieKorektyTyp);
+            wynik.Naglowek["wystawil"] = Bezp(() => (object?)dok.Wystawil);
+            wynik.Naglowek["wartosc_netto"] = Bezp(() => (object?)dok.WartoscNetto);
+            wynik.Naglowek["wartosc_brutto"] = Bezp(() => (object?)dok.WartoscBrutto);
+            wynik.Naglowek["wartosc_vat"] = Bezp(() => (object?)dok.WartoscVat);
+            wynik.Naglowek["numer"] = Bezp(() => (object?)dok.NumerPelny);
+            wynik.Naglowek["kwota_do_zaplaty"] = Bezp(() => (object?)dok.KwotaDoZaplaty);
+            wynik.Naglowek["platnosc_karta_id"] = Bezp(() => (object?)dok.PlatnoscKartaId);
+            wynik.Naglowek["platnosc_karta_kwota"] = Bezp(() => (object?)dok.PlatnoscKartaKwota);
+            wynik.Naglowek["platnosc_gotowka_kwota"] = Bezp(() => (object?)dok.PlatnoscGotowkaKwota);
+            wynik.Naglowek["platnosc_kredyt_kwota"] = Bezp(() => (object?)dok.PlatnoscKredytKwota);
+            wynik.Naglowek["platnosc_przelew_kwota"] = Bezp(() => (object?)dok.PlatnoscPrzelewKwota);
+
+            int liczba = 0;
+            try { liczba = (int)dok.Pozycje.Liczba; } catch { /* zostaje 0 */ }
+            for (int i = 1; i <= liczba; i++)
+            {
+                dynamic p = dok.Pozycje.Element(i);
+                wynik.Pozycje.Add(new Dictionary<string, object?>
+                {
+                    ["lp"] = Bezp(() => (object?)p.Lp),
+                    ["usluga_jednorazowa"] = Bezp(() => (object?)p.UslugaJednorazowa),
+                    ["opis"] = Bezp(() => (object?)p.Opis),
+                    ["tw_id"] = Bezp(() => (object?)p.TowarId),
+                    ["symbol"] = Bezp(() => (object?)p.TowarSymbol),
+                    ["ilosc"] = Bezp(() => (object?)p.IloscJm),
+                    ["ilosc_po"] = Bezp(() => (object?)p.IloscJmPoKorekcie),
+                    ["cena_netto"] = Bezp(() => (object?)p.CenaNettoPrzedRabatem),
+                    ["cena_netto_po"] = Bezp(() => (object?)p.CenaNettoPrzedRabatemPoKorekcie),
+                    ["wartosc_netto"] = Bezp(() => (object?)p.WartoscNettoPoRabacie),
+                    ["wartosc_netto_po"] = Bezp(() => (object?)p.WartoscNettoPoRabaciePoKorekcie),
+                    ["vat_procent"] = Bezp(() => (object?)p.VatProcent),
+                    ["przyczyna_id"] = Bezp(() => (object?)p.PrzyczynaKorektyId),
+                    ["magazyn_id"] = Bezp(() => (object?)p.MagazynId),
+                });
+            }
+        }
+
+
         private sealed class OdmowaZk : Exception
         {
             public OdmowaZk(string komunikat) : base(komunikat) { }

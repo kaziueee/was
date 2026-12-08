@@ -54,6 +54,14 @@ function zaPodepnij() {
     try { localStorage.setItem('za-filtr', zaFiltr); } catch { /* bez pamięci */ }
     zaRenderTabela();
   });
+  el('za-szczegoly').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-za]');
+    if (!b) return;
+    if (b.dataset.za === 'obsluz') zaOtworzOkno(b.dataset.konto, b.dataset.id);
+    if (b.dataset.za === 'kfs') zaPonowKfs(b.dataset.konto, b.dataset.id, b);
+  });
+  el('za-okno-anuluj').addEventListener('click', zaZamknijOkno);
+  el('za-okno-ok').addEventListener('click', zaWykonaj);
   el('za-szukaj').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     const kod = e.target.value.trim();
@@ -182,6 +190,7 @@ function zaHtmlKarty(k) {
     + `<div class="za-karta-nagl"><h3>Zwrot ${zaEsc(k.numer || '')}</h3><span class="badge ${stanKl}">${zaEsc(stanTxt)}</span></div>`
     + `<p class="za-szary">${zaEsc(ZA_KONTA[k.konto] || k.konto)} · Allegro ${zaEsc(k.rynek || '')} · ${zaEsc(k.status_opis)} · zgłoszony ${zaData(k.utworzony)}</p>`
     + (k.ostrzezenia.length ? `<ul class="za-ostrzezenia">${k.ostrzezenia.map((o) => `<li>${zaEsc(o.tekst)}</li>`).join('')}</ul>` : '')
+    + zaHtmlAkcji(k)
     + `<div class="za-pozycje">${pozycje}</div>`
     + `<dl class="za-dl">`
     + `<dt>Do zwrotu za towar</dt><dd><strong>${zaKw(k.kwoty.towary)} ${zaEsc(w)}</strong>${k.kwoty.zaplacono != null ? ` <span class="za-szary">(zapłacone ${zaKw(k.kwoty.zaplacono)})</span>` : ''}</dd>`
@@ -197,4 +206,126 @@ function zaHtmlKarty(k) {
 
 function zaRenderSzczegoly(karty) {
   el('za-szczegoly').innerHTML = karty.map(zaHtmlKarty).join('');
+}
+
+// --- przyciski: zwrot pieniędzy + KFS (biuro, decyzja usera 08.12) -------------------------------------------
+// Front tylko pokazuje i pyta. Co da się zrobić i za ile, liczy backend (GET …/plan); POST …/obsluz liczy to
+// jeszcze raz i odmawia, gdy kwota różni się od tej z okna.
+
+const zaBiuro = () => ['admin', 'biuro'].includes((window.WMS && WMS.user() && WMS.user().rola) || '');
+let zaOkno = null;   // { konto, id, zDostawa, plan, karta }
+
+function zaHtmlAkcji(k) {
+  if (!zaBiuro()) return '';
+  const a = k.akcja;
+  const dane = `data-konto="${zaEsc(k.konto)}" data-id="${zaEsc(k.id)}"`;
+  if (a && a.refund_status && a.refund_status !== 'start' && a.refund_status !== 'blad') {
+    const claimsOk = (a.claims || []).filter((c) => c.ok).length;
+    const kfs = a.kfs_status === 'ok' ? `KFS ${zaEsc(a.kfs_numer)}`
+      : a.kfs_status === 'blad' ? `<span class="za-wada">KFS nie powstała: ${zaEsc(a.kfs_blad || '')}</span>`
+      : a.kfs_status === 'do_sprawdzenia' ? `<span class="za-ostrz">${zaEsc(a.kfs_blad || 'KFS do sprawdzenia')}</span>` : 'KFS w toku';
+    return `<div class="za-akcja za-akcja--zrobione">WMS: zwrot wpłaty ${zaKw(a.kwota)} ${zaEsc(a.waluta || '')} (${zaEsc(a.refund_status)})`
+      + ` · prowizja: ${claimsOk}/${(a.claims || []).length} wniosków · ${kfs}`
+      + `<span class="za-szary"> · ${zaEsc(a.kto || '')}</span>`
+      + (a.kfs_status === 'blad' ? ` <button type="button" class="btn btn-small" data-za="kfs" ${dane}>Ponów KFS</button>` : '')
+      + `</div>`;
+  }
+  if (k.status !== 'DELIVERED' || k.stan !== 'gotowy') return '';
+  return `<div class="za-akcja">`
+    + (a && a.refund_blad ? `<div class="za-wada">Poprzednia próba: ${zaEsc(a.refund_blad)}</div>` : '')
+    + `<button type="button" class="btn btn-primary" data-za="obsluz" ${dane}>Zwróć pieniądze i wystaw KFS…</button></div>`;
+}
+
+function zaZamknijOkno() { el('za-okno').classList.add('hidden'); zaOkno = null; }
+
+async function zaOtworzOkno(konto, id) {
+  zaOkno = { konto, id, zDostawa: false, plan: null, karta: null, gotowe: false };
+  el('za-okno').classList.remove('hidden');
+  el('za-okno-ok').textContent = 'Zwróć pieniądze i wystaw KFS';
+  await zaWczytajPlan();
+}
+
+async function zaWczytajPlan() {
+  const o = zaOkno; if (!o) return;
+  el('za-okno-tresc').innerHTML = '<p class="hint">Liczę i sprawdzam KFS w Subiekcie (podgląd, bez zapisu)…</p>';
+  el('za-okno-ok').disabled = true;
+  try {
+    const d = await api(`/api/zwroty-allegro/${encodeURIComponent(o.konto)}/${encodeURIComponent(o.id)}/plan${o.zDostawa ? '?z_dostawa=1' : ''}`);
+    if (zaOkno !== o) return;
+    o.plan = d.plan; o.karta = d.karta;
+    zaRenderOkno(d);
+  } catch (e) {
+    if (zaOkno === o) el('za-okno-tresc').innerHTML = `<p class="komunikat blad">${zaEsc(e.message)}</p>`;
+  }
+}
+
+function zaRenderOkno(d) {
+  const { plan, karta, podglad } = d;
+  const w = plan.waluta || karta.kwoty?.waluta || '';
+  el('za-okno-tytul').textContent = `Zwrot ${karta.numer || ''} — ${ZA_KONTA[karta.konto] || karta.konto}`;
+  const dostawaMozliwa = karta.kwoty?.caly && karta.kwoty?.dostawa > 0;
+  const chk = dostawaMozliwa
+    ? `<label class="za-okno-dostawa"><input type="checkbox" id="za-okno-dostawa"${zaOkno.zDostawa ? ' checked' : ''}> Oddaj też koszt dostawy ${zaKw(karta.kwoty.dostawa)} ${zaEsc(w)} (zwrot całego zamówienia)</label>` : '';
+  if (!plan.mozna) {
+    el('za-okno-tresc').innerHTML = chk + `<p class="komunikat blad">Przycisk nie zrobi tego zwrotu:</p><ul class="za-ostrzezenia">${plan.powody.map((x) => `<li>${zaEsc(x)}</li>`).join('')}</ul>`
+      + '<p class="hint">Zwróć pieniądze w Sales Center i wystaw KFS w Subiekcie jak dotąd.</p>';
+  } else {
+    const poz = karta.pozycje.map((p) => `<li>${zaEsc(p.fs?.symbol || p.sku)} — ${p.ilosc} szt. × ${zaKw(p.cena)} ${zaEsc(w)}</li>`).join('');
+    el('za-okno-tresc').innerHTML = chk
+      + `<dl class="za-dl">`
+      + `<dt>Zwrot wpłaty</dt><dd><strong>${zaKw(plan.kwota)} ${zaEsc(w)}</strong> <span class="za-szary">(towar ${zaKw(plan.towary)}${plan.dostawa ? ` + dostawa ${zaKw(plan.dostawa)}` : ''}) · Allegro, ${zaEsc(karta.platnosc?.operator || '')}</span></dd>`
+      + `<dt>Pozycje</dt><dd><ul class="za-lista-wplat">${poz}</ul></dd>`
+      + `<dt>Prowizja</dt><dd>wniosek o zwrot prowizji na ${plan.claims.length} poz.</dd>`
+      + `<dt>KFS</dt><dd>do ${zaEsc(karta.fs?.numer || '')}, przyczyna „zwrot towaru”, karta ${zaEsc(karta.fs?.karta_nazwa || '')} ${zaKw(plan.kfs.platnosc_karta_kwota)} ${zaEsc(w)}`
+      + `${podglad?.wartosc_brutto != null ? ` <span class="za-szary">(podgląd Subiekta: ${zaKw(podglad.wartosc_brutto)})</span>` : ''}</dd>`
+      + `</dl>`
+      + (d.zapis_wlaczony ? '<p class="hint">Pieniądze trafią do klienta od razu — tego nie da się cofnąć z WMS.</p>'
+        : '<p class="komunikat blad">Zapis wyłączony na serwerze (ZWROTY_ALLEGRO_ZAPIS) — to tylko podgląd.</p>');
+    el('za-okno-ok').disabled = !d.zapis_wlaczony;
+  }
+  const c = el('za-okno-dostawa');
+  if (c) c.addEventListener('change', () => { zaOkno.zDostawa = c.checked; zaWczytajPlan(); });
+}
+
+async function zaWykonaj() {
+  const o = zaOkno; if (!o) return;
+  if (o.gotowe) { zaZamknijOkno(); return; }
+  if (!o.plan?.mozna) return;
+  el('za-okno-ok').disabled = true;
+  el('za-okno-ok').textContent = 'Zwracam…';
+  try {
+    const r = await api(`/api/zwroty-allegro/${encodeURIComponent(o.konto)}/${encodeURIComponent(o.id)}/obsluz`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ z_dostawa: o.zDostawa, oczekiwana_kwota: o.plan.kwota }),
+    });
+    const claimsOk = (r.claims || []).filter((c) => c.ok).length;
+    el('za-okno-tresc').innerHTML = `<p class="komunikat ok">Zwrot wpłaty ${zaKw(r.refund?.kwota)} ${zaEsc(o.plan.waluta)} przyjęty przez Allegro (${zaEsc(r.refund?.status || '')}).</p>`
+      + `<p>Wnioski o zwrot prowizji: ${claimsOk}/${(r.claims || []).length}.</p>`
+      + (r.kfs ? `<p class="komunikat ok">KFS: ${zaEsc(r.kfs.numer)}</p>` : `<p class="komunikat blad">${zaEsc(r.uwaga || 'KFS nie powstała.')}</p>`);
+  } catch (e) {
+    el('za-okno-tresc').innerHTML = `<p class="komunikat blad">${zaEsc(e.message)}</p>`;
+  }
+  o.gotowe = true;
+  el('za-okno-ok').disabled = false;
+  el('za-okno-ok').textContent = 'Zamknij';
+  zaOdswiezKarte(o.konto, o.id);
+  odswiezZwrotyAllegro();
+}
+
+async function zaOdswiezKarte(konto, id) {
+  try {
+    const d = await api(`/api/zwroty-allegro/${encodeURIComponent(konto)}/${encodeURIComponent(id)}`);
+    if (zaWybrany === id) zaRenderSzczegoly(d.karty);
+  } catch { /* zostaje stara karta */ }
+}
+
+async function zaPonowKfs(konto, id, btn) {
+  btn.disabled = true; btn.textContent = 'Wystawiam…';
+  try {
+    const r = await api(`/api/zwroty-allegro/${encodeURIComponent(konto)}/${encodeURIComponent(id)}/kfs`, { method: 'POST' });
+    pokazKomunikat(`KFS ${r.numer} wystawiona.`, 'ok');
+  } catch (e) {
+    pokazKomunikat(`KFS: ${e.message}`, 'blad');
+  }
+  zaOdswiezKarte(konto, id);
 }

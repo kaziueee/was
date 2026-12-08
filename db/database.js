@@ -461,6 +461,34 @@ if (db.prepare('SELECT COUNT(*) AS c FROM kartony').get().c === 0) {
   console.log(`Seed: wypelniono tabele kartony z config/kartony.js (${KARTONY.length} kartonow)`);
 }
 
+// Zwroty Allegro obsluzone przyciskiem na desktopie (services/zwroty-allegro-akcje.js, 2026-12-08). Jeden wiersz
+// na zwrot: zwrot wplaty w Allegro (refund_*), wnioski o prowizje (claims_json) i KFS w GT (kfs_*). Wiersz powstaje
+// PRZED wyslaniem zwrotu do Allegro (stan 'start'), wiec przerwany proces zostawia slad, a ponowienie idzie po
+// commandId (Allegro nie zrobi drugiego zwrotu) i po kluczu WMS-ZWROT w uwagach KFS.
+db.exec(`CREATE TABLE IF NOT EXISTS zwroty_allegro (
+  zwrot_id TEXT PRIMARY KEY,
+  konto TEXT NOT NULL,
+  numer TEXT,
+  zamowienie_id TEXT,
+  platnosc_id TEXT,
+  fs_id INTEGER,
+  fs_numer TEXT,
+  kwota REAL,
+  waluta TEXT,
+  z_dostawa INTEGER NOT NULL DEFAULT 0,
+  refund_id TEXT,
+  refund_status TEXT,
+  refund_blad TEXT,
+  claims_json TEXT,
+  kfs_json TEXT,               -- zaplanowane KFS (body /api/kfs) - ponowienie idzie z niego, nie z nowego planu
+  kfs_status TEXT,             -- NULL / ok / blad / do_sprawdzenia
+  kfs_numer TEXT,
+  kfs_blad TEXT,
+  kto TEXT,
+  utworzono DATETIME DEFAULT CURRENT_TIMESTAMP,
+  zmieniono DATETIME DEFAULT CURRENT_TIMESTAMP
+)`);
+
 // Seed: pierwszy admin, gdy brak uzytkownikow (bez PIN - mozna od razu wejsc i zalozyc reszte).
 if (db.prepare('SELECT COUNT(*) AS c FROM uzytkownicy').get().c === 0) {
   db.prepare("INSERT INTO uzytkownicy (imie, rola) VALUES ('Admin', 'admin')").run();

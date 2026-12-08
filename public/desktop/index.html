@@ -507,6 +507,19 @@
       </div>
     </section>
 
+    <!-- Potwierdzenie „Zwróć pieniądze i wystaw KFS” (zwroty-allegro.js). Treść składa front z GET …/plan;
+         kwoty liczy backend, POST …/obsluz liczy je jeszcze raz i porównuje z tym, co tu widać. -->
+    <div id="za-okno" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="za-okno-tytul">
+      <div class="modal-box za-okno-box">
+        <h3 id="za-okno-tytul">Zwrot pieniędzy i KFS</h3>
+        <div id="za-okno-tresc"><p class="hint">Liczę…</p></div>
+        <div class="modal-akcje">
+          <button type="button" id="za-okno-anuluj" class="btn">Anuluj</button>
+          <button type="button" id="za-okno-ok" class="btn btn-primary" disabled>Zwróć pieniądze i wystaw KFS</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Panel Dostawy: faktury -> towary. Rozkladanie samo w sobie jest na Zebrze (przy towarze),
          tu chodzi o podglad i wejscie w kartę produktu. -->
     <section id="panel-dostawy" class="panel hidden">

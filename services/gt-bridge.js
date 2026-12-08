@@ -108,4 +108,12 @@ function zmontuj(montaz) {
   return wywolaj('/api/montaz', { method: 'POST', body: JSON.stringify(montaz) });
 }
 
-module.exports = { wystawMM, obsluguje, zapomnijMozliwosci, pobierzStany, pobierzArtykul, zalozZk, usunZk, ustawNumerZk, ustawCene, zmontuj };
+// POST /api/kfs - korekta FS (zwroty Allegro, services/zwroty-allegro-akcje.js). Body jak KfsRequest mostu:
+// fs_id, przyczyna_id, uwagi, pozycje [{tw_id, lp, ilosc_po, przyczyna_id}], platnosc_karta_id/_kwota, podglad.
+// Bez karty Sfera wpisuje GOTOWKE na cala kwote - karta jest obowiazkowa (test 27.11 na Z_KAJTEK).
+// Wolno wolac tylko, gdy obsluguje('kfs') - stary most nie zna trasy.
+function wystawKfs(kfs) {
+  return wywolaj('/api/kfs', { method: 'POST', body: JSON.stringify(kfs) });
+}
+
+module.exports = { wystawMM, obsluguje, zapomnijMozliwosci, pobierzStany, pobierzArtykul, zalozZk, usunZk, ustawNumerZk, ustawCene, zmontuj, wystawKfs };

@@ -51,5 +51,9 @@ namespace GtBridge.Services
 
         // Usuwa skladniki / zmienia nazwe istniejacego kompletu. Nie rzuca. Podglad = bez zapisu.
         Task<KompletEdycjaResponse> EdytujKompletAsync(KompletEdycjaRequest request);
+
+        // Wystawia korekte (KFS) do istniejacej FS. Nie rzuca - bledy w KfsResponse.Blad.
+        // Podglad = KFS zbudowane i odczytane, zamkniete bez zapisu (patrz KfsRequest).
+        Task<KfsResponse> WystawKfsAsync(KfsRequest request);
     }
 }

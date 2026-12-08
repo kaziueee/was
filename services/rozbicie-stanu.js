@@ -187,6 +187,51 @@ function wydaneZPalety(dokument, pierwszeRozlozenie) {
     .reduce((s, w) => s + (Number(w.ilosc) || 0), 0);
 }
 
+// NAJNIZSZY STAN K4 OD DATY DOKUMENTU (2026-12-08, zgloszenie SIM76207).
+//
+// Dokument strefy nie moze roscic sobie wiecej sztuk, niz najmniej lezalo na K4 od dnia jego
+// wystawienia do dzis. Gdy stan K4 spadl po drodze do zera, towaru z tego dokumentu nie ma -
+// nie lezy ani w strefie, ani nigdzie indziej na K4. To FAKT z dokumentow GT, nie domysl.
+//
+// Po co: przywozka pod zamowienie (Kajtek) schodzi tego samego dnia, a MM nikt nie rozklada,
+// wiec dokument wisi cale okno drobnicy jako WIDMO. Regula "w drobnicy decyduje data" chroni
+// zwrot tylko dopoki jest NIEROZLOZONY - rozlozony wypada z przydzialu, jego sztuka trafia na
+// polke, a polka oddaje budzet strefom pierwsza. SIM76207 (08.12): przywozki MM 526/527 z 30.11,
+// stan K4 = 0 od 01.12; zwrot rozlozony na D13-P1 -> sztuke przejela widmowa przywozka, karta
+// pokazywala "D13-P1 0 szt. + Przywozka 1 szt.", dwa kolejne rozlozenia scial job rozjazdow.
+//
+// stanTeraz - st_Stan K4 (z dzisiejszymi ruchami)
+// ruchy     - Map('YYYY-MM-DD' -> suma ruchow K4 tego dnia: + przychod, - rozchod)
+// dzis      - dzisiejszy dzien (lokalny)
+// daty      - daty dokumentow ('YYYY-MM-DD')
+// Zwraca Map(data -> najnizszy stan na koniec dnia od tej daty do dzis wlacznie, >= 0).
+// Metoda "stan teraz - ruchy po dniu D" jak przedzialyBezStanu (analiza-model); ujemny wynik
+// (blad metody) liczy sie jak zero.
+function dodajDzien(dzien, n) {
+  const d = new Date(`${dzien}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+function minimalnyStanOd({ stanTeraz, ruchy, dzis, daty }) {
+  const wynik = new Map();
+  const doSprawdzenia = [...new Set((daty || []).filter(Boolean))];
+  if (!doSprawdzenia.length || !dzis) return wynik;
+  const najstarsza = doSprawdzenia.reduce((a, b) => (a < b ? a : b));
+  let stan = Number(stanTeraz) || 0;              // koniec dnia `dzis`
+  let min = stan;
+  const minNaDzien = new Map();
+  for (let d = dzis; d >= najstarsza; d = dodajDzien(d, -1)) {
+    min = Math.min(min, stan);
+    minNaDzien.set(d, Math.max(min, 0));
+    stan -= Number(ruchy?.get(d)) || 0;            // koniec dnia poprzedniego
+  }
+  for (const data of doSprawdzenia) {
+    // dokument z przyszla data (rzadkie) - tylko stan biezacy
+    wynik.set(data, data > dzis ? Math.max(Number(stanTeraz) || 0, 0) : minNaDzien.get(data));
+  }
+  return wynik;
+}
+
 // Rozbija stan K4 na rozlaczne czesci, ktore NIE nachodza na siebie:
 //   dostawy    - PZ<-FZ, paleta od dostawcy (rozkladana dowolnie, dol/gora, w czesciach)
 //   zwroty     - PZ<-KFS, sztuki lezace w strefie zwrotow (wracaja na regal)
@@ -234,8 +279,11 @@ function rozbijStanK4(stanGt, sumaWms, dokumenty, { artykul_gt_id, magazyn = MAG
     const juz = artykul_gt_id && iloscRozlozona ? iloscRozlozona(artykul_gt_id, magazyn, d.pz_nr, d.dok_id ?? null) : 0;
     const pierwsze = d.wydane_sklep?.length && artykul_gt_id && pierwszeRozlozenie
       ? pierwszeRozlozenie(artykul_gt_id, magazyn, d.pz_nr, d.dok_id ?? null) : null;
-    const pozostalo = d.ilosc - juz - wydaneZPalety(d, pierwsze);
-    if (pozostalo <= 0) continue;             // ten dokument juz rozlozony w calosci
+    let pozostalo = d.ilosc - juz - wydaneZPalety(d, pierwsze);
+    // stan K4 spadl po drodze ponizej tego, co dokument jeszcze rosci - tylu sztuk z niego juz
+    // nie ma (minimalnyStanOd). Brak pola = brak historii = bez ograniczenia (jak dotad).
+    if (d.stan_min_od != null) pozostalo = Math.min(pozostalo, Number(d.stan_min_od));
+    if (pozostalo <= 0) continue;             // ten dokument juz rozlozony w calosci (albo zszedl)
     const ilosc = Math.min(pozostalo, zostalo);
     (kubelki[d.rodzaj] || kubelki.dostawa).push({ ...d, ilosc });
     zostalo -= ilosc;
@@ -273,5 +321,5 @@ function rozbijStanK4(stanGt, sumaWms, dokumenty, { artykul_gt_id, magazyn = MAG
 
 module.exports = {
   MAG_KOD_K4, KUBELKI_STREF, PRIORYTET_PRZYDZIALU, GRUPA_PRZYDZIALU, priorytet, porownajPrzydzial,
-  przydzielZwroty, rozbijStanK4, przydzielWydaniaSklepu, wydaneZPalety,
+  przydzielZwroty, rozbijStanK4, przydzielWydaniaSklepu, wydaneZPalety, minimalnyStanOd,
 };

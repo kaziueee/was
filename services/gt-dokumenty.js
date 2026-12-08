@@ -19,7 +19,7 @@ const { MAGAZYNY_ZEWNETRZNE, MAGAZYNY_SKLEPY, MAGAZYN_GT_ID } = require('../conf
 // przydzielZwroty) zostaje bez zmian.
 const rozbicieStanu = require('./rozbicie-stanu');
 const rozlozoneDokumenty = require('./rozlozone-dokumenty');
-const { KUBELKI_STREF, PRIORYTET_PRZYDZIALU, przydzielZwroty, przydzielWydaniaSklepu } = rozbicieStanu;
+const { KUBELKI_STREF, PRIORYTET_PRZYDZIALU, przydzielZwroty, przydzielWydaniaSklepu, minimalnyStanOd } = rozbicieStanu;
 
 // Uwagi dokumentu MM (Faza A#3): Node buduje tu cala tresc, ktora most C# wpisuje do
 // dok_Uwagi wystawianego dokumentu. Sklada sie z klucza idempotencji + kto + kiedy:
@@ -715,6 +715,52 @@ async function pobierzTowaryZPrzywozkamiK4() {
   }));
 }
 
+// Historia stanu K4 dla towarow paczki: stan teraz + suma ruchow dzien po dniu od `od`.
+// Zasila minimalnyStanOd (rozbicie-stanu) - "ile najmniej lezalo na K4 od daty dokumentu".
+// Te same typy i znaki co odtworzBezStanu w analizie (PZ/PW +, WZ/RW -, MM po kierunku;
+// tylko dokumenty zrealizowane), ograniczone do K4. Dni jako tekst z SQL (CONVERT 23), zeby
+// nie mieszac stref czasowych z data dokumentu.
+async function historiaStanuK4(paczka, od) {
+  const parametry = { mag: MAG_K4, od };
+  const placeholders = paczka.map((id, i) => {
+    parametry[`h${i}`] = Number(id);
+    return `@h${i}`;
+  }).join(', ');
+  const [{ recordset: ruchy }, { recordset: stany }] = await Promise.all([
+    query(`
+      WITH r AS (
+        SELECT p.ob_TowId tw, CONVERT(char(10), m.dok_DataWyst, 23) dzien,
+               CASE WHEN m.dok_Typ IN (10, 12) THEN 1 ELSE -1 END * p.ob_Znak * p.ob_Ilosc il
+          FROM dok_Pozycja p JOIN dok__Dokument m ON m.dok_Id = p.ob_DokMagId
+         WHERE m.dok_Typ IN (10, 11, 12, 13) AND m.dok_Status = 1 AND m.dok_MagId = @mag
+           AND m.dok_DataWyst >= @od AND p.ob_TowId IN (${placeholders})
+        UNION ALL
+        SELECT p.ob_TowId, CONVERT(char(10), m.dok_DataWyst, 23), -p.ob_Ilosc
+          FROM dok_Pozycja p JOIN dok__Dokument m ON m.dok_Id = p.ob_DokMagId
+         WHERE m.dok_Typ = 9 AND m.dok_Status = 1 AND m.dok_MagId = @mag
+           AND m.dok_DataWyst >= @od AND p.ob_TowId IN (${placeholders})
+        UNION ALL
+        SELECT p.ob_TowId, CONVERT(char(10), m.dok_DataWyst, 23), p.ob_Ilosc
+          FROM dok_Pozycja p JOIN dok__Dokument m ON m.dok_Id = p.ob_DokMagId
+         WHERE m.dok_Typ = 9 AND m.dok_Status = 1 AND m.dok_OdbiorcaId = @mag
+           AND m.dok_DataWyst >= @od AND p.ob_TowId IN (${placeholders})
+      )
+      SELECT tw, dzien, SUM(il) il FROM r GROUP BY tw, dzien`, parametry),
+    query(`SELECT st_TowId tw, st_Stan stan FROM tw_Stan
+            WHERE st_MagId = @mag AND st_TowId IN (${placeholders})`, parametry),
+  ]);
+  const wynik = new Map();
+  for (const s of stany) wynik.set(String(s.tw), { stan: Number(s.stan) || 0, ruchy: new Map() });
+  for (const r of ruchy) {
+    const k = String(r.tw);
+    if (!wynik.has(k)) wynik.set(k, { stan: 0, ruchy: new Map() });
+    wynik.get(k).ruchy.set(String(r.dzien).trim(), Number(r.il) || 0);
+  }
+  return wynik;
+}
+
+const dzisLokalnie = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
+
 async function pobierzDostawyK4(twIds) {
   const wynik = new Map();
   if (!twIds || twIds.length === 0) return wynik;
@@ -864,6 +910,27 @@ async function pobierzDostawyK4(twIds) {
         data: r.data instanceof Date ? r.data.toISOString().slice(0, 10) : null,
         ilosc: Number(r.ilosc) || 0,
       });
+    }
+
+    // Najnizszy stan K4 od daty kazdego dokumentu (rozbicie-stanu: minimalnyStanOd) - dokument
+    // nie rosci sobie sztuk, ktorych po drodze na K4 juz nie bylo. Pad zapytania = brak
+    // ograniczenia, czyli zachowanie sprzed zmiany (lepsze widmo niz pusta lista).
+    const zDokumentami = paczka.filter((id) => wynik.get(id)?.length);
+    if (zDokumentami.length) {
+      const daty = zDokumentami.flatMap((id) => wynik.get(id).map((d) => d.data)).filter(Boolean);
+      const najstarsza = daty.reduce((a, b) => (a < b ? a : b), daty[0]);
+      try {
+        const historia = await historiaStanuK4(zDokumentami, new Date(`${najstarsza}T00:00:00Z`));
+        const dzis = dzisLokalnie();
+        for (const id of zDokumentami) {
+          const h = historia.get(id) || { stan: 0, ruchy: new Map() };
+          const lista = wynik.get(id);
+          const min = minimalnyStanOd({ stanTeraz: h.stan, ruchy: h.ruchy, dzis, daty: lista.map((d) => d.data) });
+          for (const d of lista) if (min.has(d.data)) d.stan_min_od = min.get(d.data);
+        }
+      } catch (err) {
+        console.error(`${new Date().toISOString()} [gt-dokumenty] historia stanu K4: ${err.message} - bez ograniczenia`);
+      }
     }
   }));
 

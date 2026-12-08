@@ -219,7 +219,8 @@ części wspólnej (FS → KFS z kartą z FS → PZ → wózek). Karty rynków j
    Desktop: Zwroty → „Paczki Allegro” (tabela + karta, filtry „do obsługi / gotowe / do wyjaśnienia”). 08.12: 27
    dostarczonych, 25 gotowych do zwrotu wpłaty, 2 z KFS mimo statusu DELIVERED (np. OL21/2026 za pobraniem — zwrot
    przelewem, poza Allegro Finanse).
-2. **KFS z mostu** po przyjęciu (biuro dalej zwraca wpłatę ręcznie) — odpada wpisywanie KFS i pomyłki kart.
+2. **Przycisk dla biura — ZBUDOWANY 08.12** (desktop, zwrot wpłaty + prowizja + KFS jednym kliknięciem, PLN, zwroty bez
+   uwag; włącza go `ZWROTY_ALLEGRO_ZAPIS=1` po dodaniu uprawnień Allegro). Dawny plan: **KFS z mostu** po przyjęciu (biuro dalej zwraca wpłatę ręcznie) — odpada wpisywanie KFS i pomyłki kart.
 3. **Zwrot wpłaty + zwrot prowizji przez API** (po uprawnieniach i decyzjach 1–4); pierwszy na jednym zwrocie z ręki.
 4. Wózek automatycznie z PZ, kolejka biura.
 5. **Reklamacje do dostawców** — da się zrobić niezależnie od Allegro i od razu: lista z K4R (dziś 491 szt.)

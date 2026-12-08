@@ -201,9 +201,23 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
   jedyna pozycja z tą ceną w walucie (`ob_CenaWaluta`), jedyna pozycja. Ile zdjęły KFS: pozycja KFS → `ob_DoId` =
   pozycja FS, `-ob_Znak × ob_Ilosc`. Czysta logika `services/zwroty-allegro-model.js` (testy
   `test/zwroty-allegro-model.test.js`), zapytania `services/zwroty-allegro.js`. GT padnięte = „nie wiem”, nie „brak FS”.
-- **Do zapisu (etap 2–3) brakuje uprawnień**: token „WMS Price” ma `orders:read` + `payments:read`; zwrot wpłaty
-  wymaga `payments:write`, odmowa i wniosek o prowizję `orders:write` (user dodaje w apps.developer.allegro.pl
-  i autoryzuje konta ponownie). Most `/api/kfs` jest gotowy, ale niezacommitowany (worktree `zk-correction-89b76d`).
+- **„Obsłużony” = pieniądze wróciły** (zwrot wpłaty w Allegro albo status po zwrocie; przy pobraniu wystarcza KFS —
+  przelewu Allegro nie zna). Sama KFS przy płatności online to `kfs_bez_zwrotu` → „do wyjaśnienia” (G5RP/2026, 08.12:
+  KFS 4370 bez zwrotu 78,88 zł).
+- **Przycisk „Zwróć pieniądze i wystaw KFS…” (etap 2, 08.12, desktop, rola admin/biuro — decyzja usera „na razie biuro
+  desktop”)**: `services/zwroty-allegro-akcje.js` + `GET …/:konto/:id/plan` · `POST …/obsluz` · `POST …/kfs` (ponów).
+  Kolejność: podgląd KFS w Sferze → `POST /payments/refunds` (commandId z id zwrotu, `M.commandIdZwrotu`) →
+  `POST /order/refund-claims` na każdą pozycję → most `POST /api/kfs` (przyczyna 8 „zwrot towaru”, karta i kwota
+  karty z FS, uwagi `payment.id | WMS-ZWROT:<id> | …`). Plan liczy czysty `planObslugi` (testy w
+  `test/zwroty-allegro-model.test.js`), przebieg z podstawkami `test/zwroty-allegro-akcje.test.js`. Na start: tylko
+  PLN, tylko stan „dostarczony” bez uwag, dostawa do zaznaczenia przy zwrocie całego zamówienia (TRANSPORT na FS → 0).
+  **Podgląd KFS na inną kwotę niż zwrot = brak przycisku** (ceny FS ≠ zamówienie). Sfera oddaje w podglądzie
+  `wartosc_brutto` ujemną = wartość korekty (Z_KAJTEK 08.12: FS 14854/K4/2026 → −140,00, z transportem −150,95; karta 7,
+  gotówka 0). Historia w tabeli `zwroty_allegro` (wms.db) + audyt `zwrot_allegro` / `zwrot_allegro_kfs`.
+  **Zapis tylko przy `ZWROTY_ALLEGRO_ZAPIS=1`** w `.env`; Node woła `/api/kfs` dopiero, gdy most zgłasza możliwość `kfs`.
+- **Wymaga od usera**: w apps.developer.allegro.pl dodać aplikacji „WMS Price” `allegro:api:payments:write` (zwrot
+  wpłaty) i `allegro:api:orders:write` (wniosek o prowizję), potem `node pricing/allegro-autoryzuj.js EKAJTEK` /
+  `NATROPIE` na SRV. Bez tego Allegro odmówi 403 i nic się nie stanie (KFS idzie dopiero po zwrocie).
 - **Do sprawdzenia na pierwszej prawdziwej paczce**: co DataWedge oddaje z naklejki (InPost, DPD — `kandydaciKodu`
   wycina numer paczki z 28-znakowego kodu DPD, to hipoteza).
 
@@ -582,6 +596,7 @@ POST /api/zk/usun          # usuwa ZK z WMS — tylko gdy w uwagach jest podany 
 POST /api/zk/numer-oryginalny  # numer oryginału w ZK z WMS (ten sam strażnik klucza)
 POST /api/towar/cena        # cena sprzedaży towaru przez Sferę — dziś tylko poziom 3 (Specjalna = sklep); oczekiwana stara cena, podgląd
 POST /api/montaz           # montaż zestawu: RW składników + PW zestawu po cenie z RW (przycisk „Zmontuj z K4”)
+POST /api/kfs              # korekta FS (zwroty Allegro); mozliwosci "kfs"; karta obowiązkowa (bez niej Sfera wpisuje gotówkę)
 POST /api/rw-sierota       # RW automatu kompletacji bez PW: usunięcie całego RW albo wybranych linii (scripts/rw-sieroty.js)
 POST /api/inwentaryzacja/rw
 POST /api/inwentaryzacja/pw

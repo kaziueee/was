@@ -200,7 +200,6 @@ function zaHtmlKarty(k) {
     + `<div class="za-karta-nagl"><h3>Zwrot ${zaEsc(k.numer || '')}</h3><span class="badge ${stanKl}">${zaEsc(stanTxt)}</span></div>`
     + `<p class="za-szary">${zaEsc(ZA_KONTA[k.konto] || k.konto)} · Allegro ${zaEsc(k.rynek || '')} · ${zaEsc(k.status_opis)} · zgłoszony ${zaData(k.utworzony)}</p>`
     + (k.ostrzezenia.length ? `<ul class="za-ostrzezenia">${k.ostrzezenia.map((o) => `<li>${zaEsc(o.tekst)}</li>`).join('')}</ul>` : '')
-    + zaHtmlAkcji(k)
     + `<div class="za-pozycje">${pozycje}</div>`
     + `<dl class="za-dl">`
     + `<dt>Do zwrotu za towar</dt><dd><strong>${zaKw(k.kwoty.towary)} ${zaEsc(w)}</strong>${k.kwoty.zaplacono != null ? ` <span class="za-szary">(zapłacone ${zaKw(k.kwoty.zaplacono)})</span>` : ''}</dd>`
@@ -211,7 +210,9 @@ function zaHtmlKarty(k) {
     + `<dt>Karta</dt><dd>${zaEsc(k.fs?.karta_nazwa || '–')}${k.karta_oczekiwana && k.fs?.karta_nazwa !== k.karta_oczekiwana ? ` <span class="za-ostrz">(z zamówienia: ${zaEsc(k.karta_oczekiwana)})</span>` : ''}</dd>`
     + `<dt>KFS</dt><dd>${kfs}</dd>`
     + `<dt>Paczka</dt><dd>${paczki}</dd>`
-    + `</dl></div>`;
+    + `</dl>`
+    + zaHtmlAkcji(k)
+    + `</div>`;
 }
 
 function zaRenderSzczegoly(karty) {

@@ -35,18 +35,16 @@ const ZA_FILTRY = [
   ['wszystkie', 'Wszystkie', () => true],
 ];
 
-// Czy klient dostał pieniądze (pole karty zwrot_wplaty, liczy backend). krotko = komórka tabeli, inaczej linia karty.
-function zaZwrotWplaty(k, krotko) {
+// „Zwrot:” w szczegółach — czy klient dostał pieniądze (pole zwrot_wplaty liczy backend). Prośba usera 08.12:
+// sam napis, czerwony „niewykonany” / zielony „wykonany”.
+function zaZwrotWplaty(k) {
   const z = k?.zwrot_wplaty;
-  if (!z) return krotko ? '<span class="za-szary">–</span>' : '';
-  const kw = z.kwota != null ? ` ${zaKw(z.kwota)} ${zaEsc(z.waluta || '')}` : '';
-  if (z.stan === 'zrobiony') return krotko ? `<span class="za-zw za-zw--ok">✓${kw}</span>`
-    : `<div class="za-zw-linia za-zw--ok">✓ Zwrot środków zrobiony${kw}${z.data ? ` (${zaData(z.data)})` : ''}</div>`;
-  if (z.stan === 'brak') return krotko ? '<span class="za-zw za-zw--brak">✗ nie</span>'
-    : '<div class="za-zw-linia za-zw--brak">✗ Zwrotu środków NIE ma — klient nie dostał pieniędzy</div>';
-  if (z.stan === 'poza_allegro') return krotko ? '<span class="za-zw za-szary" title="Za pobraniem: zwrot przelewem na konto klienta, Allegro go nie widzi">przelew</span>'
-    : '<div class="za-zw-linia za-szary">Za pobraniem — zwrot przelewem na konto klienta, Allegro go nie widzi (sprawdź w banku)</div>';
-  return krotko ? '<span class="za-szary">?</span>' : '<div class="za-zw-linia za-szary">Nie wiem, czy zwrot środków jest — Allegro nie odpowiedziało</div>';
+  if (!z) return '–';
+  if (z.stan === 'zrobiony') return `<span class="za-zw za-zw--ok">wykonany</span>`
+    + (z.kwota != null ? ` <span class="za-szary">${zaKw(z.kwota)} ${zaEsc(z.waluta || '')}${z.data ? `, ${zaData(z.data)}` : ''}</span>` : '');
+  if (z.stan === 'brak') return '<span class="za-zw za-zw--brak">niewykonany</span>';
+  if (z.stan === 'poza_allegro') return '<span class="za-szary">za pobraniem — przelewem, poza Allegro</span>';
+  return '<span class="za-szary">nie wiem (Allegro nie odpowiedziało)</span>';
 }
 
 function zaDniOd(iso) {
@@ -110,7 +108,7 @@ function zaRenderTabela() {
   el('za-licznik').textContent = `${widoczne.length} z ${zw.length}${zaDane?.niepelna ? ' · jedno konto nie odpowiedziało' : ''}`;
   const tb = el('za-tbody');
   if (!widoczne.length) {
-    tb.innerHTML = '<tr><td colspan="9" class="hint">Nic w tym widoku.</td></tr>';
+    tb.innerHTML = '<tr><td colspan="8" class="hint">Nic w tym widoku.</td></tr>';
     return;
   }
   tb.innerHTML = widoczne.map((z) => {
@@ -127,7 +125,6 @@ function zaRenderTabela() {
       + `<td class="za-towar" title="${zaEsc(z.pozycje.map((p) => p.nazwa).join('\n'))}">${zaEsc(towar)}${z.pozycje.length > 1 ? ` <span class="za-szary">+${z.pozycje.length - 1}</span>` : ''}</td>`
       + `<td>${szt}</td>`
       + `<td class="za-kw">${k?.kwoty ? `${zaKw(k.kwoty.towary)} ${zaEsc(k.kwoty.waluta || '')}` : '<span class="za-szary">–</span>'}</td>`
-      + `<td class="za-kw">${zaZwrotWplaty(k, true)}</td>`
       + `<td>${k?.fs ? zaEsc(k.fs.numer) : (k && !k.blad ? '<span class="za-szary">brak</span>' : '')}</td>`
       + `<td>${zaEsc(z.przewoznik || 'bez listu')}</td>`
       + `<td class="${pilne ? 'za-pilne' : ''}" title="${zaEsc(zaData(z.utworzony))}">${dni != null ? `${dni} dni` : '–'}</td>`
@@ -196,14 +193,11 @@ function zaHtmlKarty(k) {
       + (p.komentarz ? `<blockquote class="za-koment">„${zaEsc(p.komentarz)}”</blockquote>` : '')
       + `</div></div>`;
   }).join('');
-  const wplaty = (k.wplaty?.lista || []).map((r) =>
-    `<li>${zaData(r.data)} · ${zaKw(r.kwota)} ${zaEsc(r.waluta || '')} · ${zaEsc(r.status)}${r.z_dostawa ? ' · z dostawą' : ''}</li>`).join('');
   const kfs = k.kfs == null ? 'nie wiem (GT nie odpowiada)'
     : (k.kfs.length ? k.kfs.map((x) => `${zaEsc(x.numer)} (${zaEsc(x.data || '')}, ${zaKw(x.wartosc_pln)} zł)`).join(', ') : 'jeszcze nie ma');
   const paczki = k.paczki.map((p) => `${zaEsc(p.przewoznik || '?')} ${zaEsc(p.list || '')}${p.list_przewoznika ? ` / ${zaEsc(p.list_przewoznika)}` : ''}`).join(', ') || 'Allegro nie zna listu';
   return `<div class="za-karta">`
     + `<div class="za-karta-nagl"><h3>Zwrot ${zaEsc(k.numer || '')}</h3><span class="badge ${stanKl}">${zaEsc(stanTxt)}</span></div>`
-    + zaZwrotWplaty(k, false)
     + `<p class="za-szary">${zaEsc(ZA_KONTA[k.konto] || k.konto)} · Allegro ${zaEsc(k.rynek || '')} · ${zaEsc(k.status_opis)} · zgłoszony ${zaData(k.utworzony)}</p>`
     + (k.ostrzezenia.length ? `<ul class="za-ostrzezenia">${k.ostrzezenia.map((o) => `<li>${zaEsc(o.tekst)}</li>`).join('')}</ul>` : '')
     + zaHtmlAkcji(k)
@@ -211,7 +205,7 @@ function zaHtmlKarty(k) {
     + `<dl class="za-dl">`
     + `<dt>Do zwrotu za towar</dt><dd><strong>${zaKw(k.kwoty.towary)} ${zaEsc(w)}</strong>${k.kwoty.zaplacono != null ? ` <span class="za-szary">(zapłacone ${zaKw(k.kwoty.zaplacono)})</span>` : ''}</dd>`
     + `<dt>Dostawa</dt><dd>${zaKw(k.kwoty.dostawa)} ${zaEsc(w)}${k.kwoty.dostawa > 0 ? (k.kwoty.caly ? ' — zwrot całego zamówienia (do decyzji, czy oddać)' : ' — zwrot częściowy') : ''}</dd>`
-    + `<dt>Zwroty wpłat</dt><dd>${wplaty ? `<ul class="za-lista-wplat">${wplaty}</ul>` : 'brak'}</dd>`
+    + `<dt>Zwrot</dt><dd>${zaZwrotWplaty(k)}</dd>`
     + `<dt>Płatność</dt><dd>${zaEsc(k.platnosc?.typ || '–')} / ${zaEsc(k.platnosc?.operator || '–')}${k.dane_do_przelewu ? ' · klient podał konto do przelewu' : ''}</dd>`
     + `<dt>FS</dt><dd>${k.fs ? `${zaEsc(k.fs.numer)} (${zaEsc(k.fs.data || '')}, ${zaEsc(k.fs.waluta || '')})` : (k.gt_ok ? 'nie znaleziona' : 'GT nie odpowiada')}</dd>`
     + `<dt>Karta</dt><dd>${zaEsc(k.fs?.karta_nazwa || '–')}${k.karta_oczekiwana && k.fs?.karta_nazwa !== k.karta_oczekiwana ? ` <span class="za-ostrz">(z zamówienia: ${zaEsc(k.karta_oczekiwana)})</span>` : ''}</dd>`

@@ -168,14 +168,14 @@
       + `</div>`;
   }
 
-  // Czy klient dostał pieniądze — pole zwrot_wplaty liczy backend (ten sam, co na desktopie).
+  // „Zwrot:” — czy klient dostał pieniądze (pole zwrot_wplaty liczy backend, to samo co desktop).
   function zwrotWplatyHtml(k) {
     const z = k.zwrot_wplaty;
     if (!z) return '';
-    if (z.stan === 'zrobiony') return `<span class="paczka-zw paczka-zw--ok">✓ Zwrot środków zrobiony${z.kwota != null ? ` ${zl(z.kwota)} ${esc(z.waluta || '')}` : ''}</span>`;
-    if (z.stan === 'brak') return '<span class="paczka-zw paczka-zw--brak">✗ Zwrotu środków jeszcze nie ma</span>';
-    if (z.stan === 'poza_allegro') return '<span class="paczka-zw">Za pobraniem — zwrot przelewem (poza Allegro)</span>';
-    return '<span class="paczka-zw">Nie wiem, czy jest zwrot środków</span>';
+    const w = z.stan === 'zrobiony' ? '<b class="paczka-zw paczka-zw--ok">wykonany</b>'
+      : z.stan === 'brak' ? '<b class="paczka-zw paczka-zw--brak">niewykonany</b>'
+      : z.stan === 'poza_allegro' ? 'przelewem, poza Allegro' : 'nie wiem';
+    return `<span>Zwrot: ${w}</span>`;
   }
 
   function htmlKarty(k) {

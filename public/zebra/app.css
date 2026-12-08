@@ -1273,6 +1273,6 @@ html, body {
 .paczka-kwoty { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--color-border); }
 .karta-info .paczka-do-zwrotu { font-size: var(--font-title); font-weight: 700; color: var(--color-text); }
 .karta-info .paczka-stopka { margin-top: var(--space-2); font-style: italic; }
-.karta-info .paczka-zw { font-weight: 700; margin: var(--space-1) 0; }
-.karta-info .paczka-zw--ok { color: var(--color-success); }
-.karta-info .paczka-zw--brak { color: var(--color-danger); }
+.karta-info .paczka-zw { display: inline; padding: 0 6px; border-radius: 4px; color: #fff; }
+.karta-info .paczka-zw--ok { background: var(--color-success); }
+.karta-info .paczka-zw--brak { background: var(--color-danger); }

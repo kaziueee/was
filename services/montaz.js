@@ -14,8 +14,9 @@
 const gtZestawy = require('./gt-zestawy');
 const gtBridge = require('./gt-bridge');
 const { query } = require('./gt-sql');
-const { planMontazu, rozpiszMontaz, zawieraSkladnik } = require('./zestawy-model');
+const { planMontazu, pominieteDoMontazu, rozpiszMontaz, zawieraSkladnik } = require('./zestawy-model');
 const { MAGAZYN_GT_ID } = require('../config/magazyny');
+const { kursorPewny } = require('./kompletacja-kursor');
 const audyt = require('./audyt');
 const awarie = require('./awarie');
 
@@ -51,7 +52,9 @@ async function dokumentyPoKluczu(klucz) {
 }
 
 // twId — zestaw; ilosc — ile kompletów (domyślnie wszystko, co da się teraz z K4); operator — z sesji.
-async function zmontuj({ twId, ilosc, operator, podglad = false }) {
+// tylkoPominiete — montaż automatyczny (services/montaz-auto.js): limit ścięty do ZK, które automat
+// kompletacji już pominął (pominieteDoMontazu), liczony na świeżym planie — nie na tym, który widział job.
+async function zmontuj({ twId, ilosc, operator, podglad = false, tylkoPominiete = false }) {
   const id = Number(twId);
   if (!(id > 0)) throw new BladMontazu('Brak zestawu.', 400);
   if (wToku.has(id)) throw new BladMontazu('Ten zestaw jest właśnie montowany — poczekaj chwilę.', 409);
@@ -61,9 +64,13 @@ async function zmontuj({ twId, ilosc, operator, podglad = false }) {
     try { dane = await gtZestawy.pobierzDaneMontazu(); }
     catch { throw new BladMontazu('GT niedostępne — nie da się sprawdzić składników. Spróbuj ponownie.', 503); }
 
+    if (tylkoPominiete && !kursorPewny(dane.automat)) {
+      throw new BladMontazu('Nie wiadomo, do którego ZK doszedł automat kompletacji (brak świeżego zk.cfg) — montaż automatyczny wstrzymany.', 409);
+    }
     const pozycja = planMontazu(dane).find((p) => p.id === id);
     if (!pozycja) throw new BladMontazu('Ten zestaw nie czeka już na montaż (zmontowany albo ZK zamknięte).', 409);
-    const mozna = pozycja.z.K4;
+    const mozna = tylkoPominiete ? pominieteDoMontazu(pozycja) : pozycja.z.K4;
+    if (tylkoPominiete && mozna <= 0) throw new BladMontazu('Nic do zmontowania z pominiętych ZK (automat jeszcze ich nie widział albo brak składników na K4).', 409);
     const ile = ilosc == null || ilosc === '' ? mozna : Number(ilosc);
     if (!Number.isInteger(ile) || ile <= 0) throw new BladMontazu(`Zła ilość: ${ilosc}.`, 400);
     if (ile > mozna) {

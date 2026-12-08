@@ -1923,8 +1923,12 @@ async function zmontujZestaw(p, przycisk) {
     const dok = w.pary.map((x) => `${x.symbol} ×${x.ilosc}: ${x.rw_numer} + ${x.pw_numer}`).join('; ');
     const ostrz = w.pary.flatMap((x) => x.ostrzezenia || []);
     pokazKomunikat(`Zmontowano ${dok}${ostrz.length ? ` (uwaga: ${ostrz.join('; ')})` : ''}`, ostrz.length ? 'info' : 'ok');
+    // Gdy odświeżenie tabeli padnie (GT, deadlock), wiersz zostaje — niech nie wisi na „Montuję…”.
+    przycisk.textContent = 'Zmontowano ✓';
   } catch (err) {
     pokazKomunikat(err.message, 'blad');
+    przycisk.disabled = false;
+    przycisk.textContent = 'Zmontuj z K4';
   }
   odswiezZestawienia();
 }

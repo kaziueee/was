@@ -33,6 +33,7 @@ const rozjazdyJob = require('./services/rozjazdy');
 const wagaGabJob = require('./services/waga-gabarytowa-job');
 const strefyWGtJob = require('./services/strefy-w-gt-job');
 const rozmontowaniaJob = require('./services/rozmontowania');
+const montazAutoJob = require('./services/montaz-auto');
 const kartotekaJob = require('./services/kartoteka');
 const backupJob = require('./services/backup-watek');   // backup w osobnym watku (zasada 7)
 const hurtPlnJob = require('./services/sellasist-hurt-pln');   // Hurt_PLN w Sellasist = Hurt EUR × NBP, o 3:00
@@ -125,6 +126,7 @@ wagaGabJob.start();
 // do 871 ms) — rozsunięte o 3 min; pomiar pętli (logs/petla-*.log) po „sekundzie w cyklu” pokazuje, który to job
 setTimeout(() => strefyWGtJob.start(), 3 * 60 * 1000).unref();
 setTimeout(() => rozmontowaniaJob.start(), 6 * 60 * 1000).unref();
+setTimeout(() => montazAutoJob.start(), 9 * 60 * 1000).unref();   // montaż zestawów pominiętych przez automat kompletacji (WMS_MONTAZ_AUTO)
 kartotekaJob.start();   // odswiezanie kopii kartoteki GT (symbol/nazwa/EAN) w stany_lokalizacji
 backupJob.start();
 hurtPlnJob.start();

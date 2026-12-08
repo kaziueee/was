@@ -24,6 +24,7 @@
 // Rzuca gdy GT SQL niedostepny - wywolujacy (endpoint) mapuje na 503, jak inne ekrany GT-only.
 
 const { query, naCzesci } = require('./gt-sql');
+const kompletacjaKursor = require('./kompletacja-kursor');
 const { MAGAZYNY_RAZEM } = require('../config/magazyny');
 const { ileDoZlozenia, planMontazu, skladnikiZMagazynu, MAX_POZIOM_MONTAZU, ZRODLA_MONTAZU } = require('./zestawy-model');
 
@@ -215,12 +216,20 @@ async function pobierzDaneMontazu() {
      GROUP BY o.ob_TowId, d.dok_Id, d.dok_NrPelny, d.dok_NrPelnyOryg, d.dok_DataWyst`,
     { typ: ZK_TYP, status: ZK_STATUS_OTWARTE, rodzaj: RODZAJ_ZESTAW, mag: MAG_K4_SYMBOL }
   );
-  // Ostatni dokument automatu: ZK o wyższym dok_Id mógł jeszcze nie widzieć (dok_Id rośnie z każdym
-  // dokumentem; GT nie trzyma godziny, więc to jedyny zegar). Tylko podpowiedź na ekranie.
-  const { recordset: autoRows } = await query(
-    `SELECT MAX(dok_Id) AS ostatni FROM dok__Dokument WHERE dok_Wystawil = @automat AND dok_Typ IN (12, 13)`,
-    { automat: WYSTAWIA_AUTOMAT });
-  const ostatniAutomat = Number(autoRows[0] && autoRows[0].ostatni) || 0;
+  // Do którego ZK doszedł automat: ZK o wyższym dok_Id mógł jeszcze nie widzieć. Najpierw jego kursor
+  // z zk.cfg (pewny — services/kompletacja-kursor.js); bez pliku (poza SRV) ostatni dokument automatu
+  // (dok_Id rośnie z każdym dokumentem; GT nie trzyma godziny) — wtedy tylko podpowiedź na ekranie,
+  // automatyczny montaż pominiętych bez kursora nie rusza (services/montaz-auto.js).
+  const zPliku = await kompletacjaKursor.czytajKursor();
+  let ostatniAutomat;
+  if (zPliku) ostatniAutomat = zPliku.kursor;
+  else {
+    const { recordset: autoRows } = await query(
+      `SELECT MAX(dok_Id) AS ostatni FROM dok__Dokument WHERE dok_Wystawil = @automat AND dok_Typ IN (12, 13)`,
+      { automat: WYSTAWIA_AUTOMAT });
+    ostatniAutomat = Number(autoRows[0] && autoRows[0].ostatni) || 0;
+  }
+  const automat = { kursor: ostatniAutomat, zrodlo: zPliku ? 'zk.cfg' : 'dokumenty', zapisany: zPliku ? zPliku.zapisany : null };
 
   const zamowienia = new Map();                    // id zestawu → { id, zamowione, zk }
   for (const r of zkRows) {
@@ -234,7 +243,7 @@ async function pobierzDaneMontazu() {
       po_automacie: r.dok_Id > ostatniAutomat,
     });
   }
-  if (zamowienia.size === 0) return { zestawy: [], towary: new Map(), sklady: new Map() };
+  if (zamowienia.size === 0) return { zestawy: [], towary: new Map(), sklady: new Map(), automat };
 
   // Skład zestawów i podzestawów, poziom po poziomie (MAX_POZIOM_MONTAZU; jeden więcej, żeby
   // wiedzieć, czy podzestaw ostatniego poziomu w ogóle ma skład).
@@ -285,7 +294,7 @@ async function pobierzDaneMontazu() {
     }
   }
 
-  return { zestawy: [...zamowienia.values()], towary, sklady };
+  return { zestawy: [...zamowienia.values()], towary, sklady, automat };
 }
 
 async function pobierzDoZmontowania() {

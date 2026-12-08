@@ -285,6 +285,17 @@ function rozdzielNaKanaly(szt, wagi, domyslny = 'nieklasyfikowane') {
   return wynik;
 }
 
+// Ile sztuk zestawu z pozycji planu wolno zmontować automatycznie (services/montaz-auto.js): tylko to, co
+// automat kompletacji już POMINĄŁ — ZK, które ma za sobą (dok_Id ≤ jego kursor) — i co da się teraz z K4.
+// Sztuki z ZK, których automat jeszcze nie widział (czeka_na_automat), zostają jemu: zmontowane przez nas
+// dostałyby od niego drugi montaż. Zmontowane sztuki (stan K4 zestawu) obsługują najpierw najstarsze ZK,
+// więc „pominięte” = do zmontowania − czekające.
+function pominieteDoMontazu(p) {
+  if (!p || !p.z) return 0;
+  const pominiete = Math.max(0, (Number(p.do_zmontowania) || 0) - (Number(p.czeka_na_automat) || 0));
+  return Math.max(0, Math.min(Number(p.z.K4) || 0, pominiete));
+}
+
 // Czy zestaw `id` ma w składzie towar `skladnikId` — wprost albo w podzestawie (do MAX_POZIOM_MONTAZU,
 // jak plan montażu). Do automatycznego montażu po ściągnięciu składnika z K4G (Uzupełnienia K4).
 function zawieraSkladnik(id, skladnikId, sklady, poziom = 1) {
@@ -295,4 +306,4 @@ function zawieraSkladnik(id, skladnikId, sklady, poziom = 1) {
   return false;
 }
 
-module.exports = { ileDoZlozenia, kosztZakupu, planMontazu, rozpiszMontaz, skladnikiZMagazynu, zawieraSkladnik, rozdzielNaKanaly, MAX_POZIOM_MONTAZU, ZRODLA_MONTAZU };
+module.exports = { ileDoZlozenia, kosztZakupu, planMontazu, pominieteDoMontazu, rozpiszMontaz, skladnikiZMagazynu, zawieraSkladnik, rozdzielNaKanaly, MAX_POZIOM_MONTAZU, ZRODLA_MONTAZU };

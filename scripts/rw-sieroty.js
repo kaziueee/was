@@ -16,7 +16,8 @@
 // Plan trzeba zapisać PRZED usunięciem — po usunięciu GT nie pamięta, co było na RW.
 //
 // ZASADY:
-//   - liczy się tylko RW, którego już NIE MA w GT (po dok_Id) — nieusunięte są pomijane,
+//   - oddajemy tyle, ile z pozycji RW zniknęło z GT: całe usunięte RW albo wykasowane / zmniejszone linie
+//     (po dok_Id); pozycja z `"pomin": true` w planie nie wraca nigdy (decyzja człowieka),
 //   - oddajemy na JEDYNĄ lokalizację K4 towaru (1 SKU = 1 lokalizacja K4); 0 albo > 1 → tylko raport,
 //   - najwyżej stan GT K4 − suma WMS K4 (inwariant #3); RW to rozchód z K4 (dok_MagId 4), więc tylko K4,
 //   - idempotentnie: co już oddano dla danego RW i towaru, siedzi w audycie (akcja rw_sierota_przywrocenie)
@@ -109,26 +110,29 @@ async function przywroc() {
   if (!fs.existsSync(PLIK)) throw new Error(`Brak planu ${PLIK} — najpierw „plan --dok …”`);
   const { rw } = JSON.parse(fs.readFileSync(PLIK, 'utf8'));
 
-  // Które RW już usunięto w GT.
-  const usuniete = [];
-  for (const r of rw) {
-    const { recordset } = await query('SELECT dok_Id FROM dok__Dokument WHERE dok_Id = @id', { id: r.dok_id });
-    if (recordset.length) console.log(`${r.nr}: jeszcze jest w GT — pomijam (usuń je w Subiekcie)`);
-    else usuniete.push(r);
-  }
-  if (!usuniete.length) { console.log('Żadne RW z planu nie zostało jeszcze usunięte.'); return; }
-
-  // Per towar: lista (RW, ile jeszcze do oddania).
+  // Ile z każdej pozycji RW zniknęło z GT: usunięte RW = cała pozycja, RW z wykasowaną linią (albo zmniejszoną
+  // ilością) = różnica. Tak da się oddać część RW, a resztę zostawić w GT (np. towar, którego fizycznie nie ma).
   const doOddania = new Map();
-  for (const r of usuniete) {
+  for (const r of rw) {
+    const { recordset: jest } = await query('SELECT dok_Id FROM dok__Dokument WHERE dok_Id = @id', { id: r.dok_id });
+    const teraz = new Map();
+    if (jest.length) {
+      const { recordset } = await query('SELECT ob_TowId tw, CAST(SUM(ob_Ilosc) AS int) i FROM dok_Pozycja WHERE ob_DokMagId = @id GROUP BY ob_TowId', { id: r.dok_id });
+      for (const x of recordset) teraz.set(Number(x.tw), Number(x.i) || 0);
+    }
     for (const p of r.pozycje) {
-      const reszta = p.ilosc - juzOddane(p.tw_id, r.nr);
+      if (p.pomin) continue;
+      const zniklo = p.ilosc - (teraz.get(Number(p.tw_id)) || 0);
+      const reszta = zniklo - juzOddane(p.tw_id, r.nr);
       if (reszta <= 0) continue;
       if (!doOddania.has(p.tw_id)) doOddania.set(p.tw_id, { symbol: p.symbol, nazwa: p.nazwa, rw: [] });
       doOddania.get(p.tw_id).rw.push({ nr: r.nr, ilosc: reszta });
     }
+    if (jest.length && ![...r.pozycje].some((p) => !p.pomin && p.ilosc > (teraz.get(Number(p.tw_id)) || 0))) {
+      console.log(`${r.nr}: jeszcze jest w GT bez zmian — pomijam (usuń je albo jego linie w Subiekcie)`);
+    }
   }
-  if (!doOddania.size) { console.log('Wszystko z usuniętych RW już oddane.'); return; }
+  if (!doOddania.size) { console.log('Nic do oddania (RW nieusunięte albo już oddane).'); return; }
 
   const stany = await pobierzStanyGt([...doOddania.keys()].map(String));
   const pominiete = [];

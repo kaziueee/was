@@ -196,11 +196,13 @@ function oczekiwanaKarta(konto, waluta, operator) {
 // --- karta zwrotu (całość) ------------------------------------------------------------------------------
 
 // Składa wszystko, co pokazuje Zebra, i listę ostrzeżeń. `gt` = { fs, pozycje, kfs } albo null, gdy GT
-// nie odpowiedziało (wtedy mówimy „nie wiem”, nie „brak FS”).
+// nie odpowiedziało (wtedy mówimy „nie wiem”, nie „brak FS”). `refunds` = null: Allegro nie odpowiedziało
+// o zwroty wpłat — wtedy też „nie wiem”, nie „nic nie zwrócono”.
 function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt }) {
+  const wplatyZnane = Array.isArray(refunds);
   const pozycje = dopasujPozycje(zwrot?.items, zamowienie?.lineItems, gt?.pozycje);
   const kwoty = kwotyZwrotu(pozycje, zamowienie);
-  const wplaty = zwrotyWplat(refunds);
+  const wplaty = zwrotyWplat(refunds || []);
   const platnosc = zamowienie?.payment || null;
   const fs = gt?.fs || null;
   const karta = oczekiwanaKarta(konto, kwoty.waluta, platnosc?.provider);
@@ -212,7 +214,15 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt }) {
   if (!gt) dodaj('gt', 'GT nie odpowiada — nie wiem, czy jest FS i KFS.');
   else if (!fs) dodaj('brak_fs', 'Nie znalazłem FS do tego zamówienia (po numerze płatności).');
   if (gt && fs && gt.fs_wiecej) dodaj('wiele_fs', 'Do tej płatności jest więcej niż jedna FS — pokazuję najstarszą.');
-  if (gt && fs && (gt.kfs || []).length) dodaj('kfs', `Jest już korekta: ${gt.kfs.map((k) => k.numer).join(', ')}.`);
+  if (!wplatyZnane) dodaj('wplaty', 'Nie udało się sprawdzić zwrotów wpłat w Allegro.');
+  const kfsJest = !!(gt && fs && (gt.kfs || []).length);
+  const zaPobraniem = platnosc?.type === 'CASH_ON_DELIVERY';
+  if (kfsJest) dodaj('kfs', `Jest już korekta: ${gt.kfs.map((k) => k.numer).join(', ')}.`);
+  // KFS bez zwrotu wpłaty: w Subiekcie zwrot zaksięgowany, a klient pieniędzy nie dostał (G5RP/2026, 08.12:
+  // KFS 4370 z 07.12, w Allegro tylko wpływ 78,88). Przy pobraniu zwrot idzie przelewem poza Allegro,
+  // więc tam brak wpisu niczego nie dowodzi.
+  const kfsBezZwrotu = kfsJest && wplatyZnane && wplaty.suma === 0 && !zaPobraniem && !ZROBIONE.has(zwrot?.status);
+  if (kfsBezZwrotu) dodaj('kfs_bez_zwrotu', 'KFS jest, ale w Allegro nie ma zwrotu wpłaty — klient nie dostał pieniędzy.');
   // Pozycję „już skorygowaną” wymieniamy tylko przy korekcie CZĘŚCIOWEJ zwrotu — gdy KFS zdjęła wszystko,
   // linia „Jest już korekta” mówi to samo, a lista pozycji tylko zasłaniała ekran (073G/2026, 08.12).
   const skorygowane = pozycje.filter((p) => p.fs && p.fs.ilosc > 0 && p.fs.skorygowano >= p.fs.ilosc);
@@ -223,12 +233,15 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt }) {
   if (fs && karta && fs.karta_nazwa && fs.karta_nazwa !== karta) {
     dodaj('karta', `Karta na FS „${fs.karta_nazwa}”, a z zamówienia wychodzi „${karta}”. KFS weźmie kartę z FS.`);
   }
-  if (platnosc && platnosc.type && platnosc.type !== 'ONLINE') dodaj('platnosc', `Płatność ${platnosc.type} — zwrot wpłaty może iść poza Allegro Finanse.`);
+  if (zaPobraniem) dodaj('platnosc', 'Za pobraniem — zwrot przelewem na konto klienta, poza Allegro (WMS go nie widzi).');
+  else if (platnosc && platnosc.type && platnosc.type !== 'ONLINE') dodaj('platnosc', `Płatność ${platnosc.type} — zwrot wpłaty może iść poza Allegro Finanse.`);
   if (!(zwrot?.parcels || []).length) dodaj('bez_paczki', 'Allegro nie zna listu tej paczki (klient odesłał sam?).');
 
-  // Co z tym zrobić (kolor na Zebrze i filtr na desktopie): obsłużony = pieniądze albo KFS już poszły,
-  // gotowy = dostarczony i nic do wyjaśnienia, reszta = do wyjaśnienia (ostrzeżenia, jeszcze w drodze).
-  const obsluzony = ZROBIONE.has(zwrot?.status) || wplaty.suma > 0 || !!(gt && fs && (gt.kfs || []).length);
+  // Co z tym zrobić (kolor na Zebrze i filtr na desktopie): obsłużony = pieniądze wróciły do klienta (zwrot
+  // wpłaty w Allegro albo status po zwrocie; przy pobraniu wystarczy KFS — przelewu nie widzimy),
+  // gotowy = dostarczony i nic do wyjaśnienia, reszta = do wyjaśnienia. Sama KFS bez zwrotu wpłaty przy
+  // płatności online to NIE obsłużony (G5RP/2026).
+  const obsluzony = ZROBIONE.has(zwrot?.status) || wplaty.suma > 0 || (kfsJest && zaPobraniem);
   const stan = obsluzony ? 'obsluzony' : (zwrot?.status === 'DELIVERED' && !ostrzezenia.length ? 'gotowy' : 'do_wyjasnienia');
 
   return {

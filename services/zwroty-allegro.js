@@ -143,9 +143,7 @@ async function karta(konto, zwrot) {
   ]);
   let gt = null;
   try { gt = await daneGt(zamowienie?.payment?.id); } catch (e) { console.warn('[zwroty-allegro] GT:', e.message); }
-  const k = M.kartaZwrotu({ konto, zwrot, zamowienie, refunds: refunds || [], gt });
-  if (refunds == null) k.ostrzezenia.push({ kod: 'wplaty', tekst: 'Nie udało się sprawdzić zwrotów wpłat w Allegro.' });
-  return k;
+  return M.kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt });
 }
 
 module.exports = { szukaj, lista, zwrotPoId, karta, daneGt };

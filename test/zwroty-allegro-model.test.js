@@ -179,6 +179,28 @@ test('karta zwrotu: brak FS i pozycja już skorygowana', () => {
   assert.deepStrictEqual(k.ostrzezenia.map((o) => o.kod), ['pozycja_skorygowana']);
 });
 
+test('KFS bez zwrotu wpłaty przy płatności online = do wyjaśnienia, nie obsłużony (G5RP/2026)', () => {
+  const k = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: { ...ZWROT_CZ, status: 'DELIVERED' }, zamowienie: ZAM_CZ, refunds: [],
+    gt: { ...GT, kfs: [{ numer: 'KFS 4370/K4/2026' }] } });
+  assert.strictEqual(k.stan, 'do_wyjasnienia');
+  assert.ok(k.ostrzezenia.some((o) => o.kod === 'kfs_bez_zwrotu'));
+});
+
+test('KFS przy pobraniu = obsłużony (zwrot przelewem, Allegro go nie zna)', () => {
+  const zam = { ...ZAM_CZ, payment: { id: 'p', type: 'CASH_ON_DELIVERY', provider: null } };
+  const k = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: { ...ZWROT_CZ, status: 'DELIVERED' }, zamowienie: zam, refunds: [],
+    gt: { ...GT, kfs: [{ numer: 'KFS 4392/K4/2026' }] } });
+  assert.strictEqual(k.stan, 'obsluzony');
+  assert.ok(!k.ostrzezenia.some((o) => o.kod === 'kfs_bez_zwrotu'));
+});
+
+test('Allegro nie odpowiedziało o zwroty wpłat = „nie wiem”, bez alarmu KFS bez zwrotu', () => {
+  const k = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: { ...ZWROT_CZ, status: 'DELIVERED' }, zamowienie: ZAM_CZ, refunds: null,
+    gt: { ...GT, kfs: [{ numer: 'KFS 1/K4/2026' }] } });
+  assert.ok(k.ostrzezenia.some((o) => o.kod === 'wplaty'));
+  assert.ok(!k.ostrzezenia.some((o) => o.kod === 'kfs_bez_zwrotu'));
+});
+
 test('skrót do listy: bez danych kupującego', () => {
   const s = M.skrotZwrotu('NATROPIE', { ...ZWROT_CZ, buyer: { login: 'kto', email: 'a@b' } });
   assert.strictEqual(JSON.stringify(s).includes('a@b'), false);

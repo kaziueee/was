@@ -227,3 +227,26 @@ części wspólnej (FS → KFS z kartą z FS → PZ → wózek). Karty rynków j
    z dostawcą z dostawy, potem zasilana z przyjęć.
 6. Uszkodzony → wariant U: zdjęcie z Zebry, SKU przez Sferę, RW/PW, karta Fenom, oferta Allegro.
 7. Kolejne rynki.
+
+## Wariant U / P po zwrocie — plan (08.12 wieczór)
+
+Prośba usera: dobry towar → wózek → półka (zrobione: „Odłóż na wózek N”). Uszkodzony → nowe SKU z **U**,
+poprezentacyjny → z **P**, ustalić cenę, „najlepiej przez kopiowanie w GT”, pod warunkiem że takiego SKU jeszcze nie ma;
+na pozycję RW (baza) i PW (wariant).
+
+Ustalenia z 08.12:
+- **Sfera nie ma „kopiuj towar”** (gta.chm: TowaryManager = DodajTowar/DodajKomplet/…, bez kopii). „Kopia” = `DodajTowar`
+  + przepisanie pól bazy: Nazwa (+ „ uszk” / „ popr” — konwencja w GT), Opis, Charakterystyka, GrupaId, ProducentId,
+  DostawcaId, SprzedazVatId, Masa, Ceny (z nową Specjalną), Cechy, PoleWlasne (wymiary, wagi, op. zbiorcze),
+  DoSklepuInternetowego. **Bez** EAN-u (konwencja: wariant bez kodu) i **bez** Pole1/Pole8 (lokalizacje WMS).
+  DodajTowar jest dziś tylko w kopii mostu `C:\Users\Adm\most-towar` (07.12) — trzeba przenieść do repo jako
+  osobny endpoint (`/api/towar/wariant`), test na Z_KAJTEK przed produkcją.
+- **Ile jest dziś:** 1566 wariantów U w GT, P ~200. **Ceny względem Specjalnej bazy:** U średnio 84% (276 około 90%,
+  209 około 75%, 59 równo), P średnio 75%. Reguły ceny brak — **decyzja usera**.
+- **Jak robi to biuro:** hurtem, para RW bazy + PW wariantów na K4 z uwagą „uszkodzone/poprezentacyjne”
+  (07.12: RW 19573 + PW 19553, kilkanaście towarów). Automat zrobi parę na towar tym samym mostem `/api/montaz`
+  (RW składnika = baza, PW „zestawu” = wariant, cena PW z RW) — jak przy rozbiciu Tech Decka 07.12.
+- **Pułapka w WMS:** lista „Zwroty do rozłożenia” liczy zwrot (PZ←KFS) jako rozłożony tylko po ruchach WMS z
+  `zrodlo_dok` tej PZ — RW w GT jej nie zdejmie, więc baza zostałaby widmem „do rozłożenia” (przy innym stanie bazy
+  na K4). Trzeba zamknąć pozycję zwrotu po stronie WMS (sposób do ustalenia przy budowie: „nowy rodzaj ruchu =
+  zapomniany konsument”). Wariant z PW wpada na listę przyjęć wewnętrznych (StPW) i rozkłada się zwykłą drogą.

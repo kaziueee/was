@@ -252,10 +252,12 @@ function zaHtmlAkcji(k) {
       + zaHtmlDecyzje(k, a, dane)
       + `</div>`;
   }
-  if (k.status !== 'DELIVERED' || k.stan !== 'gotowy') return '';
+  // KFS wystawiona ręcznie, a pieniądze nie wróciły (G5RP 08.12) — przycisk robi sam zwrot; czy wolno, mówi plan.
+  const tylkoZwrot = k.stan === 'do_wyjasnienia' && (k.ostrzezenia || []).some((o) => o.kod === 'kfs_bez_zwrotu');
+  if (k.status !== 'DELIVERED' || (k.stan !== 'gotowy' && !tylkoZwrot)) return '';
   return `<div class="za-akcja">`
     + (a && a.refund_blad ? `<div class="za-wada">Poprzednia próba: ${zaEsc(a.refund_blad)}</div>` : '')
-    + `<button type="button" class="btn btn-primary" data-za="obsluz" ${dane}>Zwróć pieniądze i wystaw KFS…</button></div>`;
+    + `<button type="button" class="btn btn-primary" data-za="obsluz" ${dane}>${tylkoZwrot ? 'Zwróć pieniądze (KFS już jest)…' : 'Zwróć pieniądze i wystaw KFS…'}</button></div>`;
 }
 
 // „Odłóż na wózek N” — towar zwrotu (PZ z KFS) na aktywny otwarty wózek albo nowy, bez wchodzenia na
@@ -327,9 +329,11 @@ function zaRenderOkno(d) {
   const dostawaMozliwa = karta.kwoty?.caly && karta.kwoty?.dostawa > 0;
   const chk = dostawaMozliwa
     ? `<label class="za-okno-dostawa"><input type="checkbox" id="za-okno-dostawa"${zaOkno.zDostawa ? ' checked' : ''}> Oddaj też koszt dostawy ${zaKw(karta.kwoty.dostawa)} ${zaEsc(w)} (zwrot całego zamówienia)</label>` : '';
+  const tylkoZwrot = plan.tryb === 'tylko_zwrot';
+  el('za-okno-ok').textContent = tylkoZwrot ? 'Zwróć pieniądze' : 'Zwróć pieniądze i wystaw KFS';
   if (!plan.mozna) {
     el('za-okno-tresc').innerHTML = chk + `<p class="komunikat blad">Przycisk nie zrobi tego zwrotu:</p><ul class="za-ostrzezenia">${plan.powody.map((x) => `<li>${zaEsc(x)}</li>`).join('')}</ul>`
-      + '<p class="hint">Zwróć pieniądze w Sales Center i wystaw KFS w Subiekcie jak dotąd.</p>';
+      + `<p class="hint">${tylkoZwrot ? 'Zwróć pieniądze w Sales Center.' : 'Zwróć pieniądze w Sales Center i wystaw KFS w Subiekcie jak dotąd.'}</p>`;
   } else {
     const poz = karta.pozycje.map((p) => `<li>${zaEsc(p.fs?.symbol || p.sku)} — ${p.ilosc} szt. × ${zaKw(p.cena)} ${zaEsc(w)}</li>`).join('');
     el('za-okno-tresc').innerHTML = chk
@@ -337,8 +341,10 @@ function zaRenderOkno(d) {
       + `<dt>Zwrot wpłaty</dt><dd><strong>${zaKw(plan.kwota)} ${zaEsc(w)}</strong> <span class="za-szary">(towar ${zaKw(plan.towary)}${plan.dostawa ? ` + dostawa ${zaKw(plan.dostawa)}` : ''}) · Allegro, ${zaEsc(karta.platnosc?.operator || '')}</span></dd>`
       + `<dt>Pozycje</dt><dd><ul class="za-lista-wplat">${poz}</ul></dd>`
       + `<dt>Prowizja</dt><dd>wniosek o zwrot prowizji na ${plan.claims.length} poz.</dd>`
-      + `<dt>KFS</dt><dd>do ${zaEsc(karta.fs?.numer || '')}, przyczyna „zwrot towaru”, karta ${zaEsc(karta.fs?.karta_nazwa || '')} ${zaKw(plan.kfs.platnosc_karta_kwota)} ${zaEsc(w)}`
-      + `${podglad?.wartosc_brutto != null ? ` <span class="za-szary">(podgląd Subiekta: ${zaKw(podglad.wartosc_brutto)})</span>` : ''}</dd>`
+      + (tylkoZwrot
+        ? `<dt>KFS</dt><dd>już jest: <strong>${zaEsc(plan.kfs_istniejaca.numer)}</strong> na ${zaKw(plan.kfs_istniejaca.wartosc)} zł — nowej nie wystawiam</dd>`
+        : `<dt>KFS</dt><dd>do ${zaEsc(karta.fs?.numer || '')}, przyczyna „zwrot towaru”, karta ${zaEsc(karta.fs?.karta_nazwa || '')} ${zaKw(plan.kfs.platnosc_karta_kwota)} ${zaEsc(w)}`
+          + `${podglad?.wartosc_brutto != null ? ` <span class="za-szary">(podgląd Subiekta: ${zaKw(podglad.wartosc_brutto)})</span>` : ''}</dd>`)
       + `</dl>`
       + (d.zapis_wlaczony ? '<p class="hint">Pieniądze trafią do klienta od razu — tego nie da się cofnąć z WMS.</p>'
         : '<p class="komunikat blad">Zapis wyłączony na serwerze (ZWROTY_ALLEGRO_ZAPIS) — to tylko podgląd.</p>');
@@ -363,7 +369,8 @@ async function zaWykonaj() {
     el('za-okno-tresc').innerHTML = `<p class="komunikat ok">Zwrot wpłaty ${zaKw(r.refund?.kwota)} ${zaEsc(o.plan.waluta)} przyjęty przez Allegro (${zaEsc(r.refund?.status || '')}).</p>`
       + `<p class="komunikat ${claimsOk === (r.claims || []).length ? 'ok' : 'blad'}">Wnioski o zwrot prowizji: ${claimsOk}/${(r.claims || []).length}.</p>`
       + zaBledyWnioskow(r.claims)
-      + (r.kfs ? `<p class="komunikat ok">KFS: ${zaEsc(r.kfs.numer)}</p>` : `<p class="komunikat blad">${zaEsc(r.uwaga || 'KFS nie powstała.')}</p>`)
+      + (r.kfs && !r.uwaga ? `<p class="komunikat ok">KFS: ${zaEsc(r.kfs.numer)}${r.kfs.juz_byla ? ' (wystawiona wcześniej)' : ''}</p>`
+        : `<p class="komunikat blad">${zaEsc(r.uwaga || 'KFS nie powstała.')}</p>`)
       + (r.akcja ? zaHtmlWozek(r.akcja, `data-konto="${zaEsc(o.konto)}" data-id="${zaEsc(o.id)}"`) : '');
   } catch (e) {
     el('za-okno-tresc').innerHTML = `<p class="komunikat blad">${zaEsc(e.message)}</p>`;

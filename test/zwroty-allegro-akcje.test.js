@@ -42,7 +42,7 @@ podstaw('services/gt-bridge', {
   },
 });
 podstaw('services/gt-sql', {
-  query: async (t) => ({ recordset: t.includes('pz.dok_NrPelny') ? [{ id: 77, numer: 'PZ 77/2026' }] : t.includes('dok_Uwagi LIKE') ? stan.kfsWGt : stan.kfsDoFs }),
+  query: async (t, par) => ({ recordset: t.includes('pz.dok_NrPelny') ? ((stan.pzParam = par), [{ id: 77, numer: 'PZ 77/2026' }]) : t.includes('dok_Uwagi LIKE') ? stan.kfsWGt : stan.kfsDoFs }),
 });
 podstaw('services/audyt', { zapisz: () => {} });
 podstaw('services/awarie', { blad: () => {} });
@@ -182,4 +182,24 @@ test('po KFS: PZ i towary zapamiętane, „Odłóż” celuje w aktywny wózek, 
   const a = A.opisAkcji(A.wiersz('w1'));
   assert.strictEqual(a.na_wozku, true);
   assert.strictEqual(a.wozek.etykieta, 'Wózek 3');
+});
+
+test('„tylko zwrot”: KFS wystawiona ręcznie → zwrot + prowizja bez KFS, istniejąca KFS i jej PZ zapisane', async () => {
+  reset('zt1');
+  const gt = { ...GT, pozycje: GT.pozycje.map((x) => ({ ...x, skorygowano: 1 })),
+    kfs: [{ id: 555, numer: 'KFS 4370/K4/2026', data: '2026-12-07', wartosc_pln: -99.99 }] };
+  stan.karta = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: zwrot('zt1'), zamowienie: ZAM, refunds: [], gt });
+  const p = await A.przygotuj('EKAJTEK', 'zt1');
+  assert.strictEqual(p.plan.mozna, true, (p.plan.powody || []).join(';'));
+  assert.strictEqual(p.podglad.istniejaca.numer, 'KFS 4370/K4/2026');
+  stan.obsluguje = false;   // most bez KFS nie przeszkadza — KFS już jest
+  const r = await A.obsluz('EKAJTEK', 'zt1', { oczekiwanaKwota: 99.99, kto: 'Kasia' });
+  assert.deepStrictEqual(stan.wywolania.map((w) => w[0] + ':' + w[1]), ['allegro:/payments/refunds', 'allegro:/order/refund-claims']);
+  assert.deepStrictEqual(r.kfs, { numer: 'KFS 4370/K4/2026', juz_byla: true });
+  assert.deepStrictEqual(stan.pzParam, { kfs: 555 });
+  const w = A.wiersz('zt1');
+  assert.strictEqual(w.kfs_status, 'ok');
+  assert.strictEqual(w.kfs_numer, 'KFS 4370/K4/2026');
+  assert.strictEqual(w.kfs_json, null);
+  assert.strictEqual(w.pz_id, 77);
 });

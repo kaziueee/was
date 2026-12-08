@@ -71,17 +71,18 @@ async function kfsWGt(zwrotId, fsId) {
 }
 
 // PZ, którą Subiekt zrobił do naszej KFS (zwrot towaru na K4) — po niej pozycja wchodzi na wózek.
+// Naszą KFS znajdujemy po kluczu WMS-ZWROT w uwagach; KFS wystawioną ręcznie (tryb „tylko zwrot”) — po jej dok_Id.
 // Zwraca { id, numer } albo null.
-async function pzDoKfs(zwrotId) {
+async function pzDoKfs(zwrotId, kfsId = null) {
   const r = (await gtSql.query(`SELECT TOP 1 pz.dok_Id id, pz.dok_NrPelny numer FROM dok__Dokument k
     JOIN dok__Dokument pz ON pz.dok_DoDokId = k.dok_Id AND pz.dok_Typ = 10
-    WHERE k.dok_Typ = 6 AND k.dok_DataWyst >= DATEADD(day, -60, GETDATE()) AND k.dok_Uwagi LIKE @k
-    ORDER BY pz.dok_Id DESC`, { k: `%${M.kluczKfs(zwrotId)}%` })).recordset;
+    WHERE k.dok_Typ = 6 AND ${kfsId ? 'k.dok_Id = @kfs' : 'k.dok_DataWyst >= DATEADD(day, -60, GETDATE()) AND k.dok_Uwagi LIKE @k'}
+    ORDER BY pz.dok_Id DESC`, kfsId ? { kfs: Number(kfsId) } : { k: `%${M.kluczKfs(zwrotId)}%` })).recordset;
   return r[0] ? { id: r[0].id, numer: String(r[0].numer).trim() } : null;
 }
 // Pola wiersza z PZ (pad zapytania = puste, „Odłóż” poczeka na następne otwarcie karty).
-const polaPz = async (zwrotId) => {
-  const pz = await pzDoKfs(zwrotId).catch(() => null);
+const polaPz = async (zwrotId, kfsId = null) => {
+  const pz = await pzDoKfs(zwrotId, kfsId).catch(() => null);
   return { pz_numer: pz?.numer || null, pz_id: pz?.id || null };
 };
 
@@ -91,6 +92,10 @@ async function przygotuj(konto, zwrotId, { zDostawa = false } = {}) {
   const karta = await Z.karta(konto, zwrot);
   const plan = M.planObslugi(karta, { zDostawa });
   let podglad = null;
+  // Tryb „tylko zwrot”: KFS już jest (ręczna), więc ani mostu, ani podglądu Sfery nie potrzebujemy.
+  if (plan.mozna && plan.tryb === 'tylko_zwrot') {
+    return { karta, plan, podglad: { istniejaca: plan.kfs_istniejaca }, akcja: opisAkcji(wiersz(zwrotId)), zapis_wlaczony: zapisWlaczony() };
+  }
   if (plan.mozna && !(await gtBridge.obsluguje('kfs'))) {
     plan.mozna = false;
     plan.powody = ['Most GT nie umie jeszcze KFS — potrzebna nowa wersja mostu.'];
@@ -168,14 +173,15 @@ async function obsluz(konto, zwrotId, { zDostawa = false, oczekiwanaKwota, kto }
     const pola = {
       zwrot_id: id, konto, numer: karta.numer, zamowienie_id: karta.zamowienie_id, platnosc_id: karta.platnosc.id,
       fs_id: karta.fs.id, fs_numer: karta.fs.numer, kwota: plan.kwota, waluta: plan.waluta, z_dostawa: plan.dostawa > 0 ? 1 : 0,
-      kfs_json: JSON.stringify(plan.kfs), kto,
+      kfs_json: plan.kfs ? JSON.stringify(plan.kfs) : null, kto,
       towary_json: JSON.stringify(karta.pozycje.map((p) => ({ tw_id: p.fs.tw_id, symbol: p.fs.symbol, ilosc: p.ilosc }))),
     };
     db.prepare(`INSERT INTO zwroty_allegro (zwrot_id, konto, numer, zamowienie_id, platnosc_id, fs_id, fs_numer, kwota, waluta, z_dostawa, kfs_json, towary_json, kto, refund_status)
       VALUES (@zwrot_id, @konto, @numer, @zamowienie_id, @platnosc_id, @fs_id, @fs_numer, @kwota, @waluta, @z_dostawa, @kfs_json, @towary_json, @kto, 'start')
       ON CONFLICT (zwrot_id) DO UPDATE SET kwota = excluded.kwota, z_dostawa = excluded.z_dostawa, kfs_json = excluded.kfs_json,
         towary_json = excluded.towary_json, kto = excluded.kto, refund_status = 'start', refund_blad = NULL, zmieniono = CURRENT_TIMESTAMP`).run(pola);
-    const wpis = { uzytkownik: kto, akcja: 'zwrot_allegro', szczegoly: { zwrot: karta.numer, zwrot_id: id, konto, kwota: plan.kwota, waluta: plan.waluta, dostawa: plan.dostawa, fs: karta.fs.numer } };
+    const wpis = { uzytkownik: kto, akcja: 'zwrot_allegro', szczegoly: { zwrot: karta.numer, zwrot_id: id, konto, kwota: plan.kwota, waluta: plan.waluta, dostawa: plan.dostawa, fs: karta.fs.numer,
+      ...(plan.kfs_istniejaca ? { tryb: 'tylko_zwrot', kfs: plan.kfs_istniejaca.numer } : {}) } };
     audyt.zapisz({ ...wpis, wynik: 'start' });
 
     // 1. Zwrot wpłaty
@@ -211,6 +217,14 @@ async function obsluz(konto, zwrotId, { zDostawa = false, oczekiwanaKwota, kto }
 
     // 3. KFS — tylko gdy Allegro oddało dokładnie tyle, ile wynika z planu.
     const kwotaAllegro = Number(refund.totalValue?.amount);
+    if (plan.kfs_istniejaca) {
+      // KFS wystawiło biuro wcześniej — zapisujemy ją jako naszą (po niej PZ, wózek i decyzje U/P/K4R).
+      const k = plan.kfs_istniejaca;
+      const rozne = Number.isFinite(kwotaAllegro) && Math.abs(kwotaAllegro - plan.kwota) > 0.01;
+      const tekst = rozne ? `Allegro zwróciło ${kwotaAllegro.toFixed(2)}, a ${k.numer} jest na ${k.wartosc.toFixed(2)} — sprawdź korektę w Subiekcie.` : null;
+      zmien(id, { kfs_status: rozne ? 'do_sprawdzenia' : 'ok', kfs_numer: k.numer, kfs_blad: tekst, ...(await polaPz(id, k.id)) });
+      return { refund: { id: refund.id, status: refund.status, kwota: kwotaAllegro }, claims, kfs: { numer: k.numer, juz_byla: true }, uwaga: tekst, akcja: opisAkcji(wiersz(id)) };
+    }
     if (Number.isFinite(kwotaAllegro) && Math.abs(kwotaAllegro - plan.kwota) > 0.01) {
       const tekst = `Allegro zwróciło ${kwotaAllegro.toFixed(2)}, plan był ${plan.kwota.toFixed(2)} — KFS do wystawienia ręcznie.`;
       zmien(id, { kfs_status: 'do_sprawdzenia', kfs_blad: tekst });

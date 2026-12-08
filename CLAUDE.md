@@ -215,6 +215,10 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
   `wartosc_brutto` ujemną = wartość korekty (Z_KAJTEK 08.12: FS 14854/K4/2026 → −140,00, z transportem −150,95; karta 7,
   gotówka 0). Historia w tabeli `zwroty_allegro` (wms.db) + audyt `zwrot_allegro` / `zwrot_allegro_kfs`.
   **Zapis tylko przy `ZWROTY_ALLEGRO_ZAPIS=1`** w `.env`; Node woła `/api/kfs` dopiero, gdy most zgłasza możliwość `kfs`.
+  **Tryb „tylko zwrot” (08.12, G5RP/2026):** KFS wystawiona ręcznie, pieniądze w Allegro nie wróciły (`kfs_bez_zwrotu`)
+  → przycisk „Zwróć pieniądze (KFS już jest)…” robi sam zwrot + wniosek o prowizję, a istniejącą KFS i jej PZ (po
+  `dok_DoDokId` = id KFS) zapisuje jako naszą — dalej wózek i U/P/K4R jak zwykle. Warunki w `planObslugi`: jedna KFS
+  do FS, pokrywa zwracane sztuki, wartość = kwota zwrotu co do grosza, żadnych innych uwag.
 - **„Odłóż na wózek N” w karcie zwrotu** (prośba usera 08.12: „żeby nie wchodzić na kolejną kartę”): po KFS zapisujemy
   PZ, którą Subiekt robi do korekty (`pzDoKfs`, PZ z `dok_DoDokId` = KFS), i towary zwrotu (`zwroty_allegro.pz_numer`,
   `towary_json`). Przycisk woła tę samą trasę co „Dodaj do wózka” na liście Do rozłożenia (`POST /api/zwroty/wozki`

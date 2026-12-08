@@ -323,17 +323,27 @@ const WALUTY_PRZYCISKU = new Set(['PLN']);
 // dla których przycisku nie ma (wtedy biuro robi to ręcznie jak dotąd). Kwoty liczymy z zamówienia Allegro,
 // nie z ekranu; KFS wybiera pozycje FS z dopasowania (symbol / SKU-n / cena).
 //   zDostawa — biuro zaznaczyło zwrot kosztu dostawy (ma sens tylko przy zwrocie całego zamówienia).
+// Tryb „tylko zwrot wpłaty” (prośba usera 08.12, G5RP/2026): biuro wystawiło KFS ręcznie, a pieniądze w Allegro nie
+// wróciły (ostrzeżenie kfs_bez_zwrotu). Przycisk robi wtedy sam zwrot + wniosek o prowizję, a KFS bierze istniejącą —
+// pod warunkiem, że jest jedna, pokrywa zwracane sztuki i jej wartość równa się kwocie zwrotu co do grosza.
+const UWAGI_TYLKO_ZWROT = new Set(['kfs', 'kfs_bez_zwrotu']);
+
 function planObslugi(karta, { zDostawa = false } = {}) {
   const powody = [];
   if (!karta) return { mozna: false, powody: ['Brak danych zwrotu.'] };
+  const tylkoZwrot = karta.stan === 'do_wyjasnienia' && (karta.ostrzezenia || []).some((o) => o.kod === 'kfs_bez_zwrotu');
   if (karta.status !== 'DELIVERED') powody.push('Paczka nie jest jeszcze u nas (Allegro: ' + (karta.status_opis || karta.status) + ').');
-  if (karta.stan !== 'gotowy') powody.push(karta.stan === 'obsluzony' ? 'Zwrot jest już obsłużony.' : 'Zwrot ma uwagi — do ręcznej obsługi.');
+  if (tylkoZwrot) {
+    const inne = (karta.ostrzezenia || []).filter((o) => !UWAGI_TYLKO_ZWROT.has(o.kod));
+    if (inne.length) powody.push(`Zwrot ma jeszcze inne uwagi: ${inne.map((o) => o.tekst).join(' ')}`);
+    if ((karta.kfs || []).length !== 1) powody.push(`Do FS jest ${(karta.kfs || []).length} korekt — który zwrot dotyczy której, rozstrzygnij ręcznie.`);
+  } else if (karta.stan !== 'gotowy') powody.push(karta.stan === 'obsluzony' ? 'Zwrot jest już obsłużony.' : 'Zwrot ma uwagi — do ręcznej obsługi.');
   if (!karta.platnosc?.id || karta.platnosc?.typ !== 'ONLINE') powody.push('Płatność nie przez Allegro Finanse — zwrot poza przyciskiem.');
   if (!karta.zamowienie_id) powody.push('Brak numeru zamówienia.');
   const waluta = karta.kwoty?.waluta;
   if (!WALUTY_PRZYCISKU.has(waluta)) powody.push(`Waluta ${waluta || '?'} — na razie przycisk tylko dla PLN.`);
   if (!karta.fs?.id) powody.push('Brak FS do korekty.');
-  else {
+  else if (!tylkoZwrot) {
     if (!karta.fs.karta_id) powody.push('FS bez formy płatności „karta” — KFS nie dostałaby karty.');
     if (karta.fs.waluta && karta.fs.waluta !== waluta) powody.push(`Waluta FS (${karta.fs.waluta}) inna niż zamówienia (${waluta}).`);
   }
@@ -342,16 +352,25 @@ function planObslugi(karta, { zDostawa = false } = {}) {
   for (const p of pozycje) {
     if (!p.line_item_id) powody.push(`${p.nazwa}: nie znalazłem pozycji w zamówieniu Allegro.`);
     if (!p.fs) powody.push(`${p.sku || p.nazwa}: nie ma tego towaru na FS.`);
+    else if (tylkoZwrot) { if (!(p.ilosc > 0) || p.fs.skorygowano < p.ilosc) powody.push(`${p.fs.symbol}: zwrot ${p.ilosc} szt., a KFS skorygowała ${p.fs.skorygowano}.`); }
     else if (!(p.ilosc > 0) || p.ilosc > p.fs.ilosc - p.fs.skorygowano) powody.push(`${p.fs.symbol}: zwrot ${p.ilosc} szt., a na FS do skorygowania ${p.fs.ilosc - p.fs.skorygowano}.`);
     if (!(p.cena > 0)) powody.push(`${p.sku || p.nazwa}: brak ceny w zamówieniu.`);
   }
   const dostawa = zDostawa && karta.kwoty?.caly && karta.kwoty?.dostawa > 0 ? zaokr(karta.kwoty.dostawa) : 0;
   if (zDostawa && !karta.kwoty?.caly) powody.push('Koszt dostawy zwracamy tylko przy zwrocie całego zamówienia.');
-  if (dostawa > 0 && (!karta.fs_dostawa || karta.fs_dostawa.skorygowano >= karta.fs_dostawa.ilosc)) powody.push('Na FS nie ma pozycji transportu do skorygowania.');
-  if (powody.length) return { mozna: false, powody };
+  if (!tylkoZwrot && dostawa > 0 && (!karta.fs_dostawa || karta.fs_dostawa.skorygowano >= karta.fs_dostawa.ilosc)) powody.push('Na FS nie ma pozycji transportu do skorygowania.');
+  if (powody.length) return { mozna: false, powody, tryb: tylkoZwrot ? 'tylko_zwrot' : 'pelny' };
 
   const towary = zaokr(pozycje.reduce((s, p) => s + p.cena * p.ilosc, 0));
   const kwota = zaokr(towary + dostawa);
+  if (tylkoZwrot) {
+    const k = karta.kfs[0];
+    const wartosc = zaokr(Math.abs(Number(k.wartosc_pln)));
+    if (!(Math.abs(wartosc - kwota) < 0.005)) {
+      return { mozna: false, tryb: 'tylko_zwrot', powody: [`${k.numer} jest na ${wartosc.toFixed(2)} zł, a zwrot wpłaty wyszedłby na ${kwota.toFixed(2)} — `
+        + (karta.kwoty?.caly && karta.kwoty?.dostawa > 0 && !zDostawa ? 'zaznacz koszt dostawy albo zwróć ręcznie.' : 'zwróć ręcznie w Sales Center.')] };
+    }
+  }
   const refund = {
     payment: { id: karta.platnosc.id },
     order: { id: karta.zamowienie_id },
@@ -361,12 +380,19 @@ function planObslugi(karta, { zDostawa = false } = {}) {
   };
   const kfsPozycje = pozycje.map((p) => ({ tw_id: p.fs.tw_id, lp: p.fs.lp, ilosc_po: p.fs.ilosc - p.ilosc, przyczyna_id: PRZYCZYNA_ZWROT_TOWARU }));
   if (dostawa > 0) kfsPozycje.push({ tw_id: karta.fs_dostawa.tw_id, lp: karta.fs_dostawa.lp, ilosc_po: 0, przyczyna_id: PRZYCZYNA_ZWROT_TOWARU });
+  const claims = pozycje.map((p) => ({ lineItem: { id: p.line_item_id }, quantity: p.ilosc }));
+  if (tylkoZwrot) {
+    const k = karta.kfs[0];
+    return { mozna: true, powody: [], tryb: 'tylko_zwrot', kwota, towary, dostawa, waluta, refund, claims, kfs: null,
+      kfs_istniejaca: { id: Number(k.id), numer: String(k.numer).trim(), wartosc: zaokr(Math.abs(Number(k.wartosc_pln))) } };
+  }
   return {
     mozna: true,
     powody: [],
+    tryb: 'pelny',
     kwota, towary, dostawa, waluta,
     refund,
-    claims: pozycje.map((p) => ({ lineItem: { id: p.line_item_id }, quantity: p.ilosc })),
+    claims,
     kfs: {
       fs_id: Number(karta.fs.id),
       przyczyna_id: PRZYCZYNA_ZWROT_TOWARU,

@@ -269,10 +269,42 @@ test('plan: dostawa przy zwrocie częściowym — odmowa', () => {
 
 test('plan: waluta obca, uwagi, obsłużony, w drodze — bez przycisku', () => {
   assert.match(M.planObslugi(M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: { ...ZWROT_CZ, status: 'DELIVERED' }, zamowienie: ZAM_CZ, refunds: [], gt: GT })).powody.join(' '), /tylko dla PLN/);
-  assert.match(M.planObslugi(kartaPl({ gt: { ...GT_PL, kfs: [{ numer: 'KFS 1/K4/2026' }] } })).powody.join(' '), /uwagi/);
+  assert.match(M.planObslugi(kartaPl({ gt: { ...GT_PL, kfs: [{ numer: 'KFS 1/K4/2026' }] } })).powody.join(' '), /KFS skorygowała 0/);
   assert.match(M.planObslugi(kartaPl({ refunds: [{ id: 'r', status: 'SUCCESS', totalValue: { amount: '99.99', currency: 'PLN' } }] })).powody.join(' '), /obsłużony/);
   assert.match(M.planObslugi(kartaPl({ zwrot: { ...ZWROT_PL, status: 'IN_TRANSIT' } })).powody.join(' '), /nie jest jeszcze u nas/);
   assert.match(M.planObslugi(kartaPl({ gt: { ...GT_PL, fs: { ...GT_PL.fs, karta_id: null } } })).powody.join(' '), /karta/);
+});
+
+// G5RP/2026 (08.12): biuro wystawiło KFS ręcznie, a zwrotu wpłaty w Allegro nie ma — przycisk robi sam zwrot.
+const gtPoKfs = (wartosc, kfs = null) => ({ ...GT_PL,
+  pozycje: GT_PL.pozycje.map((x) => (x.lp === 1 ? { ...x, skorygowano: 1 } : x)),
+  kfs: kfs || [{ id: 555, numer: 'KFS 4370/K4/2026 ', data: '2026-12-07', wartosc_pln: wartosc }] });
+
+test('plan „tylko zwrot”: ręczna KFS na kwotę zwrotu — zwrot + prowizja, bez nowej KFS', () => {
+  const k = kartaPl({ gt: gtPoKfs(-99.99) });
+  assert.strictEqual(k.stan, 'do_wyjasnienia');
+  const p = M.planObslugi(k);
+  assert.strictEqual(p.mozna, true, (p.powody || []).join(';'));
+  assert.strictEqual(p.tryb, 'tylko_zwrot');
+  assert.strictEqual(p.kfs, null);
+  assert.deepStrictEqual(p.kfs_istniejaca, { id: 555, numer: 'KFS 4370/K4/2026', wartosc: 99.99 });
+  assert.strictEqual(p.kwota, 99.99);
+  assert.deepStrictEqual(p.claims, [{ lineItem: { id: 'li-a' }, quantity: 1 }]);
+  assert.strictEqual(M.planObslugi(kartaPl()).tryb, 'pelny');
+});
+
+test('plan „tylko zwrot”: KFS na inną kwotę, dwie KFS, inne uwagi — bez przycisku', () => {
+  const inna = M.planObslugi(kartaPl({ gt: gtPoKfs(-110.94) }));
+  assert.strictEqual(inna.mozna, false);
+  assert.match(inna.powody.join(' '), /110\.94 zł.*99\.99.*zaznacz koszt dostawy/);
+  // z dostawą kwota się zgadza
+  const zD = M.planObslugi(kartaPl({ gt: { ...gtPoKfs(-110.94), pozycje: GT_PL.pozycje.map((x) => ({ ...x, skorygowano: 1 })) } }), { zDostawa: true });
+  assert.strictEqual(zD.mozna, true, (zD.powody || []).join(';'));
+  assert.strictEqual(zD.kwota, 110.94);
+  const dwie = M.planObslugi(kartaPl({ gt: gtPoKfs(0, [{ id: 1, numer: 'A', wartosc_pln: -50 }, { id: 2, numer: 'B', wartosc_pln: -49.99 }]) }));
+  assert.match(dwie.powody.join(' '), /2 korekt/);
+  const pobranie = M.planObslugi(kartaPl({ gt: gtPoKfs(-99.99), zamowienie: { ...ZAM_PL, payment: { ...ZAM_PL.payment, type: 'CASH_ON_DELIVERY' } } }));
+  assert.strictEqual(pobranie.mozna, false);
 });
 
 test('uwagi KFS zaczynają się od payment.id, klucz WMS-ZWROT; commandId stały i w formacie UUID', () => {

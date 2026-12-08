@@ -263,4 +263,8 @@ Ustalenia z 08.12:
 - Test na Z_KAJTEK 08.12: CHIJM909U założony (pola własne i grupa zgodne z bazą, bez EAN-u), RW/PW 2289/2026
   (kategoria 10, cena PW 9,83 = koszt bazy), GLH920575U istniejący (Specjalna 29,99 → 15,99, RW/PW 2290/2026),
   HWHHDP05 → MM 191/2026 na K4R. Oba warianty na liście przyjęć wewnętrznych, kubełki zwrotów zamknięte.
+- Tryb „tylko zwrot” (prośba usera po G5RP/2026: KFS 4370/K4/2026 wystawiona ręcznie 07.12, zwrotu wpłaty brak):
+  przycisk „Zwróć pieniądze (KFS już jest)…” — zwrot + wniosek o prowizję, istniejąca KFS i jej PZ zapisane w
+  `zwroty_allegro`, więc dalej wózek i U/P/K4R. Bez przycisku, gdy KFS jest kilka, nie pokrywa sztuk albo jej wartość
+  ≠ kwota zwrotu (wtedy podpowiedź: zaznacz dostawę albo zwróć ręcznie).
 - Dalej: karta Fenom i oferta Allegro dla U („Po zwrocie” + opakowanie uszkodzone), lista reklamacji z K4R do dostawców.

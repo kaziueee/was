@@ -1904,3 +1904,7 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
 .za-zw--ok { background: #2d7a46; }
 .za-zw--brak { background: #b42318; }
 .za-wozek { margin-top: 0.4rem; }
+.za-decyzje { margin-top: 0.5rem; padding-top: 0.4rem; border-top: 1px solid #c9dbef; }
+.za-dec-wiersz { margin-top: 0.3rem; display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.za-dec-wiersz .za-wada { flex-basis: 100%; }
+.za-dec-cena { width: 6rem; text-align: right; }

@@ -294,3 +294,19 @@ test('zwrot_wplaty: zrobiony / brak / poza Allegro (pobranie) / nie wiem', () =>
   assert.strictEqual(M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: { ...ZWROT_CZ, status: 'DELIVERED' }, zamowienie: ZAM_CZ, refunds: null, gt: GT }).zwrot_wplaty.stan, 'nie_wiem');
   assert.strictEqual(M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: ZWROT_CZ, zamowienie: ZAM_CZ, refunds: [], gt: GT }).zwrot_wplaty.stan, 'zrobiony');   // COMMISSION_REFUNDED
 });
+
+test('wariant U/P: symbol, nazwa (dopisek zostaje), podpowiedź ceny w dół do ,99, reszta', () => {
+  assert.strictEqual(M.symbolWariantu('NERF0423 ', 'U'), 'NERF0423U');
+  assert.strictEqual(M.symbolWariantu('NERF0423', 'X'), null);
+  assert.strictEqual(M.symbolWariantu('A'.repeat(20), 'P'), null);
+  assert.strictEqual(M.nazwaWariantu('Nerf Elite 2.0', 'U'), 'Nerf Elite 2.0 uszk');
+  const dluga = M.nazwaWariantu('X'.repeat(60), 'P');
+  assert.strictEqual(dluga.length, 50);
+  assert.ok(dluga.endsWith(' popr'));
+  assert.strictEqual(M.podpowiedzCenyWariantu(100, 'U'), 84.99);
+  assert.strictEqual(M.podpowiedzCenyWariantu(99.99, 'P'), 74.99);
+  assert.strictEqual(M.podpowiedzCenyWariantu(0, 'U'), null);
+  assert.match(M.kluczWariantu('abc-def', 93795), /^WMS-MONTAZ:wariant-abc-def-93795$/);
+  assert.strictEqual(M.resztaDoDecyzji(2, 1), 1);
+  assert.strictEqual(M.resztaDoDecyzji(1, 3), 0);
+});

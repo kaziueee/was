@@ -391,8 +391,52 @@ function commandIdZwrotu(zwrotId, rodzaj = 'refund') {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
+// ── Decyzja o towarze po KFS (2026-12-08): dobry → wózek; uszkodzony → wariant U; poprezentacyjny → wariant P;
+// reklamacja → MM na K4R. Konwencja wariantów w GT (pomiar OKITRADE 08.12): symbol bazy + „U” / „P”, nazwa bazy +
+// „ uszk” / „ popr”, bez EAN-u. Cenę wpisuje biuro (decyzja usera); podpowiedź = Specjalna bazy × średni stosunek
+// istniejących wariantów do bazy (U ~84%, P ~75%), w dół do ,99.
+const WARIANTY = {
+  U: { sufiks: 'U', dopisek: ' uszk', opis: 'uszkodzony', procent: 0.85 },
+  P: { sufiks: 'P', dopisek: ' popr', opis: 'poprezentacyjny', procent: 0.75 },
+};
+const MAX_SYMBOL = 20;   // tw_Symbol varchar(20)
+const MAX_NAZWA = 50;    // tw_Nazwa varchar(50)
+
+function symbolWariantu(symbolBazy, sufiks) {
+  const s = String(symbolBazy || '').trim();
+  if (!s || !WARIANTY[sufiks]) return null;
+  return (s + sufiks).length <= MAX_SYMBOL ? s + sufiks : null;
+}
+
+// Dopisek zostaje zawsze — przy długiej nazwie ucinamy bazę, nie „ uszk”.
+function nazwaWariantu(nazwaBazy, sufiks) {
+  const w = WARIANTY[sufiks];
+  if (!w) return null;
+  const baza = String(nazwaBazy || '').trim().replace(/\s+/g, ' ');
+  return (baza.slice(0, MAX_NAZWA - w.dopisek.length).trimEnd() + w.dopisek);
+}
+
+function podpowiedzCenyWariantu(specjalnaBazy, sufiks) {
+  const w = WARIANTY[sufiks];
+  const c = Number(specjalnaBazy);
+  if (!w || !(c > 0)) return null;
+  const x = Math.floor(c * w.procent + 0.01 + 1e-9) - 0.01;
+  return x > 0 ? Math.round(x * 100) / 100 : null;
+}
+
+// Klucz montażu (RW bazy → PW wariantu) w uwagach dokumentów — po nim szukamy dokumentów, gdy most nie odpowie.
+const kluczWariantu = (zwrotId, twId) => `WMS-MONTAZ:wariant-${String(zwrotId).slice(0, 12)}-${Number(twId)}`;
+
+// Ile sztuk tego towaru z PZ zwrotu jeszcze „leży w strefie zwrotów” (nie rozłożone, nie zamienione, nie na K4R).
+// Decyzja (U/P/K4R) zamyka kubełek zwrotu, więc wolno ją podjąć tylko na nierozłożonej reszcie — towar rozłożony
+// na półkę zmienia się z karty produktu, inaczej WMS zdjąłby go z półki, nie ze strefy.
+function resztaDoDecyzji(iloscZwrotu, rozlozono) {
+  return Math.max(0, (Number(iloscZwrotu) || 0) - (Number(rozlozono) || 0));
+}
+
 module.exports = {
   STATUSY, POWODY, POWODY_WADA, RYNKI,
   kandydaciKodu, wygladaNaNumerZwrotu, dopasujPozycje, kwotyZwrotu, zwrotyWplat, oczekiwanaKarta, kartaZwrotu, skrotZwrotu,
   dostawaNaFs, planObslugi, uwagiKfs, kluczKfs, commandIdZwrotu, PRZYCZYNA_ZWROT_TOWARU,
+  WARIANTY, symbolWariantu, nazwaWariantu, podpowiedzCenyWariantu, kluczWariantu, resztaDoDecyzji,
 };

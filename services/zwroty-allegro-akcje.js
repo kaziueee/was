@@ -40,7 +40,9 @@ function zmien(zwrotId, pola) {
 // Skrót do listy / karty: co WMS już zrobił przy tym zwrocie.
 function opisAkcji(w) {
   if (!w) return null;
-  const towary = w.towary_json ? JSON.parse(w.towary_json) : [];
+  const decyzje = w.decyzje_json ? JSON.parse(w.decyzje_json) : {};
+  // Towar zamieniony na wariant U/P albo wysłany na K4R nie idzie na wózek (services/zwroty-allegro-decyzje.js).
+  const towary = (w.towary_json ? JSON.parse(w.towary_json) : []).filter((t) => decyzje[t.tw_id]?.status !== 'ok');
   // Na wózku = KAŻDY towar zwrotu leży na wózku w obiegu (prawda z pozycje_wozka, nie własna flaga). Gdy coś
   // już na nim jest, pokazujemy który; przycisk „Odłóż” znika dopiero, gdy leży wszystko.
   const naWozkach = w.pz_numer ? towary.map((t) => wozki.wozekPozycji(t.tw_id, w.pz_numer)) : [];
@@ -48,7 +50,7 @@ function opisAkcji(w) {
   return {
     refund_status: w.refund_status, refund_blad: w.refund_blad, kwota: w.kwota, waluta: w.waluta,
     kfs_status: w.kfs_status, kfs_numer: w.kfs_numer, kfs_blad: w.kfs_blad, pz_numer: w.pz_numer || null,
-    towary: towary.map((t) => t.tw_id),
+    towary: towary.map((t) => t.tw_id), decyzje,
     claims: w.claims_json ? JSON.parse(w.claims_json) : [], kto: w.kto, utworzono: w.utworzono,
     wozek: naWozkach.find(Boolean) || null,
     na_wozku: naWozkach.length > 0 && naWozkach.every(Boolean),
@@ -69,13 +71,19 @@ async function kfsWGt(zwrotId, fsId) {
 }
 
 // PZ, którą Subiekt zrobił do naszej KFS (zwrot towaru na K4) — po niej pozycja wchodzi na wózek.
+// Zwraca { id, numer } albo null.
 async function pzDoKfs(zwrotId) {
-  const r = (await gtSql.query(`SELECT TOP 1 pz.dok_NrPelny numer FROM dok__Dokument k
+  const r = (await gtSql.query(`SELECT TOP 1 pz.dok_Id id, pz.dok_NrPelny numer FROM dok__Dokument k
     JOIN dok__Dokument pz ON pz.dok_DoDokId = k.dok_Id AND pz.dok_Typ = 10
     WHERE k.dok_Typ = 6 AND k.dok_DataWyst >= DATEADD(day, -60, GETDATE()) AND k.dok_Uwagi LIKE @k
     ORDER BY pz.dok_Id DESC`, { k: `%${M.kluczKfs(zwrotId)}%` })).recordset;
-  return r[0]?.numer || null;
+  return r[0] ? { id: r[0].id, numer: String(r[0].numer).trim() } : null;
 }
+// Pola wiersza z PZ (pad zapytania = puste, „Odłóż” poczeka na następne otwarcie karty).
+const polaPz = async (zwrotId) => {
+  const pz = await pzDoKfs(zwrotId).catch(() => null);
+  return { pz_numer: pz?.numer || null, pz_id: pz?.id || null };
+};
 
 // Plan + podgląd KFS w Sferze. Bez zapisu — woła go i ekran (okno potwierdzenia), i obsluz() przed zwrotem.
 async function przygotuj(konto, zwrotId, { zDostawa = false } = {}) {
@@ -110,7 +118,7 @@ async function przygotuj(konto, zwrotId, { zDostawa = false } = {}) {
 async function wystawKfs(w, kto) {
   const zgt = await kfsWGt(w.zwrot_id, w.fs_id);
   if (zgt.nasze.length) {
-    zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: zgt.nasze[0].numer, kfs_blad: null, pz_numer: await pzDoKfs(w.zwrot_id).catch(() => null) });
+    zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: zgt.nasze[0].numer, kfs_blad: null, ...(await polaPz(w.zwrot_id)) });
     return { numer: zgt.nasze[0].numer, juz_byla: true };
   }
   if (zgt.doFs.length) {
@@ -122,7 +130,7 @@ async function wystawKfs(w, kto) {
   const uwagi = M.uwagiKfs({ platnoscId: w.platnosc_id, zwrotId: w.zwrot_id, numer: w.numer, kto, kiedy: new Date().toISOString().slice(0, 16).replace('T', ' ') });
   const odp = await gtBridge.wystawKfs({ ...plan, uwagi, podglad: false });
   if (odp.ok && odp.dane?.numer) {
-    zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: odp.dane.numer, kfs_blad: null, pz_numer: await pzDoKfs(w.zwrot_id).catch(() => null) });
+    zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: odp.dane.numer, kfs_blad: null, ...(await polaPz(w.zwrot_id)) });
     audyt.zapisz({ uzytkownik: kto, akcja: 'zwrot_allegro_kfs', wynik: 'ok', dok_gt_numer: odp.dane.numer,
       szczegoly: { zwrot: w.numer, zwrot_id: w.zwrot_id, fs: w.fs_numer, kwota: w.kwota } });
     return { numer: odp.dane.numer };
@@ -131,7 +139,7 @@ async function wystawKfs(w, kto) {
   if (odp.status === 0) {
     const po = await kfsWGt(w.zwrot_id, null).catch(() => ({ nasze: [] }));
     if (po.nasze.length) {
-      zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: po.nasze[0].numer, kfs_blad: null, pz_numer: await pzDoKfs(w.zwrot_id).catch(() => null) });
+      zmien(w.zwrot_id, { kfs_status: 'ok', kfs_numer: po.nasze[0].numer, kfs_blad: null, ...(await polaPz(w.zwrot_id)) });
       return { numer: po.nasze[0].numer };
     }
   }

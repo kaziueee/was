@@ -55,5 +55,8 @@ namespace GtBridge.Services
         // Wystawia korekte (KFS) do istniejacej FS. Nie rzuca - bledy w KfsResponse.Blad.
         // Podglad = KFS zbudowane i odczytane, zamkniete bez zapisu (patrz KfsRequest).
         Task<KfsResponse> WystawKfsAsync(KfsRequest request);
+
+        // Nowy towar-wariant (U/P) jako kopia kartoteki bazy (zwroty Allegro). Nie rzuca. Podglad = bez zapisu.
+        Task<WariantResponse> ZalozWariantAsync(WariantRequest request);
     }
 }

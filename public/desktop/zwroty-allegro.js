@@ -72,7 +72,10 @@ function zaPodepnij() {
     if (b.dataset.za === 'obsluz') zaOtworzOkno(b.dataset.konto, b.dataset.id);
     if (b.dataset.za === 'kfs') zaPonowKfs(b.dataset.konto, b.dataset.id, b);
     if (b.dataset.za === 'wozek') zaOdlozNaWozek(b);
+    if (b.dataset.za === 'decyzja') zaOtworzDecyzje(b.dataset.konto, b.dataset.id, Number(b.dataset.tw), b.dataset.rodzaj);
   });
+  el('za-dec-anuluj').addEventListener('click', zaZamknijDecyzje);
+  el('za-dec-ok').addEventListener('click', zaWykonajDecyzje);
   el('za-okno-tresc').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-za="wozek"]');
     if (b) zaOdlozNaWozek(b);
@@ -246,6 +249,7 @@ function zaHtmlAkcji(k) {
       + `<span class="za-szary"> · ${zaEsc(a.kto || '')}</span>`
       + (a.kfs_status === 'blad' ? ` <button type="button" class="btn btn-small" data-za="kfs" ${dane}>Ponów KFS</button>` : '')
       + zaHtmlWozek(a, dane)
+      + zaHtmlDecyzje(k, a, dane)
       + `</div>`;
   }
   if (k.status !== 'DELIVERED' || k.stan !== 'gotowy') return '';
@@ -259,6 +263,7 @@ function zaHtmlAkcji(k) {
 // rozkładanie na Zebrze i kontrola, czy pozycja jest jeszcze do rozłożenia, zostają w jednym miejscu.
 function zaHtmlWozek(a, dane) {
   if (a.kfs_status !== 'ok') return '';
+  if (a.pz_numer && !(a.towary || []).length && Object.keys(a.decyzje || {}).length) return '';   // wszystko poszło na U/P/K4R
   if (a.na_wozku) return `<div class="za-wozek">Towar na wózku: <strong>${zaEsc(a.wozek?.etykieta || '')}</strong></div>`;
   if (!a.pz_numer || !(a.towary || []).length) return '<div class="za-wozek za-szary">PZ zwrotu jeszcze nie widać — odłóż z zakładki „Do rozłożenia”.</div>';
   const cel = a.wozek_cel || {};
@@ -386,4 +391,117 @@ async function zaPonowKfs(konto, id, btn) {
     pokazKomunikat(`KFS: ${e.message}`, 'blad');
   }
   zaOdswiezKarte(konto, id);
+}
+
+// --- co dalej z towarem po KFS (prośba usera 08.12) ------------------------------------------------------------
+// Dobry → „Odłóż na wózek” wyżej. Uszkodzony → wariant U, poprezentacyjny → P (towar <symbol>U/P — nowy, jeśli go nie
+// ma — i RW bazy → PW wariantu; cenę Specjalną wpisuje biuro), reklamacja → MM K4 → K4R. Co wolno i za ile, liczy
+// backend (GET …/decyzja/:tw); wynik wraca listą kroków, każdy z wyraźnym „zrobione” albo błędem z przyczyną.
+const ZA_DEC = {
+  U: { przycisk: 'Uszkodzony → U', tytul: 'uszkodzony → wariant U' },
+  P: { przycisk: 'Poprezentacyjny → P', tytul: 'poprezentacyjny → wariant P' },
+  K4R: { przycisk: 'Reklamacja → K4R', tytul: 'reklamacja → magazyn K4R' },
+};
+let zaDec = null;   // { konto, id, tw, rodzaj, plan, gotowe }
+
+function zaHtmlDecyzje(k, a, dane) {
+  if (a.kfs_status !== 'ok' || !a.pz_numer) return '';
+  const wiersze = k.pozycje.filter((p) => p.fs?.tw_id).map((p) => {
+    const tw = Number(p.fs.tw_id);
+    const d = (a.decyzje || {})[tw];
+    const sym = `<span class="za-sym">${zaEsc(p.fs.symbol || '')}</span>`;
+    if (d && d.status === 'ok') {
+      const co = d.rodzaj === 'K4R' ? `reklamacja → K4R${d.mm ? ` · ${zaEsc(d.mm)}` : ' · MM w kolejce'}`
+        : `${zaEsc(d.wariant?.symbol || d.rodzaj)} · ${zaEsc(d.rw || '')} → ${zaEsc(d.pw || '')} · Specjalna ${zaKw(d.cena)} zł · rozłóż Zebrą z „Przyjęć wewnętrznych”`;
+      return `<div class="za-dec-wiersz">${sym} <span class="badge badge-ok">zrobione</span> ${co}</div>`;
+    }
+    return `<div class="za-dec-wiersz">${sym} `
+      + Object.keys(ZA_DEC).map((r) => `<button type="button" class="btn btn-small" data-za="decyzja" ${dane} data-tw="${tw}" data-rodzaj="${r}">${ZA_DEC[r].przycisk}</button>`).join(' ')
+      + (d && d.status === 'blad' ? `<div class="za-wada">Poprzednia próba (${zaEsc(ZA_DEC[d.rodzaj]?.tytul || d.rodzaj || '')}): ${zaEsc(d.blad || '')}</div>` : '')
+      + `</div>`;
+  }).join('');
+  return wiersze ? `<div class="za-decyzje"><div class="za-szary">Nie wraca na półkę? Wybierz przy towarze:</div>${wiersze}</div>` : '';
+}
+
+function zaZamknijDecyzje() { el('za-dec').classList.add('hidden'); zaDec = null; }
+
+async function zaOtworzDecyzje(konto, id, tw, rodzaj) {
+  zaDec = { konto, id, tw, rodzaj, plan: null, gotowe: false };
+  const o = zaDec;
+  el('za-dec').classList.remove('hidden');
+  el('za-dec-tytul').textContent = ZA_DEC[rodzaj].tytul;
+  el('za-dec-ok').disabled = true;
+  el('za-dec-ok').textContent = rodzaj === 'K4R' ? 'Przenieś na K4R' : `Utwórz ${rodzaj} i przenieś (RW/PW)`;
+  el('za-dec-tresc').innerHTML = '<p class="hint">Sprawdzam w Subiekcie…</p>';
+  try {
+    const p = await api(`/api/zwroty-allegro/${encodeURIComponent(konto)}/${encodeURIComponent(id)}/decyzja/${tw}`);
+    if (zaDec !== o) return;
+    o.plan = p;
+    zaRenderDecyzje();
+  } catch (e) {
+    if (zaDec === o) el('za-dec-tresc').innerHTML = `<p class="komunikat blad">${zaEsc(e.message)}</p>`;
+  }
+}
+
+// Marża jak w „Cenie sklepu”: od netto, koszt = średnia dostaw bazy (PW wariantu dostaje wartość z RW).
+function zaMarza(cena, koszt, vat) {
+  const c = Number(String(cena).replace(',', '.'));
+  if (!(c > 0) || !(koszt > 0)) return '';
+  const netto = c / (1 + (Number(vat) || 0) / 100);
+  const m = ((netto - koszt) / netto) * 100;
+  return `<span class="${m < 0 ? 'za-wada' : m < 30 ? 'za-ostrz' : 'za-szary'}">marża ${m.toFixed(1).replace('.', ',')}% · zysk ${zaKw(netto - koszt)} zł netto</span>`;
+}
+
+function zaRenderDecyzje() {
+  const o = zaDec; const p = o.plan; const t = p.towar;
+  el('za-dec-tytul').textContent = `${t.symbol} — ${ZA_DEC[o.rodzaj].tytul}`;
+  const blokady = [...p.powody];
+  if (!p.zapis_wlaczony) blokady.push('Zapis wyłączony na serwerze (ZWROTY_ALLEGRO_ZAPIS).');
+  let html = `<dl class="za-dl"><dt>Towar</dt><dd>${zaEsc(t.symbol)} — ${zaEsc(t.nazwa)}</dd>`
+    + `<dt>Ilość</dt><dd>${t.ilosc} szt. <span class="za-szary">(K4: stan ${p.baza.stan}, rezerwacje ${p.baza.rez})</span></dd>`;
+  if (o.rodzaj === 'K4R') {
+    html += `<dt>Dokument</dt><dd>MM K4 → K4R, ze strefy zwrotów (${zaEsc(p.pz)})</dd></dl>`;
+  } else {
+    const w = p.warianty[o.rodzaj];
+    if (!p.most_wariant) blokady.push('Most GT nie umie jeszcze zakładać wariantów — potrzebna nowa wersja mostu.');
+    if (w.blad) blokady.push(w.blad);
+    if (w.istnieje === 'nie_wiem') blokady.push('GT nie odpowiedziało, czy wariant już istnieje.');
+    html += `<dt>Wariant</dt><dd><strong>${zaEsc(w.symbol || '—')}</strong> — ${zaEsc(w.nazwa)} `
+      + (w.istnieje && w.istnieje !== 'nie_wiem' ? `<span class="badge badge-info">już jest w Subiekcie</span>` : '<span class="badge badge-warn">nowy — założę kopię karty</span>') + `</dd>`
+      + `<dt>Specjalna bazy</dt><dd>${zaKw(p.baza.specjalna)} zł${p.baza.koszt ? ` <span class="za-szary">· koszt ${zaKw(p.baza.koszt)} zł netto</span>` : ''}</dd>`
+      + `<dt>Cena ${zaEsc(w.symbol || '')}</dt><dd><input type="text" id="za-dec-cena" class="za-dec-cena" inputmode="decimal" value="${w.podpowiedz != null ? zaKw(w.podpowiedz) : ''}"> zł `
+      + `<span id="za-dec-marza">${zaMarza(w.podpowiedz, p.baza.koszt, p.baza.vat)}</span>`
+      + `<div class="za-szary">Specjalna (sklep). ${w.istnieje && w.istnieje !== 'nie_wiem' ? `Teraz ${zaKw(w.istnieje.specjalna)} zł — inna cena zmieni ją w Subiekcie.` : 'Podpowiedź: tyle, ile zwykle kosztuje ten rodzaj wariantu.'}</div></dd>`
+      + `<dt>Dokumenty</dt><dd>RW ${zaEsc(t.symbol)} −${t.ilosc} → PW ${zaEsc(w.symbol || '')} +${t.ilosc} (K4, wartość z RW)</dd></dl>`;
+  }
+  if (blokady.length) html += `<ul class="za-ostrzezenia">${blokady.map((x) => `<li>${zaEsc(x)}</li>`).join('')}</ul>`;
+  el('za-dec-tresc').innerHTML = html;
+  el('za-dec-ok').disabled = blokady.length > 0;
+  const pole = el('za-dec-cena');
+  if (pole) pole.addEventListener('input', () => { el('za-dec-marza').innerHTML = zaMarza(pole.value, p.baza.koszt, p.baza.vat); });
+}
+
+const zaHtmlKroki = (kroki) => (kroki || []).map((k) => `<p class="komunikat ${k.ok ? 'ok' : 'blad'}">${k.ok ? '✓' : '✗'} ${zaEsc(k.krok)}: ${zaEsc(k.tekst)}</p>`).join('');
+
+async function zaWykonajDecyzje() {
+  const o = zaDec; if (!o) return;
+  if (o.gotowe) { zaZamknijDecyzje(); return; }
+  const body = { tw_id: o.tw };
+  if (o.rodzaj !== 'K4R') { body.sufiks = o.rodzaj; body.cena = el('za-dec-cena')?.value; }
+  el('za-dec-ok').disabled = true;
+  el('za-dec-ok').textContent = 'Robię…';
+  const sciezka = o.rodzaj === 'K4R' ? 'reklamacja' : 'wariant';
+  try {
+    const r = await api(`/api/zwroty-allegro/${encodeURIComponent(o.konto)}/${encodeURIComponent(o.id)}/${sciezka}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    el('za-dec-tresc').innerHTML = `<p class="komunikat ${r.ok ? 'ok' : 'blad'}">${r.ok ? 'Gotowe.' : 'Zrobione częściowo — zobacz niżej.'}</p>` + zaHtmlKroki(r.kroki);
+  } catch (e) {
+    // Błąd zawsze z przyczyną; kroki = co zdążyło się zrobić przed błędem.
+    el('za-dec-tresc').innerHTML = zaHtmlKroki(e.dane?.kroki) + `<p class="komunikat blad">✗ ${zaEsc(e.message)}</p>`;
+  }
+  o.gotowe = true;
+  el('za-dec-ok').disabled = false;
+  el('za-dec-ok').textContent = 'Zamknij';
+  zaOdswiezKarte(o.konto, o.id);
 }

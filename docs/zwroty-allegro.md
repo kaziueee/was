@@ -250,3 +250,17 @@ Ustalenia z 08.12:
   `zrodlo_dok` tej PZ — RW w GT jej nie zdejmie, więc baza zostałaby widmem „do rozłożenia” (przy innym stanie bazy
   na K4). Trzeba zamknąć pozycję zwrotu po stronie WMS (sposób do ustalenia przy budowie: „nowy rodzaj ruchu =
   zapomniany konsument”). Wariant z PW wpada na listę przyjęć wewnętrznych (StPW) i rozkłada się zwykłą drogą.
+
+### Zrobione (08.12 noc)
+
+- Most: `POST /api/towar/wariant` (`bridge/GtBridge/Services/SferaWariant.cs`), możliwość `wariant` w `/api/zdrowie`.
+  Przepisuje pola z listy (nieudane wraca w `pominiete` i trafia na ekran), wszystkie poziomy cen bazy, potem
+  Specjalna = cena biura; pola własne po nazwie (`pw_Pole`).
+- WMS: `services/zwroty-allegro-decyzje.js` — przyciski przy towarze w karcie zwrotu (po KFS): U / P / K4R. Pułapka
+  z widmem zamknięta ruchem `WARIANT` podpisanym PZ (dla K4R robi to sam MM z puli).
+- Podpowiedź ceny: U 85%, P 75% Specjalnej bazy w dół do ,99; biuro zmienia przed zapisem (marża na żywo).
+- Detaliczna (poziom 1) wariantu = Detaliczna bazy (most kopiuje wszystkie poziomy). Do decyzji, czy obniżać i ją.
+- Test na Z_KAJTEK 08.12: CHIJM909U założony (pola własne i grupa zgodne z bazą, bez EAN-u), RW/PW 2289/2026
+  (kategoria 10, cena PW 9,83 = koszt bazy), GLH920575U istniejący (Specjalna 29,99 → 15,99, RW/PW 2290/2026),
+  HWHHDP05 → MM 191/2026 na K4R. Oba warianty na liście przyjęć wewnętrznych, kubełki zwrotów zamknięte.
+- Dalej: karta Fenom i oferta Allegro dla U („Po zwrocie” + opakowanie uszkodzone), lista reklamacji z K4R do dostawców.

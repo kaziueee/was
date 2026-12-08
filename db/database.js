@@ -491,7 +491,9 @@ db.exec(`CREATE TABLE IF NOT EXISTS zwroty_allegro (
 
 // PZ zwrotu (Subiekt robi ja sam przy zapisie KFS) i towary zwrotu — do przycisku „Odloz na wozek N” w karcie
 // zwrotu (2026-12-08). Kolumny dokladane, bo tabela juz istnieje na produkcji.
-for (const [kol, typ] of [['pz_numer', 'TEXT'], ['towary_json', 'TEXT']]) {
+// pz_id = dok_Id tej PZ (podpis ruchow zamykajacych kubelek zwrotu), decyzje_json = co biuro zrobilo z kazdym towarem
+// po KFS (wariant U/P, reklamacja K4R) — services/zwroty-allegro-decyzje.js.
+for (const [kol, typ] of [['pz_numer', 'TEXT'], ['towary_json', 'TEXT'], ['pz_id', 'INTEGER'], ['decyzje_json', 'TEXT']]) {
   if (!db.prepare('PRAGMA table_info(zwroty_allegro)').all().some((k) => k.name === kol)) db.exec(`ALTER TABLE zwroty_allegro ADD COLUMN ${kol} ${typ}`);
 }
 

@@ -221,6 +221,19 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
   z `wozek_id` aktywnego otwartego wózka, albo bez — wtedy nowy). „Który wózek jest aktywny / jaki numer dostanie
   nowy” i „na którym wózku leży pozycja” — jedno miejsce `services/wozki.js` (wydzielone z `routes/zwroty.js`).
   „Na wózku” liczymy z `pozycje_wozka`, nie z własnej flagi.
+- **„Co z towarem?” w karcie zwrotu (08.12, desktop, biuro)** — `services/zwroty-allegro-decyzje.js`, trasy
+  `GET …/:konto/:id/decyzja/:tw` · `POST …/wariant {tw_id, sufiks, cena}` · `POST …/reklamacja {tw_id}`. Przy każdym
+  towarze po KFS: **Uszkodzony → U / Poprezentacyjny → P** (towar `<symbol>U/P` przez most `POST /api/towar/wariant` —
+  Sfera nie ma kopiowania, most robi `DodajTowar` + przepisuje pola, ceny i pola własne bazy; bez EAN-u i Pole1..8;
+  istniejący wariant = najwyżej zmiana Specjalnej; potem RW bazy → PW wariantu mostem montażu, kategoria 10, klucz
+  `WMS-MONTAZ:wariant-<zwrot>-<tw_Id>`) albo **Reklamacja → K4R** (ruch MM z puli K4 przez kolejkę ruchów). Cenę wpisuje
+  biuro (podpowiedź: Specjalna bazy × 85% U / 75% P, marża liczona na żywo). **Każda decyzja zamyka kubełek zwrotu
+  bazy** ruchem podpisanym PZ (`zrodlo_dok_id` = `zwroty_allegro.pz_id`): wariant — ruch typu `WARIANT` (status `ok`,
+  bez kolejki MM), K4R — sam MM z puli. Bez tego RW w GT zostawiłoby widmo „Rozłóż 1”. Decyzja tylko na NIEROZŁOŻONEJ
+  reszcie i przy stanie K4 − rezerwacja ≥ ilość. Wariant z PW czeka w „Przyjęciach wewnętrznych”. Wynik = lista kroków
+  (✓ / ✗ z przyczyną), stan w `zwroty_allegro.decyzje_json`; towar po decyzji nie idzie na wózek. Test Z_KAJTEK 08.12
+  (kopia mostu `C:\Users\Adm\most-build-war`, :5001): nowy CHIJM909U (RW/PW 2289), istniejący GLH920575U z nową ceną
+  (RW/PW 2290), HWHHDP05 → K4R (MM 191/2026).
 - **Wymaga od usera**: w apps.developer.allegro.pl dodać aplikacji „WMS Price” `allegro:api:payments:write` (zwrot
   wpłaty) i `allegro:api:orders:write` (wniosek o prowizję), potem `node pricing/allegro-autoryzuj.js EKAJTEK` /
   `NATROPIE` na SRV. Bez tego Allegro odmówi 403 i nic się nie stanie (KFS idzie dopiero po zwrocie).
@@ -602,6 +615,7 @@ POST /api/zk/usun          # usuwa ZK z WMS — tylko gdy w uwagach jest podany 
 POST /api/zk/numer-oryginalny  # numer oryginału w ZK z WMS (ten sam strażnik klucza)
 POST /api/towar/cena        # cena sprzedaży towaru przez Sferę — dziś tylko poziom 3 (Specjalna = sklep); oczekiwana stara cena, podgląd
 POST /api/montaz           # montaż zestawu: RW składników + PW zestawu po cenie z RW (przycisk „Zmontuj z K4”)
+POST /api/towar/wariant    # wariant U/P jako kopia kartoteki bazy (zwroty Allegro); mozliwosci "wariant"
 POST /api/kfs              # korekta FS (zwroty Allegro); mozliwosci "kfs"; karta obowiązkowa (bez niej Sfera wpisuje gotówkę)
 POST /api/rw-sierota       # RW automatu kompletacji bez PW: usunięcie całego RW albo wybranych linii (scripts/rw-sieroty.js)
 POST /api/inwentaryzacja/rw

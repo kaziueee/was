@@ -150,6 +150,15 @@ namespace GtBridge.Controllers
             return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
         }
 
+        // POST /api/towar/wariant - wariant U/P jako kopia kartoteki bazy (zwroty Allegro). Odmowa = 409, awaria = 502.
+        [HttpPost("towar/wariant")]
+        public async Task<ActionResult<WariantResponse>> Wariant([FromBody] WariantRequest request)
+        {
+            var wynik = await _sfera.ZalozWariantAsync(request);
+            if (wynik.Sukces) return Ok(wynik);
+            return StatusCode(wynik.Rodzaj == "biznesowy" ? 409 : 502, wynik);
+        }
+
         [HttpPost("lok")]
         public async Task<ActionResult<DokumentResponse>> Lok([FromBody] LokRequest request)
         {

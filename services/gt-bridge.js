@@ -116,4 +116,11 @@ function wystawKfs(kfs) {
   return wywolaj('/api/kfs', { method: 'POST', body: JSON.stringify(kfs) });
 }
 
-module.exports = { wystawMM, obsluguje, zapomnijMozliwosci, pobierzStany, pobierzArtykul, zalozZk, usunZk, ustawNumerZk, ustawCene, zmontuj, wystawKfs };
+// POST /api/towar/wariant - nowy towar-wariant (U/P) jako kopia kartoteki bazy (zwroty Allegro). Body jak WariantRequest
+// mostu: baza_tw_id, sufiks, nazwa, cena_specjalna_brutto, pola_wlasne [nazwy], podglad. Odmowa 409, awaria 502.
+// Wolno wolac tylko, gdy obsluguje('wariant').
+function zalozWariant(w) {
+  return wywolaj('/api/towar/wariant', { method: 'POST', body: JSON.stringify(w) });
+}
+
+module.exports = { wystawMM, obsluguje, zapomnijMozliwosci, pobierzStany, pobierzArtykul, zalozZk, usunZk, ustawNumerZk, ustawCene, zmontuj, wystawKfs, zalozWariant };

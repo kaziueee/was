@@ -157,6 +157,16 @@ namespace GtBridge.Services
             });
         }
 
+        public Task<WariantResponse> ZalozWariantAsync(WariantRequest request)
+        {
+            _logger.LogInformation("MOCK WARIANT: baza={Baza}+{Sufiks} podglad={Podglad}", request.BazaTwId, request.Sufiks, request.Podglad);
+            return Task.FromResult(new WariantResponse
+            {
+                Sukces = true, Podglad = request.Podglad, Symbol = $"MOCK{request.BazaTwId}{request.Sufiks}", Nazwa = request.Nazwa,
+                TwId = request.Podglad ? null : 900000 + _licznikDokumentow++,
+            });
+        }
+
         public Task<DokumentResponse> WystawRwAsync(InwentaryzacjaDokumentRequest request)
         {
             _logger.LogInformation("MOCK RW: magazyn={Magazyn} pozycji={Liczba}", request.Magazyn, request.Pozycje.Count);

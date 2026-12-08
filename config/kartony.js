@@ -21,45 +21,46 @@ const WAGA_GAB_MIN = 0.01;   // jw. - drobiazg to nie "brak danych"
 
 // wysokosc / szerokosc / dlugosc w cm (kolejnosc pol jak na liscie zrodlowej: H/W/L;
 // dla dopasowania nieistotna, bo boki i tak sortujemy).
+// Lista = aktywne kartony z Fenoma (/admin/Packing/List, 2026-12-03) + XL. Seed dziala tylko na
+// pustej tabeli `kartony`; produkcja zmienia liste w panelu admina (zakladka Kartony).
+// 2026-12-03: nowe A1W, B0 CUBE, D46; P0 zwezony do 69,5x35,5x8 (miesci sie pod 5 kg DHL);
+// C1 26x30x31 -> C5, P1W -> P3, A5-Stabilo -> A5; odpadly A-KleinPacket (= A3), C2 44x38x28, C-MAX.
 const KARTONY = [
-  { kod: 'A1',            wysokosc: 7.5, szerokosc: 20,  dlugosc: 20 },
-  { kod: 'A2',            wysokosc: 7.5, szerokosc: 25,  dlugosc: 28 },
-  { kod: 'A-KleinPacket', wysokosc: 7.5, szerokosc: 25,  dlugosc: 35 },
-  // A3 ma IDENTYCZNE wymiary co A-KleinPacket (7.5x25x35) - duplikat handlowy.
-  // Zostawiony, bo to realny karton w obiegu; przy dopasowaniu przy rownej objetosci
-  // wygrywa A-KleinPacket (wczesniejszy), wiec A3 nigdy nie jest "najmniejszy pasujacy".
-  { kod: 'A3',            wysokosc: 7.5, szerokosc: 25,  dlugosc: 35 },
+  { kod: 'Foliopak',      wysokosc: 3.1, szerokosc: 32,  dlugosc: 45 },
+  { kod: 'A1',            wysokosc: 7,   szerokosc: 20,  dlugosc: 20 },
+  { kod: 'A1W',           wysokosc: 8,   szerokosc: 18.4, dlugosc: 27 },
+  { kod: 'A2',            wysokosc: 7,   szerokosc: 25,  dlugosc: 28 },
+  { kod: 'A3',            wysokosc: 7,   szerokosc: 25,  dlugosc: 35 },
   { kod: 'A4',            wysokosc: 7.5, szerokosc: 30,  dlugosc: 40 },
-  { kod: 'A5-Stabilo',    wysokosc: 7,   szerokosc: 15,  dlugosc: 45 },
+  { kod: 'A5',            wysokosc: 7,   szerokosc: 15,  dlugosc: 45 },
   { kod: 'A6',            wysokosc: 7.5, szerokosc: 38,  dlugosc: 50 },
+  { kod: 'B0 CUBE',       wysokosc: 14,  szerokosc: 23,  dlugosc: 25 },
   { kod: 'B1',            wysokosc: 10,  szerokosc: 25,  dlugosc: 37 },
   { kod: 'B1W',           wysokosc: 15,  szerokosc: 25,  dlugosc: 37 },
   { kod: 'B2',            wysokosc: 10,  szerokosc: 30,  dlugosc: 40 },
   { kod: 'B2W',           wysokosc: 15,  szerokosc: 30,  dlugosc: 40 },
+  { kod: 'B-gablota',     wysokosc: 17,  szerokosc: 22,  dlugosc: 42 },
   { kod: 'B4',            wysokosc: 10,  szerokosc: 38,  dlugosc: 50 },
   { kod: 'B4W',           wysokosc: 15,  szerokosc: 38,  dlugosc: 50 },
   { kod: 'B5',            wysokosc: 10,  szerokosc: 38,  dlugosc: 57 },
   { kod: 'B5W',           wysokosc: 15,  szerokosc: 38,  dlugosc: 57 },
   { kod: 'B6',            wysokosc: 10,  szerokosc: 38,  dlugosc: 64 },
   { kod: 'B6W',           wysokosc: 18,  szerokosc: 38,  dlugosc: 64 },
-  { kod: 'C1',            wysokosc: 26,  szerokosc: 30,  dlugosc: 31 },
-  { kod: 'C2',            wysokosc: 28,  szerokosc: 38,  dlugosc: 44 },
-  { kod: 'C-MAX',         wysokosc: 41,  szerokosc: 38,  dlugosc: 64 },
+  { kod: 'C5',            wysokosc: 26,  szerokosc: 30,  dlugosc: 31 },
   { kod: 'N1',            wysokosc: 10,  szerokosc: 43,  dlugosc: 64 },
-  { kod: 'P0',            wysokosc: 8,   szerokosc: 38,  dlugosc: 70 },
+  { kod: 'P0',            wysokosc: 8,   szerokosc: 35.5, dlugosc: 69.5 },
   { kod: 'P1',            wysokosc: 12,  szerokosc: 38,  dlugosc: 70 },
-  { kod: 'P1W',           wysokosc: 20,  szerokosc: 38,  dlugosc: 70 },
+  { kod: 'P3',            wysokosc: 20,  szerokosc: 38,  dlugosc: 70 },
   { kod: 'P2',            wysokosc: 30,  szerokosc: 51,  dlugosc: 61 },
   { kod: 'P4',            wysokosc: 7,   szerokosc: 27,  dlugosc: 90 },
   { kod: 'D1',            wysokosc: 10,  szerokosc: 40,  dlugosc: 82 },
   { kod: 'D2',            wysokosc: 10,  szerokosc: 40,  dlugosc: 90 },
   { kod: 'D2W',           wysokosc: 15,  szerokosc: 40,  dlugosc: 90 },
+  { kod: 'D46',           wysokosc: 20,  szerokosc: 46,  dlugosc: 90 },
   { kod: 'D3',            wysokosc: 8,   szerokosc: 45,  dlugosc: 104 },
-  // UWAGA: w liscie zrodlowej ten karton (20x45x104) byl zdublowany pod nazwa "D2"
-  // (kolizja z D2 = 10x40x90). To footprint D3 (45x104) w wersji WYSOKIEJ; wlasciwa
-  // nazwa "D3W" (konwencja B1/B1W, D2/D2W, B6/B6W), potwierdzona przez usera 2026-07-21.
+  // D3W = footprint D3 (45x104) w wersji WYSOKIEJ (konwencja B1/B1W, D2/D2W), user 2026-07-21.
   { kod: 'D3W',           wysokosc: 20,  szerokosc: 45,  dlugosc: 104 },
-  { kod: 'XL-Pocztex',    wysokosc: 100, szerokosc: 100, dlugosc: 120 },
+  { kod: 'XL',            wysokosc: 100, szerokosc: 100, dlugosc: 120 },
 ];
 
 // Gorny limit realnego kartonu - to samo, co dla wymiarow towaru w gt-atrybuty.js.

@@ -85,6 +85,10 @@
 //     (worker) do `nieudanaPodwyzka`, więc reguła 13 próbuje w górę najwyżej w połowie drogi do niej — przy różnicy pod
 //     progiem podwyżki stoimy (`top_sufit`); wolne podwyżki (11, 12) też jej nie przekroczą. Przy włączonym szukaniu
 //     reguła 6 cofa podwyżkę także wtedy, gdy Amazon po niej wyłączył BB — bez tego szukanie zaczęłoby od podniesionej ceny.
+//     Skok (2026-12-08, decyzja usera po FPHHN26 DE: BB przy 49,79 → podwyżki do 59,96 → BB wyłączony → cofnięcie do
+//     54,77 i dopiero kroki po 2%): gdy w ostatnich 24 h Buy Box był NASZ przy cenie niższej niż obecna, krok idzie od razu
+//     na najwyższą taką cenę (`szukaj_bb_skok`, bez schodka −5%) — to najmniejsza obniżka, o której wiemy, że dawała BB.
+//     Jeśli i ona go nie da, dalej zwykłe kroki −2%.
 
 const DOMYSLNE_REGULY = {
   krok: 0.01,          // o ile schodzimy pod konkurenta; 0 = remis — ta sama cena (przebicie przy ofercie, worker)
@@ -109,7 +113,7 @@ const DOMYSLNE_REGULY = {
 };
 
 // Kody kroków reguły 15 (worker liczy z nich sesję szukania i pamięć cen bez BB). Powrót (`bb_powrot`) nie jest krokiem.
-const KODY_SZUKANIA_BB = ['szukaj_bb', 'szukaj_bb_limit', 'szukaj_bb_ponow', 'szukaj_bb_ponow_limit'];
+const KODY_SZUKANIA_BB = ['szukaj_bb', 'szukaj_bb_limit', 'szukaj_bb_ponow', 'szukaj_bb_ponow_limit', 'szukaj_bb_skok'];
 
 const zaokr = (x) => Math.round(x * 100) / 100;
 
@@ -135,7 +139,8 @@ const zaokr = (x) => Math.round(x * 100) / 100;
 //   nieudanaPodwyzka — najniższa cena, z której reguła 6 cofała się w ostatnich 7 dniach (null = nie było) — sufit
 //                      wolnych podwyżek (reguły 11 i 12)
 //   bbNaszOdH        — godziny od ostatniej obserwacji z NASZYM Buy Boxem (null = nie było / nie liczono) — reguła 14
-//   szukanie         — reguła 15 (null = nie liczono): { start, cena, minOdWyslania, minOdWidocznosci, pauzaOdH }
+//   szukanie         — reguła 15 (null = nie liczono): { start, cena, minOdWyslania, minOdWidocznosci, pauzaOdH, cenaZBb }
+//                      cenaZBb — najwyższa cena niższa od obecnej, przy której w ostatnich 24 h Buy Box był nasz (null = brak)
 //                      start/cena — cena sprzed pierwszego i cena ostatniego WYSŁANEGO kroku bieżącego szukania (null = nie
 //                      szukamy); minOdWidocznosci — minuty od ostatniej obserwacji, która jeszcze pokazywała starą cenę
 //                      (albo od wysłania); pauzaOdH — godziny od ostatniego wysłanego `bb_powrot` (null = nie było)
@@ -171,7 +176,7 @@ function decyzja(obs, pas, reguly = {}, kontekstWe = {}) {
     if (nowa > goraKroku && kod !== 'pod_min') { nowa = goraKroku; limit = true; }
     // Cofnięcie podwyżki wraca do ceny, przy której BB był nasz — bez schodka w dół.
     // Powrót po nieudanym szukaniu BB (reguła 15) tak samo — do ceny sprzed szukania, jednym krokiem.
-    if (kod === 'cofniecie' || kod === 'bb_powrot') { nowa = zaokr(Math.max(min, cel)); limit = false; }
+    if (kod === 'cofniecie' || kod === 'bb_powrot' || kod === 'szukaj_bb_skok') { nowa = zaokr(Math.max(min, cel)); limit = false; }
     if (Math.abs(nowa - cena) < 0.005) return zostaw(kod, powod);
     return { cena: nowa, cel: docelowa, zmiana: true, kod: limit ? kod + '_limit' : kod,
       powod: limit ? `${powod}; zmiana ścięta do ${nowa < cena ? r.maxSpadekPct : r.maxWzrostPct}% na przebieg` : powod };
@@ -325,6 +330,10 @@ function decyzja(obs, pas, reguly = {}, kontekstWe = {}) {
       return zostaw('szukaj_pauza', `${opis}; ostatnie szukanie do minimum nie dało BB — następna próba za ${zaH >= 24 ? `${Math.ceil(zaH / 24)} dni` : `${Math.ceil(zaH)} h`}`);
     }
     if (cena <= min + 0.005) return zostaw('szukaj_na_min', `${opis}; cena na minimum ${min} — niżej nie szukamy (głębiej = niższe ręczne minimum oferty)`);
+    const zBb = s.cenaZBb > 0 ? zaokr(Math.max(min, s.cenaZBb)) : null;
+    if (zBb != null && zBb < cena - 0.005) {
+      return ustaw(zBb, 'szukaj_bb_skok', `${opis} — w ostatniej dobie Buy Box był nasz przy ${s.cenaZBb}: wracamy od razu na tę cenę (najniżej do minimum ${min}; Buy Box = stop)`);
+    }
     const krokCel = zaokr(cena * (1 - r.szukajBbPct / 100));
     const podNajtansza = zaokr(obs.najtanszaInna - r.krok - wys);
     const cel = Math.min(krokCel, podNajtansza);

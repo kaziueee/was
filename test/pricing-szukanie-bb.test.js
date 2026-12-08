@@ -143,3 +143,30 @@ test('cena bez BB z dawnego szukania niższa niż obecna — nie jest sufitem wo
   assert.strictEqual(d.kod, 'bez_konk_podwyzka');
   assert.strictEqual(d.cena, 24.71);
 });
+
+test('skok: BB był nasz w dobie przy niższej cenie — od razu na nią, bez schodka −5% (FPHHN26 DE)', () => {
+  const d = decyzja(obs({ cena: 54.77, wysylka: 0, najtanszaInna: 60.06 }), { min: 40.99, max: 61.48 }, R,
+    { szukanie: { start: null, cena: null, pauzaOdH: null, cenaZBb: 49.79 } });
+  assert.strictEqual(d.kod, 'szukaj_bb_skok');
+  assert.strictEqual(d.cena, 49.79);
+});
+
+test('skok czeka, aż poprzedni krok będzie widoczny', () => {
+  const d = decyzja(obs({ cena: 54.77, wysylka: 0, najtanszaInna: 60.06 }), { min: 40.99, max: 61.48 }, R,
+    { szukanie: { start: 54.77, cena: 53.67, minOdWyslania: 10, minOdWidocznosci: 10, cenaZBb: 49.79 } });
+  assert.strictEqual(d.kod, 'szukaj_czeka');
+});
+
+test('skok nie schodzi pod minimum', () => {
+  const d = decyzja(obs({ cena: 54.77, wysylka: 0, najtanszaInna: 60.06 }), { min: 51, max: 61.48 }, R,
+    { szukanie: { cenaZBb: 49.79 } });
+  assert.strictEqual(d.kod, 'szukaj_bb_skok');
+  assert.strictEqual(d.cena, 51);
+});
+
+test('po skoku dalej bez BB — zwykły krok −2% od ceny z BB', () => {
+  const d = decyzja(obs({ cena: 49.79, wysylka: 0, najtanszaInna: 60.06 }), { min: 40.99, max: 61.48 }, R,
+    { szukanie: { start: 54.77, cena: 49.79, minOdWyslania: 30, minOdWidocznosci: 25, cenaZBb: null } });
+  assert.strictEqual(d.kod, 'szukaj_bb');
+  assert.strictEqual(d.cena, 48.79);
+});

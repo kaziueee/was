@@ -460,6 +460,7 @@ Na karcie są inne oferty, a Amazon nie daje Buy Boxa nikomu (`bbNasz` i `bbCena
 - **Krok −2% na przebieg** (`szukajBbPct`; pierwszy od razu pod najtańszą inną ofertę, gdy stoimy nad nią, najwyżej −5%), kolejny dopiero, gdy Amazon pokazuje wysłaną cenę od ≥ 20 min; niewidoczna po 60 min = wysyłamy ponownie.
 - **Granica = minimum pasa** (strategia / ręczne min / kalkulator). Szukanie głębiej = niższe ręczne minimum oferty.
 - **Buy Box (nasz albo czyjś) = stop**, dalej zwykłe reguły. **Po złapaniu cena stoi**: ceny sprzed kroków (bez BB) idą do `nieudanaPodwyzka`, więc reguła 13 próbuje w górę najwyżej w połowie drogi do ostatniej z nich (różnica < 0,50 = stoimy), pamięć 7 dni.
+- **Skok (2026-12-08):** BB był nasz w ostatnich 24 h przy cenie niższej niż obecna → krok od razu na najwyższą taką cenę (`szukaj_bb_skok`, bez schodka), potem zwykłe −2%. Powód: FPHHN26 DE — BB przy 49,79, podwyżka do 59,96 wyłączyła BB, po cofnięciu do 54,77 szukanie schodziło po 2%.
 - **Minimum bez BB → `bb_powrot`** do ceny sprzed szukania jednym krokiem i **7 dni przerwy** (`szukaj_pauza`). Reguła 6 nie cofa powrotu; za to przy włączonym szukaniu cofa podwyżkę, po której Amazon wyłączył BB.
 - **Wszystkie rynki Amazon** (`AMAZON_REGULY` w `pricing/kolumny.js`), `PRICING_AMAZON_SZUKAJ_BB=0` wyłącza (restart WMS-Pricing). Stan bez nowej tabeli: sesja = wysłane kroki (`KODY_SZUKANIA_BB`) po ostatniej innej wysłanej decyzji i ostatniej obserwacji z BB, najdalej 72 h. Ekran Ceny: filtr „Szukanie Buy Boxa”.
 

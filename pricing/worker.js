@@ -431,9 +431,12 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
   // Ostatnia obserwacja po wysłaniu, która jeszcze pokazywała starą cenę — od niej liczymy, jak długo nowa jest widoczna.
   const szukanieStara = db.prepare(`SELECT (julianday('now') - julianday(MAX(czas))) * 1440 AS m FROM obserwacje
       WHERE oferta_id = ? AND czas > ? AND (cena IS NULL OR ABS(cena - ?) >= 0.005)`);
+  // Najwyższa cena niższa od obecnej, przy której w ostatnich 24 h Buy Box był nasz — cel skoku reguły 15.
+  const szukanieCenaZBb = db.prepare(`SELECT MAX(cena) AS c FROM obserwacje WHERE oferta_id = ? AND bb_nasz = 1
+      AND czas >= datetime('now', '-24 hours') AND cena < ? - 0.005`);
   const szukaniePauza = db.prepare(`SELECT (julianday('now') - julianday(MAX(czas))) * 24 AS h FROM decyzje
       WHERE oferta_id = ? AND wyslano = 1 AND kod = 'bb_powrot' AND czas >= datetime('now', '-30 days')`);
-  const szukanie = (id) => {
+  const szukanie = (id, cena) => {
     let kroki = szukanieKroki.all(id);
     if (kroki.length) {
       const granica = [szukanieInnaDecyzja.get(id)?.c, szukanieObsBb.get(id)?.c].filter(Boolean).sort().pop();
@@ -444,6 +447,7 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
       start: kroki[0]?.cena_przed ?? null, cena: ost?.cena_nowa ?? null, minOdWyslania: ost?.min_od ?? null,
       minOdWidocznosci: ost ? (szukanieStara.get(id, ost.czas, ost.cena_nowa)?.m ?? ost.min_od) : null,
       pauzaOdH: szukaniePauza.get(id)?.h ?? null,
+      cenaZBb: cena > 0 ? szukanieCenaZBb.get(id, cena)?.c ?? null : null,
     };
   };
   // Reguła 14: godziny od ostatniej obserwacji z naszym Buy Boxem (remis z rotacją = stoimy).
@@ -478,7 +482,7 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
       nieudanaPodwyzka: reguly.bezKonkurencjiPct > 0 || reguly.polowaPoPorazce ? nieudanaPodwyzka.get(o.id)?.c ?? null : null,
       bbNaszOdH: reguly.remisRotacjaH > 0 ? bbNaszOd.get(o.id)?.h ?? null : null,
       // Tylko tam, gdzie reguła 15 może zadziałać (nikt nie ma BB, są inne oferty) — trzy zapytania na ofertę.
-      szukanie: reguly.szukajBbPct > 0 && obM.bbNasz == null && !(obM.bbCena > 0) && obM.najtanszaInna > 0 ? szukanie(o.id) : null,
+      szukanie: reguly.szukajBbPct > 0 && obM.bbNasz == null && !(obM.bbCena > 0) && obM.najtanszaInna > 0 ? szukanie(o.id, obM.cena) : null,
     });
     // CZ/SK/HU: cena w jednostkach rynku (CZK 1, HUF 5) i nigdy pod podłogą po zaokrągleniu.
     if (rz && d.zmiana) {

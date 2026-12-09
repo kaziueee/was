@@ -93,7 +93,7 @@ async function przygotuj(konto, zwrotId, { zDostawa = false } = {}) {
   const plan = M.planObslugi(karta, { zDostawa });
   let podglad = null;
   // Tryb „tylko zwrot”: KFS już jest (ręczna), więc ani mostu, ani podglądu Sfery nie potrzebujemy.
-  if (plan.mozna && (plan.tryb === 'tylko_zwrot' || plan.tryb === 'tylko_prowizja')) {
+  if (plan.mozna && (plan.tryb === 'tylko_zwrot' || (plan.tryb === 'tylko_prowizja' && !plan.kfs))) {
     return { karta, plan, podglad: { istniejaca: plan.kfs_istniejaca }, akcja: opisAkcji(wiersz(zwrotId)), zapis_wlaczony: zapisWlaczony() };
   }
   if (plan.mozna && !(await gtBridge.obsluguje('kfs'))) {
@@ -111,7 +111,7 @@ async function przygotuj(konto, zwrotId, { zDostawa = false } = {}) {
       podglad = { wartosc_brutto: Number.isFinite(brutto) ? brutto : null, do_dokumentu: n.do_dokumentu || null, waluta: n.waluta || null };
       if (!Number.isFinite(brutto) || Math.abs(brutto - plan.kwota) > 0.01) {
         plan.mozna = false;
-        plan.powody = [`KFS wyszłaby na ${Number.isFinite(brutto) ? brutto.toFixed(2) : '?'} ${plan.waluta}, a zwrot wpłaty na ${plan.kwota.toFixed(2)} — `
+        plan.powody = [`KFS wyszłaby na ${Number.isFinite(brutto) ? brutto.toFixed(2) : '?'} ${plan.waluta}, a ${plan.tryb === 'tylko_prowizja' ? 'wartość zamówienia' : 'zwrot wpłaty'} na ${plan.kwota.toFixed(2)} — `
           + 'ceny na FS różnią się od zamówienia. Do ręcznej obsługi.'];
       }
     }
@@ -198,23 +198,26 @@ async function obsluz(konto, zwrotId, { zDostawa = false, oczekiwanaKwota, kto }
       ...(plan.kfs_istniejaca ? { tryb: 'tylko_zwrot', kfs: plan.kfs_istniejaca.numer } : {}) } };
     audyt.zapisz({ ...wpis, wynik: 'start' });
 
-    // Pobranie nieodebrane: nic nie zwracamy, same wnioski o prowizję (+ istniejąca KFS biura jako nasza, dla PZ/wózka).
+    // Pobranie nieodebrane: nic nie zwracamy. Brakujące wnioski o prowizję, potem KFS (całe zamówienie, karta z FS)
+    // albo — gdy biuro już ją wystawiło — istniejąca KFS jako nasza (PZ, wózek). Błąd wniosku nie zatrzymuje KFS.
     if (plan.tryb === 'tylko_prowizja') {
       zmien(id, { refund_status: 'nie_dotyczy', refund_blad: null });
       const claims = await zlozWnioski(konto, plan.claims);
       zmien(id, { claims_json: JSON.stringify(claims) });
       const ok = claims.filter((c) => c.ok).length;
       audyt.zapisz({ ...wpis, wynik: ok === claims.length ? 'ok' : 'blad', szczegoly: { ...wpis.szczegoly, tryb: 'tylko_prowizja', claims } });
+      const uwagi = [];
+      if (ok < claims.length) uwagi.push(`Wnioski o prowizję: ${ok} z ${claims.length} przyjęte — reszta do złożenia ręcznie w Sales Center.`);
       let kfs = null;
-      if (plan.kfs_istniejaca) {
+      if (plan.kfs) {
+        try { kfs = await wystawKfs(wiersz(id), kto); } catch (e) { uwagi.push(e.message.replace('Pieniądze zwrócone, ale ', '')); }
+      } else if (plan.kfs_istniejaca) {
         const k = plan.kfs_istniejaca;
         zmien(id, { kfs_status: 'ok', kfs_numer: k.numer, kfs_blad: null, ...(await polaPz(id, k.id)) });
         kfs = { numer: k.numer, juz_byla: true };
       }
-      const uwaga = ok < claims.length ? `Wnioski o prowizję: ${ok} z ${claims.length} przyjęte — reszta do złożenia ręcznie w Sales Center.`
-        : plan.kfs_brak ? 'KFS do tej FS jeszcze nie ma — wystaw ją ręcznie jak dotąd.' : null;
-      if (!ok && claims.length) throw new BladAkcji(`Allegro nie przyjęło wniosku o zwrot prowizji: ${claims.map((c) => c.blad).filter(Boolean).join('; ')}`, 502, { claims });
-      return { refund: null, claims, kfs, uwaga, akcja: opisAkcji(wiersz(id)) };
+      if (!ok && !kfs) throw new BladAkcji(uwagi.join(' ') || 'Nic nie zostało zrobione.', 502, { claims });
+      return { refund: null, claims, kfs, uwaga: uwagi.join(' ') || null, akcja: opisAkcji(wiersz(id)) };
     }
 
     // 1. Zwrot wpłaty
@@ -268,7 +271,7 @@ async function ponowKfs(zwrotId, kto) {
   if (!zapisWlaczony()) throw new BladAkcji('Zapis zwrotów jest wyłączony (ZWROTY_ALLEGRO_ZAPIS).', 503);
   const id = String(zwrotId);
   const w = wiersz(id);
-  if (!w || !w.refund_id) throw new BladAkcji('WMS nie robił zwrotu wpłaty przy tym zwrocie.');
+  if (!w || !(w.refund_id || w.refund_status === 'nie_dotyczy')) throw new BladAkcji('WMS nie robił zwrotu wpłaty przy tym zwrocie.');
   if (w.kfs_status === 'ok') throw new BladAkcji(`KFS już jest: ${w.kfs_numer}.`);
   if (wToku.has(id)) throw new BladAkcji('Ten zwrot jest właśnie obsługiwany — poczekaj chwilę.');
   wToku.add(id);

@@ -319,7 +319,7 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
     pozycji: liniePozycji.length,
   } : null;
   const obsluzony = pobranieNieodebrane
-    ? !!(prowizjaStan.znana && prowizjaStan.pozycji > 0 && prowizjaStan.zlozone >= prowizjaStan.pozycji)
+    ? !!(prowizjaStan.znana && prowizjaStan.pozycji > 0 && prowizjaStan.zlozone >= prowizjaStan.pozycji && kfsJest)
     : ZROBIONE.has(zwrot?.status) || wplaty.suma > 0 || (kfsJest && zaPobraniem);
   const stan = obsluzony ? 'obsluzony' : (zwrot?.status === 'DELIVERED' && !ostrzezenia.length ? 'gotowy' : 'do_wyjasnienia');
 
@@ -454,26 +454,51 @@ function wartoscKfs(k, waluta) {
   return Number.isFinite(v) ? zaokr(Math.abs(v)) : null;
 }
 
-// Pobranie nieodebrane: bez zwrotu wpłaty i bez KFS (tę robi biuro) — same wnioski o zwrot prowizji na pozycje,
-// do których jeszcze ich nie ma. Jedyną KFS do FS zapisujemy jako naszą (PZ → wózek, decyzje U/P/K4R).
+// Pobranie nieodebrane (user 09.12): klient nic nie zapłacił — bez zwrotu wpłaty. Do zrobienia: wnioski o zwrot
+// prowizji na pozycje, które ich nie mają, i KFS, gdy jeszcze jej nie ma — tak jak biuro: cała FS z TRANSPORT,
+// przyczyna 8, karta z FS na pełną kwotę (KFS 3878, 4019, 4105, 4164). Jedną istniejącą KFS zapisujemy jako naszą.
 function planProwizji(karta) {
   const powody = [];
   if (karta.status !== 'DELIVERED') powody.push('Paczka nie jest jeszcze u nas (' + (karta.status_opis || karta.status) + ').');
-  if (karta.stan === 'obsluzony') powody.push('Wnioski o zwrot prowizji są już złożone do wszystkich pozycji.');
+  if (karta.stan === 'obsluzony') powody.push('Pobranie już obsłużone: wnioski o prowizję złożone i KFS jest.');
   else if ((karta.ostrzezenia || []).length) powody.push(`Zwrot ma uwagi: ${karta.ostrzezenia.map((o) => o.tekst).join(' ')}`);
   if (!karta.prowizja?.znana) powody.push('Nie udało się sprawdzić w Allegro, czy wnioski o prowizję już są — spróbuj za chwilę.');
   if (!karta.zamowienie_id) powody.push('Brak numeru zamówienia.');
   const pozycje = karta.pozycje || [];
   for (const p of pozycje) if (!p.line_item_id) powody.push(`${p.nazwa}: nie znalazłem pozycji w zamówieniu Allegro.`);
+  const kfsy = karta.kfs || [];
+  const kfsPotrzebna = karta.gt_ok !== false && kfsy.length === 0;
+  const waluta = karta.kwoty?.waluta || null;
+  const dostawa = karta.kwoty?.dostawa > 0 ? zaokr(karta.kwoty.dostawa) : 0;
+  if (kfsPotrzebna) {
+    if (!karta.fs?.id) powody.push('Brak FS do korekty.');
+    else {
+      if (!karta.fs.karta_id) powody.push('FS bez formy płatności „karta” — KFS nie dostałaby karty.');
+      if (karta.fs.waluta && karta.fs.waluta !== waluta) powody.push(`Waluta FS (${karta.fs.waluta}) inna niż zamówienia (${waluta}).`);
+      for (const p of pozycje) {
+        if (!p.fs) powody.push(`${p.sku || p.nazwa}: nie ma tego towaru na FS.`);
+        else if (!(p.ilosc > 0) || p.ilosc > p.fs.ilosc - p.fs.skorygowano) powody.push(`${p.fs.symbol}: ${p.ilosc} szt., a na FS do skorygowania ${p.fs.ilosc - p.fs.skorygowano}.`);
+        if (!(p.cena > 0)) powody.push(`${p.sku || p.nazwa}: brak ceny w zamówieniu.`);
+      }
+      if (dostawa > 0 && (!karta.fs_dostawa || karta.fs_dostawa.skorygowano >= karta.fs_dostawa.ilosc)) powody.push('Na FS nie ma pozycji transportu do skorygowania.');
+    }
+  }
+  if (karta.gt_ok === false) powody.push('GT nie odpowiada — nie wiem, czy KFS już jest.');
   if (powody.length) return { mozna: false, tryb: 'tylko_prowizja', powody };
   const zlozone = new Set(karta.zlozone_prowizje || []);
   const claims = pozycje.filter((p) => !zlozone.has(p.line_item_id)).map((p) => ({ lineItem: { id: p.line_item_id }, quantity: p.ilosc }));
-  const kfs = karta.kfs || [];
+  const towary = zaokr(pozycje.reduce((s, p) => s + (p.cena || 0) * p.ilosc, 0));
+  const kwota = kfsPotrzebna ? zaokr(towary + dostawa) : 0;
+  let kfs = null;
+  if (kfsPotrzebna) {
+    const kfsPozycje = pozycje.map((p) => ({ tw_id: p.fs.tw_id, lp: p.fs.lp, ilosc_po: p.fs.ilosc - p.ilosc, przyczyna_id: PRZYCZYNA_ZWROT_TOWARU }));
+    if (dostawa > 0) kfsPozycje.push({ tw_id: karta.fs_dostawa.tw_id, lp: karta.fs_dostawa.lp, ilosc_po: 0, przyczyna_id: PRZYCZYNA_ZWROT_TOWARU });
+    kfs = { fs_id: Number(karta.fs.id), przyczyna_id: PRZYCZYNA_ZWROT_TOWARU, pozycje: kfsPozycje, platnosc_karta_id: Number(karta.fs.karta_id), platnosc_karta_kwota: kwota };
+  }
   return {
-    mozna: true, powody: [], tryb: 'tylko_prowizja', kwota: 0, towary: 0, dostawa: 0, waluta: karta.kwoty?.waluta || null,
-    refund: null, claims, kfs: null,
-    kfs_istniejaca: kfs.length === 1 ? { id: Number(kfs[0].id), numer: String(kfs[0].numer).trim(), wartosc: null, waluta: null } : null,
-    kfs_brak: kfs.length === 0,
+    mozna: true, powody: [], tryb: 'tylko_prowizja', kwota, towary, dostawa: kfsPotrzebna ? dostawa : 0, waluta,
+    refund: null, claims, kfs,
+    kfs_istniejaca: kfsy.length === 1 ? { id: Number(kfsy[0].id), numer: String(kfsy[0].numer).trim(), wartosc: null, waluta: null } : null,
   };
 }
 

@@ -476,3 +476,20 @@ test('pobranie nieodebrane: bez zwrotu wpłaty i KFS, same wnioski o prowizję n
   const k3 = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: z, zamowienie: zam, refunds: [], gt: gtKfs, prowizja: null });
   assert.strictEqual(M.planObslugi(k3).mozna, false);
 });
+
+test('pobranie nieodebrane bez KFS: wnioski złożone, a KFS brak = do zrobienia, KFS na całe zamówienie z dostawą', () => {
+  const zam = { ...ZAM_PL, id: 'zam-cod', payment: { id: ZAM_PL.payment.id, type: 'CASH_ON_DELIVERY', provider: null } };
+  const z = M.zwrotNieodebranej(zam, [{ waybill: 'A1', carrierId: 'INPOST' }], { stan: 'wrocila', zwrocona: '2026-12-01T10:00:00Z', wrocila: '2026-12-03T10:00:00Z' });
+  const wszystkie = ZAM_PL.lineItems.map((l) => ({ line_item: l.id, status: 'GRANTED' }));
+  const k = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: z, zamowienie: zam, refunds: [], gt: GT_PL, prowizja: wszystkie });
+  assert.strictEqual(k.stan, 'gotowy');
+  const p = M.planObslugi(k);
+  assert.strictEqual(p.mozna, true, (p.powody || []).join(';'));
+  assert.strictEqual(p.claims.length, 0);
+  assert.ok(p.kfs, 'KFS w planie');
+  assert.strictEqual(p.kfs.platnosc_karta_kwota, p.kwota);
+  assert.strictEqual(p.kwota, Math.round((p.towary + p.dostawa) * 100) / 100);
+  assert.strictEqual(p.dostawa, k.kwoty.dostawa > 0 ? k.kwoty.dostawa : 0);
+  if (p.dostawa > 0) assert.ok(p.kfs.pozycje.some((x) => x.ilosc_po === 0 && x.tw_id === k.fs_dostawa.tw_id));
+  console.log('# pobranie bez KFS:', p.kwota, p.towary, p.dostawa, p.kfs.pozycje.length);
+});

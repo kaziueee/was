@@ -259,9 +259,11 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
   zapisuje potwierdzenie (`allegro_nieodebrane_u_nas`, Log zmian `zwrot_allegro_u_nas`) i paczka liczy się jako DELIVERED
   od tej chwili. Tylko gdy śledzenie pokazuje zwrot do nadawcy (inaczej 409). Po zwrocie wpłaty i KFS potwierdzenie już
   nic nie zmienia — „obsłużony” liczy się z wpłat. Numer zamówienia na ekranie bez `p_` (jak na naklejce).
-  **Pobranie nieodebrane** (user 09.12): klient nic nie zapłacił — nie ma czego zwracać, KFS robi biuro jak dotąd;
-  przycisk „Złóż wniosek o zwrot prowizji…” (tryb planu `tylko_prowizja`, `refund_status = 'nie_dotyczy'`) składa
-  wnioski tylko na pozycje, które ich jeszcze nie mają. Złożone wnioski czytamy z `GET /order/refund-claims` po
+  **Pobranie nieodebrane** (user 09.12): klient nic nie zapłacił — nie ma czego zwracać. Przycisk (tryb planu
+  `tylko_prowizja`, `refund_status = 'nie_dotyczy'`) składa wnioski tylko na pozycje, które ich jeszcze nie mają, i
+  **wystawia KFS, gdy jej nie ma** — całe zamówienie z TRANSPORT, karta z FS na pełną kwotę, jak ręczne KFS biura
+  (3878, 4019, 4105, 4164); istniejącą jedną KFS zapisuje jako naszą. „Obsłużony” = wnioski + KFS. Napis przycisku mówi,
+  co zrobi („Wystaw KFS…” / „Złóż wniosek…” / oba). „Paczka jest u nas” bez okna potwierdzenia (user 09.12). Złożone wnioski czytamy z `GET /order/refund-claims` po
   `lineItem.offer.id` (filtr `lineItem.id` Allegro ignoruje), anulowane się nie liczą; wszystkie złożone = „obsłużony”.
   Pierwsze 6 pobrań z joba (09.12) biuro miało już obsłużone ręcznie (KFS + wnioski).
 - **Szukanie po kliencie (09.12, prośba usera)**: pole szukania przyjmuje też **login** Allegro (filtr `buyer.login`,

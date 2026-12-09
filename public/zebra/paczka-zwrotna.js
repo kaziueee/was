@@ -70,7 +70,7 @@
     const szt = z.pozycje.reduce((s, p) => s + p.ilosc, 0);
     const nazwa = z.pozycje.length === 1 ? z.pozycje[0].nazwa : `${z.pozycje.length} pozycje`;
     b.innerHTML = `<span class="poz-glowna">`
-      + `<span class="poz-kod">${esc(z.numer || '—')}</span>`
+      + `<span class="poz-kod">${z.rodzaj === 'nieodebrana' ? 'Nieodebrana' : esc(z.numer || '—')}</span>`
       + `<span class="poz-nazwa">${esc(nazwa)}</span>`
       + `<span class="poz-podpis">${esc(KONTA[z.konto] || z.konto)} · ${esc(z.rynek || '')} · ${esc(z.przewoznik || 'bez listu')} · ${esc(z.status_opis)}</span>`
       + `</span><span class="poz-prawa"><span class="poz-ilosc">${szt} szt.</span></span>`;
@@ -189,7 +189,7 @@
       : (k.kfs.length ? `<span>KFS: ${k.kfs.map((x) => esc(x.numer)).join(', ')}</span>` : '<span>KFS: jeszcze nie ma</span>');
     return `<div class="karta-info paczka-karta ${klasa}">`
       + `<span class="paczka-naglowek">${esc(KONTA[k.konto] || k.konto)} · Allegro ${esc(k.rynek || '')} · ${esc(k.status_opis)}</span>`
-      + `<strong>Zwrot ${esc(k.numer || '')}</strong>`
+      + `<strong>${k.rodzaj === 'nieodebrana' ? 'Paczka nieodebrana' : `Zwrot ${esc(k.numer || '')}`}</strong>`
       + zwrotWplatyHtml(k)
       + (paczki ? `<span>${paczki}</span>` : '')
       + (ostrz ? `<ul class="paczka-ostrzezenia">${ostrz}</ul>` : '')

@@ -30,6 +30,9 @@ const STATUSY = {
   COMMISSION_REFUNDED: 'wpłata i prowizja zwrócone',
   WAREHOUSE_DELIVERED: 'w magazynie Allegro',
   WAREHOUSE_VERIFICATION: 'weryfikacja w magazynie Allegro',
+  // paczka nieodebrana (nasz zwrot „syntetyczny”, nie zwrot klienta z Allegro)
+  NIEODEBRANA_WRACA: 'nieodebrana — wraca do nas',
+  NIEODEBRANA_BRAK: 'śledzenie nie pokazuje zwrotu do nadawcy',
 };
 
 const POWODY = {
@@ -46,6 +49,7 @@ const POWODY = {
   OTHER_FLAW: 'inna wada',
   COUNTERFEIT: 'podróbka',
   NOT_NEW: 'nie jest nowy',
+  NIEODEBRANA: 'paczka nieodebrana — wróciła do nas',
 };
 // Powody, przy których towar może nie nadawać się z powrotem na półkę — przyjęcie powinno go obejrzeć
 // uważniej. Nic nie blokują, tylko podświetlają pozycję.
@@ -59,6 +63,59 @@ const RYNKI = { 'allegro-pl': 'PL', 'allegro-cz': 'CZ', 'allegro-sk': 'SK', 'all
 
 // Statusy zwrotu wpłaty, które znaczą „pieniądze poszły albo idą”. CANCELED / VALIDATE_FAILED nie.
 const REFUND_LICZY_SIE = new Set(['SUCCESS', 'PARTIAL', 'IN_PROGRESS', 'VALIDATED', 'NEW', 'WAITING']);
+
+// --- paczki nieodebrane (prośba usera 09.12) -----------------------------------------------------------
+// Klient nie odebrał paczki, przewoźnik odesłał ją do nas („zwrot do nadawcy”), a zwrotu w Allegro nikt nie
+// zgłosił. Ślad jest tylko w śledzeniu NASZEJ przesyłki: kod RETURNED albo sam opis (zależnie od przewoźnika),
+// potem DELIVERED = doręczona z powrotem do nas. Na naklejce zostaje nasz numer zamówienia (728370), a numer
+// przewoźnika (ORLEN 2602003675025) nie występuje w Allegro — stąd szukanie po numerze zamówienia.
+// Taki „zwrot” ma id `N-<id zamówienia>` i przechodzi tę samą kartę, plan, KFS i wózek co zwrot klienta.
+const PREFIKS_NIEODEBRANEJ = 'N-';
+const idNieodebranej = (zamowienieId) => PREFIKS_NIEODEBRANEJ + zamowienieId;
+const czyNieodebrana = (id) => String(id || '').startsWith(PREFIKS_NIEODEBRANEJ);
+const zamowienieZId = (id) => (czyNieodebrana(id) ? String(id).slice(PREFIKS_NIEODEBRANEJ.length) : null);
+const RE_ZWROT_DO_NADAWCY = /zwr[óo]con\w* do nadawcy|zwrot do nadawcy|return(ed)? to sender|vr[áa]cen\w* odes[íi]lateli|visszak[üu]ld/i;
+
+// Stan naszej przesyłki ze statusów śledzenia: w_drodze / doreczona (do klienta) / zwrocona (wraca do nas) /
+// wrocila (doręczona z powrotem). DELIVERED liczy się jako powrót do nas tylko PO zwrocie do nadawcy.
+function ocenSledzenie(statusy) {
+  const lista = (Array.isArray(statusy) ? statusy : []).filter((x) => x && Number.isFinite(Date.parse(x.occurredAt)))
+    .map((x, i) => ({ ...x, i })).sort((a, b) => Date.parse(a.occurredAt) - Date.parse(b.occurredAt) || a.i - b.i);
+  const iZwrot = lista.findIndex((x) => x.code === 'RETURNED' || RE_ZWROT_DO_NADAWCY.test(String(x.description || '')));
+  if (iZwrot < 0) {
+    const d = lista.find((x) => x.code === 'DELIVERED');
+    return { stan: d ? 'doreczona' : 'w_drodze', zwrocona: null, wrocila: null };
+  }
+  const powrot = lista.slice(iZwrot + 1).find((x) => x.code === 'DELIVERED');
+  return { stan: powrot ? 'wrocila' : 'zwrocona', zwrocona: lista[iZwrot].occurredAt, wrocila: powrot ? powrot.occurredAt : null };
+}
+
+// Numer zamówienia z naklejki / z ręki: „728370” albo „p_728370” → numer oryginału ZK, który wpisuje integracja.
+function numerZamowieniaZKodu(kod) {
+  const m = /^P?_?(\d{5,8})$/.exec(String(kod || '').trim().toUpperCase());
+  return m ? `p_${m[1]}` : null;
+}
+
+// „Zwrot” nieodebranej paczki w kształcie zwrotu klienta z Allegro: wszystkie pozycje zamówienia, powód
+// NIEODEBRANA, status DELIVERED dopiero, gdy paczka wróciła do nas (przycisk i tak wymaga DELIVERED).
+function zwrotNieodebranej(zamowienie, przesylki, ocena, { maZwrot = false } = {}) {
+  const status = ocena.stan === 'wrocila' ? 'DELIVERED' : ocena.stan === 'zwrocona' ? 'NIEODEBRANA_WRACA' : 'NIEODEBRANA_BRAK';
+  return {
+    id: idNieodebranej(zamowienie.id),
+    rodzaj: 'nieodebrana',
+    referenceNumber: null,
+    createdAt: ocena.zwrocona || null,
+    orderId: zamowienie.id,
+    buyer: { login: zamowienie?.buyer?.login || null },
+    marketplaceId: zamowienie?.marketplace?.id || 'allegro-pl',
+    status,
+    items: (zamowienie.lineItems || []).map((l) => ({ offerId: l?.offer?.id, quantity: l.quantity, name: l?.offer?.name || '',
+      price: l.price, reason: { type: 'NIEODEBRANA' } })),
+    parcels: (przesylki || []).map((x) => ({ waybill: x.waybill, carrierId: x.carrierId, createdAt: x.createdAt })),
+    dostarczony: ocena.wrocila || null,
+    ma_zwrot: !!maZwrot,
+  };
+}
 
 // --- kod ze skanu -------------------------------------------------------------------------------------
 
@@ -236,6 +293,10 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
   if (zaPobraniem) dodaj('platnosc', 'Za pobraniem — zwrot przelewem na konto klienta, poza Allegro (WMS go nie widzi).');
   else if (platnosc && platnosc.type && platnosc.type !== 'ONLINE') dodaj('platnosc', `Płatność ${platnosc.type} — zwrot wpłaty może iść poza Allegro Finanse.`);
   if (!(zwrot?.parcels || []).length) dodaj('bez_paczki', 'Allegro nie zna listu tej paczki (klient odesłał sam?).');
+  if (zwrot?.rodzaj === 'nieodebrana') {
+    if (zwrot.status === 'NIEODEBRANA_BRAK') dodaj('nieodebrana_brak', 'Śledzenie paczki nie pokazuje zwrotu do nadawcy — sprawdź, czy to na pewno ta paczka.');
+    if (zwrot.ma_zwrot) dodaj('nieodebrana_zwrot', 'Do tego zamówienia klient zgłosił zwrot w Allegro — obsłuż go jako zwrot.');
+  }
 
   // Co z tym zrobić (kolor na Zebrze i filtr na desktopie): obsłużony = pieniądze wróciły do klienta (zwrot
   // wpłaty w Allegro albo status po zwrocie; przy pobraniu wystarczy KFS — przelewu nie widzimy),
@@ -259,7 +320,8 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
     stan,
     zwrot_wplaty: zwrotWplaty,
     konto,
-    numer: zwrot?.referenceNumber || null,
+    rodzaj: zwrot?.rodzaj || 'zwrot',
+    numer: zwrot?.referenceNumber || (zwrot?.rodzaj === 'nieodebrana' ? 'nieodebrana' : null),
     rynek: RYNKI[zwrot?.marketplaceId] || zwrot?.marketplaceId || null,
     status: zwrot?.status || null,
     status_opis: STATUSY[zwrot?.status] || zwrot?.status || '',
@@ -320,12 +382,13 @@ function skrotZwrotu(konto, z) {
   return {
     id: z.id,
     konto,
-    numer: z.referenceNumber || null,
+    rodzaj: z.rodzaj || 'zwrot',
+    numer: z.referenceNumber || (z.rodzaj === 'nieodebrana' ? 'nieodebrana' : null),
     rynek: RYNKI[z.marketplaceId] || z.marketplaceId || null,
     status: z.status,
     status_opis: STATUSY[z.status] || z.status,
     utworzony: z.createdAt || null,
-    dostarczony: null,
+    dostarczony: z.dostarczony || null,
     zaktualizowany: z.updatedAt || null,
     login: z?.buyer?.login || null,
     pozycje: (z.items || []).map((i) => ({ nazwa: i.name || '', ilosc: Number(i.quantity) || 0, powod: i?.reason?.type || null })),
@@ -502,6 +565,7 @@ function resztaDoDecyzji(iloscZwrotu, rozlozono) {
 
 module.exports = {
   STATUSY, POWODY, POWODY_WADA, RYNKI,
+  idNieodebranej, czyNieodebrana, zamowienieZId, ocenSledzenie, numerZamowieniaZKodu, zwrotNieodebranej,
   kandydaciKodu, wygladaNaNumerZwrotu, dopasujPozycje, kwotyZwrotu, zwrotyWplat, oczekiwanaKarta, kartaZwrotu, skrotZwrotu,
   dostawaNaFs, dataDoreczenia, listyDoSledzenia, planObslugi, uwagiKfs, kluczKfs, commandIdZwrotu, PRZYCZYNA_ZWROT_TOWARU,
   WARIANTY, symbolWariantu, nazwaWariantu, podpowiedzCenyWariantu, kluczWariantu, resztaDoDecyzji,

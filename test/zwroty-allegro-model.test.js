@@ -386,3 +386,48 @@ test('wariant U/P: symbol, nazwa (dopisek zostaje), podpowiedź ceny w dół do 
   assert.strictEqual(M.resztaDoDecyzji(2, 1), 1);
   assert.strictEqual(M.resztaDoDecyzji(1, 3), 0);
 });
+
+// --- paczki nieodebrane (09.12) ---
+test('ocenSledzenie: RETURNED / opis „zwrócona do nadawcy”, potem DELIVERED = wróciła', () => {
+  const st = (kod, t, opis = '') => ({ code: kod, occurredAt: t, description: opis });
+  assert.deepStrictEqual(M.ocenSledzenie([st('IN_TRANSIT', '2026-12-01T10:00:00Z'), st('DELIVERED', '2026-12-02T10:00:00Z')]),
+    { stan: 'doreczona', zwrocona: null, wrocila: null });
+  assert.strictEqual(M.ocenSledzenie([st('IN_TRANSIT', '2026-12-01T10:00:00Z')]).stan, 'w_drodze');
+  assert.deepStrictEqual(M.ocenSledzenie([st('AVAILABLE_FOR_PICKUP', '2026-12-01T10:00:00Z'), st('RETURNED', '2026-12-04T10:00:00Z')]),
+    { stan: 'zwrocona', zwrocona: '2026-12-04T10:00:00Z', wrocila: null });
+  // ORLEN: kod IN_TRANSIT, zwrot tylko w opisie; DELIVERED po nim = paczka u nas
+  assert.deepStrictEqual(M.ocenSledzenie([st('DELIVERED', '2026-12-08T09:00:00Z'), st('IN_TRANSIT', '2026-12-05T10:00:00Z', 'Przesyłka została zwrócona do nadawcy')]),
+    { stan: 'wrocila', zwrocona: '2026-12-05T10:00:00Z', wrocila: '2026-12-08T09:00:00Z' });
+  assert.strictEqual(M.ocenSledzenie(null).stan, 'w_drodze');
+});
+
+test('numerZamowieniaZKodu: 728370 i p_728370, nie list ani numer zwrotu', () => {
+  assert.strictEqual(M.numerZamowieniaZKodu('728370'), 'p_728370');
+  assert.strictEqual(M.numerZamowieniaZKodu(' p_728370 '), 'p_728370');
+  assert.strictEqual(M.numerZamowieniaZKodu('AD0RKL93PLPQGD9TQ'), null);
+  assert.strictEqual(M.numerZamowieniaZKodu('2602003675025'), null);
+  assert.strictEqual(M.numerZamowieniaZKodu('5090/2026'), null);
+});
+
+test('nieodebrana: wszystkie pozycje zamówienia, plan dopiero po powrocie, dostawa do wyboru', () => {
+  const zam = { ...ZAM_PL, id: 'zam-1', buyer: { login: 'kupiec' } };
+  const wraca = M.zwrotNieodebranej(zam, [{ waybill: 'AD0', carrierId: 'ALLEGRO' }], { stan: 'zwrocona', zwrocona: '2026-12-05T10:00:00Z', wrocila: null });
+  assert.strictEqual(wraca.id, 'N-zam-1');
+  assert.ok(M.czyNieodebrana(wraca.id));
+  assert.strictEqual(M.zamowienieZId(wraca.id), 'zam-1');
+  assert.strictEqual(wraca.items.length, ZAM_PL.lineItems.length);
+  const kw = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: wraca, zamowienie: zam, refunds: [], gt: GT_PL });
+  assert.strictEqual(kw.rodzaj, 'nieodebrana');
+  assert.strictEqual(M.planObslugi(kw).mozna, false);
+  const u = M.zwrotNieodebranej(zam, [{ waybill: 'AD0', carrierId: 'ALLEGRO' }], { stan: 'wrocila', zwrocona: '2026-12-05T10:00:00Z', wrocila: '2026-12-08T09:00:00Z' });
+  const k = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: u, zamowienie: zam, refunds: [], gt: GT_PL, dostarczony: u.dostarczony });
+  assert.strictEqual(k.status, 'DELIVERED');
+  assert.strictEqual(k.dostarczony, '2026-12-08T09:00:00Z');
+  assert.strictEqual(k.kwoty.caly, true);
+  const p = M.planObslugi(k);
+  assert.strictEqual(p.mozna, true, (p.powody || []).join(';'));
+  const zDost = M.planObslugi(k, { zDostawa: true });
+  assert.ok(!zDost.mozna || zDost.kwota >= p.kwota);
+  const zgl = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: { ...u, ma_zwrot: true }, zamowienie: zam, refunds: [], gt: GT_PL });
+  assert.ok(zgl.ostrzezenia.some((o) => o.kod === 'nieodebrana_zwrot'));
+});

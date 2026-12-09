@@ -33,6 +33,7 @@ const ZA_FILTRY = [
   ['wyjasnic', 'Do wyjaśnienia', (z) => z.status === 'DELIVERED' && (z.karta?.stan === 'do_wyjasnienia' || z.karta?.blad)],
   ['dostarczone', 'Dostarczone — wszystkie', (z) => z.status === 'DELIVERED'],
   ['w_drodze', 'W drodze / nadane', (z) => z.status !== 'DELIVERED'],
+  ['nieodebrane', 'Paczki nieodebrane', (z) => z.rodzaj === 'nieodebrana'],
   ['wszystkie', 'Wszystkie', () => true],
 ];
 
@@ -139,7 +140,7 @@ function zaRenderTabela() {
     const pilne = z.status === 'DELIVERED' && odKiedy != null && k?.stan !== 'obsluzony' && odKiedy >= ZA_UWAGA_DNI;
     return `<tr class="za-tr${z.id === zaWybrany ? ' wybrany' : ''}" data-id="${zaEsc(z.id)}" data-konto="${zaEsc(z.konto)}">`
       + `<td><span class="badge ${stanKl}">${zaEsc(stanTxt)}</span>${k?.ostrzezenia?.length ? ` <span class="za-ile-ostrz" title="${zaEsc(k.ostrzezenia.map((o) => o.tekst).join('\n'))}">⚠ ${k.ostrzezenia.length}</span>` : ''}</td>`
-      + `<td><strong>${zaEsc(z.numer || '–')}</strong><div class="za-szary za-konto">${zaEsc(ZA_KONTA[z.konto] || z.konto)} · ${zaEsc(z.rynek || '')}</div>`
+      + `<td><strong>${z.rodzaj === 'nieodebrana' ? 'Nieodebrana' : zaEsc(z.numer || '–')}</strong><div class="za-szary za-konto">${zaEsc(ZA_KONTA[z.konto] || z.konto)} · ${zaEsc(z.rynek || '')}</div>`
       + `${z.login ? `<div class="za-szary za-konto">${zaEsc(z.login)}</div>` : ''}</td>`
       + `<td class="za-towar" title="${zaEsc(z.pozycje.map((p) => p.nazwa).join('\n'))}">${zaEsc(towar)}${z.pozycje.length > 1 ? ` <span class="za-szary">+${z.pozycje.length - 1}</span>` : ''}</td>`
       + `<td>${szt}</td>`
@@ -216,7 +217,7 @@ function zaHtmlKarty(k) {
     : (k.kfs.length ? k.kfs.map((x) => `${zaEsc(x.numer)} (${zaEsc(x.data || '')}, ${zaKw(x.wartosc_pln)} zł)`).join(', ') : 'jeszcze nie ma');
   const paczki = k.paczki.map((p) => `${zaEsc(p.przewoznik || '?')} ${zaEsc(p.list || '')}${p.list_przewoznika ? ` / ${zaEsc(p.list_przewoznika)}` : ''}`).join(', ') || 'Allegro nie zna listu';
   return `<div class="za-karta">`
-    + `<div class="za-karta-nagl"><h3>Zwrot ${zaEsc(k.numer || '')}</h3><span class="badge ${stanKl}">${zaEsc(stanTxt)}</span></div>`
+    + `<div class="za-karta-nagl"><h3>${k.rodzaj === 'nieodebrana' ? `Paczka nieodebrana — ${k.status === 'DELIVERED' ? 'wróciła do nas' : 'wraca do nas'}` : `Zwrot ${zaEsc(k.numer || '')}`}</h3><span class="badge ${stanKl}">${zaEsc(stanTxt)}</span></div>`
     + `<p class="za-szary">${zaEsc(ZA_KONTA[k.konto] || k.konto)} · Allegro ${zaEsc(k.rynek || '')} · ${zaEsc(k.status_opis)}</p>`
     + `<dl class="za-dl za-dl--daty">`
     + `<dt>Zgłoszony</dt><dd>${zaDataGodz(k.utworzony)} <span class="za-szary">(${zaDni(zaDniOd(k.utworzony))})</span></dd>`
@@ -343,7 +344,7 @@ async function zaWczytajPlan() {
 function zaRenderOkno(d) {
   const { plan, karta, podglad } = d;
   const w = plan.waluta || karta.kwoty?.waluta || '';
-  el('za-okno-tytul').textContent = `Zwrot ${karta.numer || ''} — ${ZA_KONTA[karta.konto] || karta.konto}`;
+  el('za-okno-tytul').textContent = `${karta.rodzaj === 'nieodebrana' ? 'Paczka nieodebrana' : `Zwrot ${karta.numer || ''}`} — ${ZA_KONTA[karta.konto] || karta.konto}`;
   const dostawaMozliwa = karta.kwoty?.caly && karta.kwoty?.dostawa > 0;
   const chk = dostawaMozliwa
     ? `<label class="za-okno-dostawa"><input type="checkbox" id="za-okno-dostawa"${zaOkno.zDostawa ? ' checked' : ''}> Oddaj też koszt dostawy ${zaKw(karta.kwoty.dostawa)} ${zaEsc(w)} (zwrot całego zamówienia)</label>` : '';

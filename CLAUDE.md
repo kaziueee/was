@@ -242,6 +242,18 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
   (✓ / ✗ z przyczyną), stan w `zwroty_allegro.decyzje_json`; towar po decyzji nie idzie na wózek. Test Z_KAJTEK 08.12
   (kopia mostu `C:\Users\Adm\most-build-war`, :5001): nowy CHIJM909U (RW/PW 2289), istniejący GLH920575U z nową ceną
   (RW/PW 2290), HWHHDP05 → K4R (MM 191/2026).
+- **Paczki nieodebrane (09.12, prośba usera)** — klient nie odebrał, przewoźnik odesłał paczkę do nas, zwrotu w
+  Allegro nie ma. Ślad jest tylko w śledzeniu NASZEJ przesyłki (kod `RETURNED` albo opis „zwrócona do nadawcy” — ORLEN
+  zostawia kod IN_TRANSIT), a na naklejce numer ORLEN, którego Allegro nie zna, i **nasz numer zamówienia** (728370).
+  Szukanie: `728370` / `p_728370` → ZK `dok_NrPelnyOryg` → FS → `payment.id` → `/order/checkout-forms?payment.id=`
+  (albo list Allegro znany jobowi). Job `services/paczki-nieodebrane.js` (co `ZWROTY_NIEODEBRANE_MIN` = 30, start
+  12 min po uruchomieniu, `ZWROTY_NIEODEBRANE=0` wyłącza) śledzi wysłane zamówienia z 35 dni: przesyłki raz na
+  zamówienie, śledzenie 20 listów naraz od 3. dnia, co 12 h, wracające co 6 h, koniec po 45 dniach — tabele
+  `allegro_paczki` / `allegro_paczki_zam` (wms.db). Na liście (filtr „Paczki nieodebrane”) jako „zwrot” o id
+  `N-<id zamówienia>`: wszystkie pozycje, status DELIVERED dopiero po powrocie (DELIVERED po zwrocie do nadawcy), dalej
+  ta sama karta, plan, KFS i wózek. Koszt dostawy — biuro zaznacza (jak przy zwrocie całego zamówienia). Zgłoszony
+  zwrot klienta wygrywa (ostrzeżenie `nieodebrana_zwrot`, na liście nieodebrana znika). Logika `ocenSledzenie`,
+  `zwrotNieodebranej`, `numerZamowieniaZKodu` w modelu (testy). Sprawdzone 09.12 na 728370: 103,99 zł, FS 136509/K4/2026.
 - **Wymaga od usera**: w apps.developer.allegro.pl dodać aplikacji „WMS Price” `allegro:api:payments:write` (zwrot
   wpłaty) i `allegro:api:orders:write` (wniosek o prowizję), potem `node pricing/allegro-autoryzuj.js EKAJTEK` /
   `NATROPIE` na SRV. Bez tego Allegro odmówi 403 i nic się nie stanie (KFS idzie dopiero po zwrocie).

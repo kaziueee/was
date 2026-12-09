@@ -497,6 +497,36 @@ for (const [kol, typ] of [['pz_numer', 'TEXT'], ['towary_json', 'TEXT'], ['pz_id
   if (!db.prepare('PRAGMA table_info(zwroty_allegro)').all().some((k) => k.name === kol)) db.exec(`ALTER TABLE zwroty_allegro ADD COLUMN ${kol} ${typ}`);
 }
 
+// Nasze wyslane paczki Allegro sledzone pod „zwrot do nadawcy” (paczki nieodebrane, 2026-12-09,
+// services/paczki-nieodebrane.js). Wiersz = jedna przesylka; stan: w_drodze / doreczona / zwrocona / wrocila / stara.
+// allegro_paczki_zam = zamowienia, o ktorych przesylki juz pytalismy (zeby nie pytac drugi raz).
+db.exec(`CREATE TABLE IF NOT EXISTS allegro_paczki (
+  konto TEXT NOT NULL,
+  waybill TEXT NOT NULL,
+  przewoznik TEXT,
+  zamowienie_id TEXT NOT NULL,
+  wyslana TEXT,
+  login TEXT,
+  rynek TEXT,
+  pozycje_json TEXT,
+  stan TEXT NOT NULL DEFAULT 'w_drodze',
+  zwrocona TEXT,
+  wrocila TEXT,
+  sprawdzona TEXT,
+  nastepne TEXT,
+  PRIMARY KEY (konto, waybill)
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_allegro_paczki_stan ON allegro_paczki (stan, nastepne)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_allegro_paczki_zam ON allegro_paczki (zamowienie_id)');
+db.exec(`CREATE TABLE IF NOT EXISTS allegro_paczki_zam (
+  konto TEXT NOT NULL,
+  zamowienie_id TEXT NOT NULL,
+  przesylek INTEGER NOT NULL DEFAULT 0,
+  proby INTEGER NOT NULL DEFAULT 0,
+  sprawdzone TEXT,
+  PRIMARY KEY (konto, zamowienie_id)
+)`);
+
 // Seed: pierwszy admin, gdy brak uzytkownikow (bez PIN - mozna od razu wejsc i zalozyc reszte).
 if (db.prepare('SELECT COUNT(*) AS c FROM uzytkownicy').get().c === 0) {
   db.prepare("INSERT INTO uzytkownicy (imie, rola) VALUES ('Admin', 'admin')").run();

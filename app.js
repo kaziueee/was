@@ -38,6 +38,7 @@ const montazAutoJob = require('./services/montaz-auto');
 const kartotekaJob = require('./services/kartoteka');
 const backupJob = require('./services/backup-watek');   // backup w osobnym watku (zasada 7)
 const hurtPlnJob = require('./services/sellasist-hurt-pln');   // Hurt_PLN w Sellasist = Hurt EUR × NBP, o 3:00
+const paczkiNieodebraneJob = require('./services/paczki-nieodebrane');   // śledzenie wysłanych paczek Allegro pod „zwrot do nadawcy”
 const analizaWatek = require('./services/analiza-watek');
 const reconciliacjaMM = require('./services/reconciliacja-mm');
 const watek = require('./services/watek');
@@ -134,6 +135,7 @@ setTimeout(() => montazAutoJob.start(), 9 * 60 * 1000).unref();   // montaż zes
 kartotekaJob.start();   // odswiezanie kopii kartoteki GT (symbol/nazwa/EAN) w stany_lokalizacji
 backupJob.start();
 hurtPlnJob.start();
+paczkiNieodebraneJob.start();   // pierwszy przebieg 12 min po starcie, potem co ZWROTY_NIEODEBRANE_MIN (30)
 analizaWatek.start();   // analiza sprzedazy w osobnym watku (nie blokuje Zebry): FS/ZK z GT do db/sprzedaz.db co 15 min, nocny przebieg, Trendy
 reconciliacjaMM.start();
 watek.uruchom(require.resolve('./services/pulpit-snapshot'), 'pulpit');   // migawka pulpitu w osobnym watku (zasada 7)

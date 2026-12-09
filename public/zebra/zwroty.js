@@ -188,6 +188,7 @@
     el('zwroty-lok').value = '';
     el('zwroty-skan').value = '';
     el('zwroty-ilosc').value = p.zostalo;
+    el('zwroty-ilosc').setAttribute('inputmode', 'none');
     el('zwroty-lok').focus();
     pokazKontekstProduktu(p);   // rezerwacje + zestawy (nieblokujaco)
   }
@@ -204,8 +205,12 @@
     // stepper ponizej - podwojna ilosc na karcie tylko rozpychalaby ciasny ekran odkladania.
     const iloscBlok = lokCel ? ''
       : `<div class="zwroty-ilosc-duza"><span class="zwroty-ilosc-liczba">${p.zostalo}</span><span class="zwroty-ilosc-jedn">szt.</span></div>`;
+    // Zdjecie na poczatku bloku towaru (prosba z hali 09.12): na wozku lezy kilkadziesiat
+    // pudelek, a po obrazku sztuke rozpoznaje sie szybciej niz po nazwie. Brak zdjecia = ramka
+    // znika (zdjecieBlad), karta wyglada jak dawniej.
     const towar =
       `<div class="zwroty-towar">`
+      + zdjecieHtml(p.artykul_gt_id)
       + `<div class="zwroty-towar-tekst">`
       +   `<span class="zwroty-sku">${sku}${potwierdzony ? ' ✓' : ''} · ${lokCel ? 'potwierdź towar' : 'weź z wózka'}</span>`
       +   `<strong class="zwroty-nazwa">${p.artykul_nazwa || sku}</strong>`
@@ -297,6 +302,13 @@
   // Potwierdzenie towaru (krok 2) - skanem albo recznie ("Nie skanuje sie", gdy EAN sie nie
   // czyta, a klepanie symbolu na Zebrze to droga przez meke). Dopiero potwierdzony towar wolno
   // odlozyc (zatwierdz sprawdza `potwierdzony`).
+  //
+  // Ilosc NIE dostaje fokusu (prosba z hali 09.12): pole startuje z liczba sztuk na wozku, wiec
+  // zwykle nie ma czego wpisywac, a fokus wyrzucal klawiature, ktora trzeba bylo zamykac, zeby
+  // dojsc do „Odloz”. Klawiature daje dopiero przycisk „123” albo dotkniecie pola.
+  // Jedna sztuka na wozku + potwierdzenie SKANEM = odkladamy od razu: nie ma wyboru ilosci,
+  // a skan to dowod, ze to ta sztuka. „Bez skanu” zostawia reczne „Odloz” - tam pomylka
+  // towaru jest mozliwa i ostatnie spojrzenie przed zapisem ma sens.
   function potwierdzTowar(bezSkanu) {
     const p = lista[idx];
     if (!p) return;
@@ -304,8 +316,17 @@
     beep(true);
     komunikat(bezSkanu ? 'Potwierdzone bez skanu.' : '', bezSkanu ? 'info' : undefined);
     rysujKarte(p);            // dopisze ✓ przy SKU
-    el('zwroty-ilosc').focus();
-    el('zwroty-ilosc').select();
+    if (!bezSkanu && p.zostalo === 1) zatwierdz();
+  }
+
+  // Reczne wpisanie ilosci: pole w trybie liczbowym tylko na czas edycji, potem wraca do „none”,
+  // zeby kolejny programowy fokus nie otwieral klawiatury.
+  function klawiaturaIlosci() {
+    const inp = el('zwroty-ilosc');
+    inp.blur();
+    inp.setAttribute('inputmode', 'numeric');
+    inp.focus();
+    inp.select();
   }
 
   // Ile "wiecej info" pokazac, gdy skanowana lokalizacja != dom WMS. WMS jest masterem
@@ -488,6 +509,14 @@
   el('zwroty-ilosc-minus').addEventListener('click', () => {
     const v = Number(el('zwroty-ilosc').value) || 0;
     el('zwroty-ilosc').value = Math.max(1, v - 1);
+  });
+  el('zwroty-ilosc-klawiatura').addEventListener('click', klawiaturaIlosci);
+  el('zwroty-ilosc').addEventListener('click', () => {
+    if (el('zwroty-ilosc').getAttribute('inputmode') === 'none') klawiaturaIlosci();
+  });
+  el('zwroty-ilosc').addEventListener('blur', () => el('zwroty-ilosc').setAttribute('inputmode', 'none'));
+  el('zwroty-ilosc').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); el('zwroty-ilosc').blur(); }
   });
   el('zwroty-ilosc-plus').addEventListener('click', () => {
     const v = Number(el('zwroty-ilosc').value) || 0;

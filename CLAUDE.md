@@ -259,6 +259,16 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
   zapisuje potwierdzenie (`allegro_nieodebrane_u_nas`, Log zmian `zwrot_allegro_u_nas`) i paczka liczy się jako DELIVERED
   od tej chwili. Tylko gdy śledzenie pokazuje zwrot do nadawcy (inaczej 409). Po zwrocie wpłaty i KFS potwierdzenie już
   nic nie zmienia — „obsłużony” liczy się z wpłat. Numer zamówienia na ekranie bez `p_` (jak na naklejce).
+  **Pobranie nieodebrane** (user 09.12): klient nic nie zapłacił — nie ma czego zwracać, KFS robi biuro jak dotąd;
+  przycisk „Złóż wniosek o zwrot prowizji…” (tryb planu `tylko_prowizja`, `refund_status = 'nie_dotyczy'`) składa
+  wnioski tylko na pozycje, które ich jeszcze nie mają. Złożone wnioski czytamy z `GET /order/refund-claims` po
+  `lineItem.offer.id` (filtr `lineItem.id` Allegro ignoruje), anulowane się nie liczą; wszystkie złożone = „obsłużony”.
+  Pierwsze 6 pobrań z joba (09.12) biuro miało już obsłużone ręcznie (KFS + wnioski).
+- **Szukanie po kliencie (09.12, prośba usera)**: pole szukania przyjmuje też **login** Allegro (filtr `buyer.login`,
+  loginy gości mają dwukropek) i **e-mail** (Allegro nie filtruje po e-mailu; adres jest zamaskowany `…@allegromail.pl`
+  i ten sam leży w `kh__Kontrahent.kh_EMail` → FS z 90 dni → `payment.id` → zamówienie). Zamówienia klienta → ich zwroty
+  albo paczka nieodebrana (tylko ze śladem zwrotu do nadawcy). Kolejność: list / nr zwrotu → nr zamówienia → klient.
+  Kody > 30 znaków i z „@” nie idą do szukania listu (Allegro 400).
 - **Wymaga od usera**: w apps.developer.allegro.pl dodać aplikacji „WMS Price” `allegro:api:payments:write` (zwrot
   wpłaty) i `allegro:api:orders:write` (wniosek o prowizję), potem `node pricing/allegro-autoryzuj.js EKAJTEK` /
   `NATROPIE` na SRV. Bez tego Allegro odmówi 403 i nic się nie stanie (KFS idzie dopiero po zwrocie).

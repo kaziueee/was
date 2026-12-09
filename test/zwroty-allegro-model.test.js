@@ -449,3 +449,30 @@ test('nieodebrana: „paczka jest u nas” odblokowuje tylko zwróconą do nadaw
   assert.strictEqual(wr.dostarczony, '2026-12-03T10:00:00Z');
   assert.strictEqual(wr.u_nas.potwierdzona, false);
 });
+
+test('pobranie nieodebrane: bez zwrotu wpłaty i KFS, same wnioski o prowizję na brakujące pozycje', () => {
+  const zam = { ...ZAM_PL, id: 'zam-cod', payment: { id: ZAM_PL.payment.id, type: 'CASH_ON_DELIVERY', provider: null } };
+  const z = M.zwrotNieodebranej(zam, [{ waybill: 'A1', carrierId: 'INPOST' }], { stan: 'wrocila', zwrocona: '2026-12-01T10:00:00Z', wrocila: '2026-12-03T10:00:00Z' });
+  const gtKfs = { ...GT_PL, kfs: [{ id: 7, numer: 'KFS 3878/K4/2026 ', wartosc_pln: -10, waluta: 'PLN' }] };
+  const k = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: z, zamowienie: zam, refunds: [], gt: gtKfs, prowizja: [] });
+  assert.strictEqual(k.pobranie_nieodebrane, true);
+  assert.deepStrictEqual(k.ostrzezenia, []);
+  assert.strictEqual(k.zwrot_wplaty.stan, 'nie_dotyczy');
+  assert.strictEqual(k.stan, 'gotowy');
+  const p = M.planObslugi(k);
+  assert.strictEqual(p.mozna, true, (p.powody || []).join(';'));
+  assert.strictEqual(p.tryb, 'tylko_prowizja');
+  assert.strictEqual(p.refund, null);
+  assert.strictEqual(p.kfs, null);
+  assert.strictEqual(p.kwota, 0);
+  assert.strictEqual(p.claims.length, ZAM_PL.lineItems.length);
+  assert.strictEqual(p.kfs_istniejaca.numer, 'KFS 3878/K4/2026');
+  // wnioski już złożone do wszystkich pozycji = obsłużony
+  const wszystkie = ZAM_PL.lineItems.map((l) => ({ line_item: l.id, status: 'GRANTED' }));
+  const k2 = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: z, zamowienie: zam, refunds: [], gt: gtKfs, prowizja: wszystkie });
+  assert.strictEqual(k2.stan, 'obsluzony');
+  assert.strictEqual(M.planObslugi(k2).mozna, false);
+  // Allegro nie odpowiedziało o wnioski — nie składamy na ślepo
+  const k3 = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: z, zamowienie: zam, refunds: [], gt: gtKfs, prowizja: null });
+  assert.strictEqual(M.planObslugi(k3).mozna, false);
+});

@@ -174,7 +174,8 @@
     if (!z) return '';
     const w = z.stan === 'zrobiony' ? '<b class="paczka-zw paczka-zw--ok">wykonany</b>'
       : z.stan === 'brak' ? '<b class="paczka-zw paczka-zw--brak">niewykonany</b>'
-      : z.stan === 'poza_allegro' ? 'przelewem, poza Allegro' : 'nie wiem';
+      : z.stan === 'poza_allegro' ? 'przelewem, poza Allegro'
+      : z.stan === 'nie_dotyczy' ? `nie dotyczy (pobranie nieodebrane) · prowizja: ${k.prowizja?.znana ? `${k.prowizja.zlozone}/${k.prowizja.pozycji}` : '?'}` : 'nie wiem';
     return `<span>Zwrot: ${w}</span>`;
   }
 

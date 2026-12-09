@@ -33,8 +33,9 @@ const zwrotyZ = (j) => (j && Array.isArray(j.customerReturns) ? j.customerReturn
 // (`transportingWaybill` — ORLEN/DPD/DHL przy „Allegro Delivery”), numer zwrotu (`referenceNumber`).
 // Oba konta równolegle. Wynik: [{ konto, zwrot }] bez duplikatów.
 async function szukaj(kod) {
-  const kandydaci = M.kandydaciKodu(kod);
-  if (!kandydaci.length) return [];
+  // Allegro odrzuca list dłuższy niż 30 znaków (400) — e-mail i długie kody idą od razu do szukania po kliencie.
+  const kandydaci = String(kod || '').includes('@') ? [] : M.kandydaciKodu(kod).filter((c) => c.length <= 30);
+  if (!kandydaci.length && !String(kod || '').trim()) return [];
   const pytania = [];
   for (const konto of konta()) {
     for (const c of kandydaci) {
@@ -47,20 +48,63 @@ async function szukaj(kod) {
     allegro.api(konto, '/order/customer-returns', { ...OPCJE, query: { ...query, limit: 20 } })
       .then((j) => zwrotyZ(j).map((zwrot) => ({ konto, zwrot })))));
   const bledy = wyniki.filter((w) => w.status === 'rejected');
-  if (bledy.length === wyniki.length) throw bledy[0].reason;
+  if (wyniki.length && bledy.length === wyniki.length) throw bledy[0].reason;
   const widziane = new Map();
   for (const w of wyniki) if (w.status === 'fulfilled') for (const r of w.value) widziane.set(r.zwrot.id, r);
   if (!widziane.size) {
     // Paczka nieodebrana: na naklejce jest nasz numer zamówienia (728370) albo list Allegro, który job już zna.
     const zam = await zamowieniePoKodzie(kod).catch((e) => { console.warn('[zwroty-allegro] nr zamówienia:', e.message); return null; });
-    if (zam) {
-      const zwroty = await allegro.api(zam.konto, '/order/customer-returns', { ...OPCJE, query: { orderId: zam.zamowienie.id, limit: 20 } })
-        .then(zwrotyZ).catch(() => []);
-      if (zwroty.length) for (const zwrot of zwroty) widziane.set(zwrot.id, { konto: zam.konto, zwrot });
-      else widziane.set(M.idNieodebranej(zam.zamowienie.id), { konto: zam.konto, zwrot: await zwrotNieodebranej(zam.konto, zam.zamowienie) });
-    }
+    if (zam) for (const t of await zwrotyZamowienia(zam, { tylkoZwrocone: false })) widziane.set(t.zwrot.id, t);
+  }
+  if (!widziane.size) {
+    // Dane klienta (prośba usera 09.12): login Allegro albo e-mail (Allegro podaje go zamaskowany, …@allegromail.pl —
+    // ten sam jest w kartotece kontrahenta w Subiekcie). Zamówienia klienta → ich zwroty albo paczki nieodebrane.
+    const zam = await zamowieniaKlienta(kod).catch((e) => { console.warn('[zwroty-allegro] klient:', e.message); return []; });
+    const wyniki = await poKilka(zam, 4, (z) => zwrotyZamowienia(z, { tylkoZwrocone: true }).catch(() => []));
+    for (const t of wyniki.flat()) widziane.set(t.zwrot.id, t);
   }
   return [...widziane.values()].sort((a, b) => String(b.zwrot.createdAt).localeCompare(String(a.zwrot.createdAt)));
+}
+
+// Zwroty klienta do zamówienia, a bez nich — paczka nieodebrana (przy szukaniu po kliencie tylko taka, którą śledzenie
+// pokazuje jako zwróconą do nadawcy; po numerze zamówienia zawsze, z ostrzeżeniem, gdy śladu zwrotu brak).
+async function zwrotyZamowienia({ konto, zamowienie }, { tylkoZwrocone }) {
+  const zwroty = await allegro.api(konto, '/order/customer-returns', { ...OPCJE, query: { orderId: zamowienie.id, limit: 20 } })
+    .then(zwrotyZ).catch(() => []);
+  if (zwroty.length) return zwroty.map((zwrot) => ({ konto, zwrot }));
+  const zwrot = await zwrotNieodebranej(konto, zamowienie);
+  return tylkoZwrocone && zwrot.status === 'NIEODEBRANA_BRAK' ? [] : [{ konto, zwrot }];
+}
+
+// Zamówienia klienta z 90 dni (najnowsze 10 na konto): e-mail → kontrahent w GT → FS → payment.id → zamówienie;
+// login → filtr Allegro buyer.login.
+const DNI_KLIENTA = 90;
+async function zamowieniaKlienta(kod) {
+  const k = String(kod || '').trim();
+  if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(k)) {
+    const fs = await q(`
+      SELECT TOP 10 d.dok_Uwagi uwagi FROM dok__Dokument d
+      JOIN kh__Kontrahent kh ON kh.kh_Id = d.dok_PlatnikId
+      WHERE d.dok_Typ = 2 AND kh.kh_EMail = @e AND d.dok_DataWyst >= DATEADD(day, -${DNI_KLIENTA}, GETDATE())
+      ORDER BY d.dok_Id DESC`, { e: k });
+    const platnosci = [...new Set(fs.map((r) => String(r.uwagi || '').trim()).filter((p) => /^[0-9a-f-]{30,40}$/i.test(p)))];
+    const out = [];
+    for (const p of platnosci) {
+      for (const konto of konta()) {
+        const j = await allegro.api(konto, '/order/checkout-forms', { ...OPCJE_PUB, query: { 'payment.id': p, limit: 5 } }).catch(() => null);
+        const z = (j?.checkoutForms || [])[0];
+        if (z) { out.push({ konto, zamowienie: z }); break; }
+      }
+    }
+    return out;
+  }
+  if (!/^[^\s@]{3,60}$/.test(k)) return [];   // loginy gości mają dwukropek (Klient:…)
+  const od = new Date(Date.now() - DNI_KLIENTA * 864e5).toISOString();
+  const wyniki = await Promise.all(konta().map((konto) => allegro.api(konto, '/order/checkout-forms',
+    { ...OPCJE_PUB, query: { 'buyer.login': k, 'lineItems.boughtAt.gte': od, sort: '-lineItems.boughtAt', limit: 10 } })
+    .then((j) => (j?.checkoutForms || []).filter((z) => String(z?.buyer?.login || '').toLowerCase() === k.toLowerCase()).map((zamowienie) => ({ konto, zamowienie })))
+    .catch(() => [])));
+  return wyniki.flat();
 }
 
 // Zamówienie Allegro po naszym numerze (ZK p_728370 → FS → payment.id) albo po liście z joba paczek.
@@ -232,6 +276,20 @@ async function doreczenie(konto, zwrot) {
 
 // Pełna karta jednego zwrotu: zamówienie + zwroty wpłat z Allegro, FS/KFS z GT. Pad GT nie gasi karty
 // (model mówi wtedy „nie wiem”), pad zamówienia tak — bez niego nie ma ani kwoty, ani payment.id.
+// Wnioski o zwrot prowizji już złożone do pozycji zamówienia. Allegro nie filtruje po lineItem.id (ignoruje),
+// więc pytamy po ofercie i dopasowujemy pozycję. Anulowane się nie liczą. Błąd = null („nie wiem”).
+async function wnioskiProwizji(konto, zamowienie) {
+  const linie = zamowienie?.lineItems || [];
+  const ids = new Set(linie.map((l) => l.id));
+  const oferty = [...new Set(linie.map((l) => l?.offer?.id).filter(Boolean))];
+  try {
+    const wyniki = await Promise.all(oferty.map((o) => allegro.api(konto, '/order/refund-claims', { ...OPCJE_PUB, query: { 'lineItem.offer.id': o, limit: 100 } })));
+    return wyniki.flatMap((j) => j?.refundClaims || [])
+      .filter((c) => ids.has(c?.lineItem?.id) && c.status !== 'CANCELLED')
+      .map((c) => ({ line_item: c.lineItem.id, status: c.status, id: c.id }));
+  } catch { return null; }
+}
+
 async function karta(konto, zwrot) {
   const [zamowienie, refunds, dostarczony] = await Promise.all([
     allegro.api(konto, `/order/checkout-forms/${encodeURIComponent(zwrot.orderId)}`, OPCJE_PUB),
@@ -240,8 +298,13 @@ async function karta(konto, zwrot) {
     doreczenie(konto, zwrot),
   ]);
   let gt = null;
-  try { gt = await daneGt(zamowienie?.payment?.id); } catch (e) { console.warn('[zwroty-allegro] GT:', e.message); }
-  return M.kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony });
+  const pobranieNieodebrane = zwrot?.rodzaj === 'nieodebrana' && zamowienie?.payment?.type === 'CASH_ON_DELIVERY';
+  const [gtWynik, prowizja] = await Promise.all([
+    daneGt(zamowienie?.payment?.id).catch((e) => { console.warn('[zwroty-allegro] GT:', e.message); return null; }),
+    pobranieNieodebrane ? wnioskiProwizji(konto, zamowienie) : Promise.resolve(null),
+  ]);
+  gt = gtWynik;
+  return M.kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony, prowizja });
 }
 
 // „Paczka jest u nas” (Zebra / desktop): tylko nieodebrana, którą śledzenie pokazuje jako zwróconą do nadawcy.

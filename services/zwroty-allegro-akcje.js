@@ -93,7 +93,7 @@ async function przygotuj(konto, zwrotId, { zDostawa = false } = {}) {
   const plan = M.planObslugi(karta, { zDostawa });
   let podglad = null;
   // Tryb „tylko zwrot”: KFS już jest (ręczna), więc ani mostu, ani podglądu Sfery nie potrzebujemy.
-  if (plan.mozna && plan.tryb === 'tylko_zwrot') {
+  if (plan.mozna && (plan.tryb === 'tylko_zwrot' || plan.tryb === 'tylko_prowizja')) {
     return { karta, plan, podglad: { istniejaca: plan.kfs_istniejaca }, akcja: opisAkcji(wiersz(zwrotId)), zapis_wlaczony: zapisWlaczony() };
   }
   if (plan.mozna && !(await gtBridge.obsluguje('kfs'))) {
@@ -155,6 +155,20 @@ async function wystawKfs(w, kto) {
   throw new BladAkcji(`Pieniądze zwrócone, ale KFS nie powstała: ${blad}. Użyj „Ponów KFS”.`, 502);
 }
 
+// Wnioski o zwrot prowizji — każdy osobno, błąd jednego nie zatrzymuje reszty.
+async function zlozWnioski(konto, lista) {
+  const claims = [];
+  for (const c of lista || []) {
+    try {
+      const r = (await allegro.zapytanie(konto, '/order/refund-claims', { metoda: 'POST', body: c, proby: 1, timeoutMs: 20_000 })).j;
+      claims.push({ line_item: c.lineItem.id, ok: true, id: r?.id || null, status: r?.status || null });
+    } catch (e) {
+      claims.push({ line_item: c.lineItem.id, ok: false, blad: e.message });
+    }
+  }
+  return claims;
+}
+
 // Główny przycisk. oczekiwanaKwota = kwota z okna potwierdzenia (inna niż z planu = 409).
 async function obsluz(konto, zwrotId, { zDostawa = false, oczekiwanaKwota, kto }) {
   if (!zapisWlaczony()) throw new BladAkcji('Zapis zwrotów jest wyłączony (ZWROTY_ALLEGRO_ZAPIS).', 503);
@@ -171,18 +185,37 @@ async function obsluz(konto, zwrotId, { zDostawa = false, oczekiwanaKwota, kto }
     }
 
     const pola = {
-      zwrot_id: id, konto, numer: karta.numer, zamowienie_id: karta.zamowienie_id, platnosc_id: karta.platnosc.id,
-      fs_id: karta.fs.id, fs_numer: karta.fs.numer, kwota: plan.kwota, waluta: plan.waluta, z_dostawa: plan.dostawa > 0 ? 1 : 0,
+      zwrot_id: id, konto, numer: karta.numer, zamowienie_id: karta.zamowienie_id, platnosc_id: karta.platnosc?.id || null,
+      fs_id: karta.fs?.id || null, fs_numer: karta.fs?.numer || null, kwota: plan.kwota, waluta: plan.waluta, z_dostawa: plan.dostawa > 0 ? 1 : 0,
       kfs_json: plan.kfs ? JSON.stringify(plan.kfs) : null, kto,
-      towary_json: JSON.stringify(karta.pozycje.map((p) => ({ tw_id: p.fs.tw_id, symbol: p.fs.symbol, ilosc: p.ilosc }))),
+      towary_json: JSON.stringify(karta.pozycje.filter((p) => p.fs).map((p) => ({ tw_id: p.fs.tw_id, symbol: p.fs.symbol, ilosc: p.ilosc }))),
     };
     db.prepare(`INSERT INTO zwroty_allegro (zwrot_id, konto, numer, zamowienie_id, platnosc_id, fs_id, fs_numer, kwota, waluta, z_dostawa, kfs_json, towary_json, kto, refund_status)
       VALUES (@zwrot_id, @konto, @numer, @zamowienie_id, @platnosc_id, @fs_id, @fs_numer, @kwota, @waluta, @z_dostawa, @kfs_json, @towary_json, @kto, 'start')
       ON CONFLICT (zwrot_id) DO UPDATE SET kwota = excluded.kwota, z_dostawa = excluded.z_dostawa, kfs_json = excluded.kfs_json,
         towary_json = excluded.towary_json, kto = excluded.kto, refund_status = 'start', refund_blad = NULL, zmieniono = CURRENT_TIMESTAMP`).run(pola);
-    const wpis = { uzytkownik: kto, akcja: 'zwrot_allegro', szczegoly: { zwrot: karta.numer, zwrot_id: id, konto, kwota: plan.kwota, waluta: plan.waluta, dostawa: plan.dostawa, fs: karta.fs.numer,
+    const wpis = { uzytkownik: kto, akcja: 'zwrot_allegro', szczegoly: { zwrot: karta.numer, zwrot_id: id, konto, kwota: plan.kwota, waluta: plan.waluta, dostawa: plan.dostawa, fs: karta.fs?.numer || null,
       ...(plan.kfs_istniejaca ? { tryb: 'tylko_zwrot', kfs: plan.kfs_istniejaca.numer } : {}) } };
     audyt.zapisz({ ...wpis, wynik: 'start' });
+
+    // Pobranie nieodebrane: nic nie zwracamy, same wnioski o prowizję (+ istniejąca KFS biura jako nasza, dla PZ/wózka).
+    if (plan.tryb === 'tylko_prowizja') {
+      zmien(id, { refund_status: 'nie_dotyczy', refund_blad: null });
+      const claims = await zlozWnioski(konto, plan.claims);
+      zmien(id, { claims_json: JSON.stringify(claims) });
+      const ok = claims.filter((c) => c.ok).length;
+      audyt.zapisz({ ...wpis, wynik: ok === claims.length ? 'ok' : 'blad', szczegoly: { ...wpis.szczegoly, tryb: 'tylko_prowizja', claims } });
+      let kfs = null;
+      if (plan.kfs_istniejaca) {
+        const k = plan.kfs_istniejaca;
+        zmien(id, { kfs_status: 'ok', kfs_numer: k.numer, kfs_blad: null, ...(await polaPz(id, k.id)) });
+        kfs = { numer: k.numer, juz_byla: true };
+      }
+      const uwaga = ok < claims.length ? `Wnioski o prowizję: ${ok} z ${claims.length} przyjęte — reszta do złożenia ręcznie w Sales Center.`
+        : plan.kfs_brak ? 'KFS do tej FS jeszcze nie ma — wystaw ją ręcznie jak dotąd.' : null;
+      if (!ok && claims.length) throw new BladAkcji(`Allegro nie przyjęło wniosku o zwrot prowizji: ${claims.map((c) => c.blad).filter(Boolean).join('; ')}`, 502, { claims });
+      return { refund: null, claims, kfs, uwaga, akcja: opisAkcji(wiersz(id)) };
+    }
 
     // 1. Zwrot wpłaty
     let refund;
@@ -204,15 +237,7 @@ async function obsluz(konto, zwrotId, { zDostawa = false, oczekiwanaKwota, kto }
     audyt.zapisz({ ...wpis, wynik: 'zwrot_wplaty', szczegoly: { ...wpis.szczegoly, refund_id: refund.id, status: refund.status, kwota_allegro: refund.totalValue?.amount } });
 
     // 2. Wnioski o zwrot prowizji (biuro składało je dotąd ręcznie przy każdym zwrocie). Błąd nie zatrzymuje KFS.
-    const claims = [];
-    for (const c of plan.claims) {
-      try {
-        const r = (await allegro.zapytanie(konto, '/order/refund-claims', { metoda: 'POST', body: c, proby: 1, timeoutMs: 20_000 })).j;
-        claims.push({ line_item: c.lineItem.id, ok: true, id: r?.id || null, status: r?.status || null });
-      } catch (e) {
-        claims.push({ line_item: c.lineItem.id, ok: false, blad: e.message });
-      }
-    }
+    const claims = await zlozWnioski(konto, plan.claims);
     zmien(id, { claims_json: JSON.stringify(claims) });
 
     // 3. KFS — tylko gdy Allegro oddało dokładnie tyle, ile wynika z planu.

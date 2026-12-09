@@ -46,6 +46,12 @@ function zaZwrotWplaty(k) {
     + (z.kwota != null ? ` <span class="za-szary">${zaKw(z.kwota)} ${zaEsc(z.waluta || '')}${z.data ? `, ${zaData(z.data)}` : ''}</span>` : '');
   if (z.stan === 'brak') return '<span class="za-zw za-zw--brak">niewykonany</span>';
   if (z.stan === 'poza_allegro') return '<span class="za-szary">za pobraniem — przelewem, poza Allegro</span>';
+  if (z.stan === 'nie_dotyczy') {
+    const p = k.prowizja;
+    const pr = !p?.znana ? 'nie wiem, czy wnioski o prowizję są złożone'
+      : p.zlozone >= p.pozycji ? `<span class="za-zw za-zw--ok">wniosek o prowizję złożony</span>` : `<span class="za-zw za-zw--brak">wniosek o prowizję: ${p.zlozone}/${p.pozycji}</span>`;
+    return `<span class="za-szary">pobranie nieodebrane — klient nic nie zapłacił, nie ma czego zwracać</span> · ${pr}`;
+  }
   return '<span class="za-szary">nie wiem (Allegro nie odpowiedziało)</span>';
 }
 
@@ -269,7 +275,7 @@ function zaHtmlAkcji(k) {
     const kfs = a.kfs_status === 'ok' ? `KFS ${zaEsc(a.kfs_numer)}`
       : a.kfs_status === 'blad' ? `<span class="za-wada">KFS nie powstała: ${zaEsc(a.kfs_blad || '')}</span>`
       : a.kfs_status === 'do_sprawdzenia' ? `<span class="za-ostrz">${zaEsc(a.kfs_blad || 'KFS do sprawdzenia')}</span>` : 'KFS w toku';
-    return `<div class="za-akcja za-akcja--zrobione">WMS: zwrot wpłaty ${zaKw(a.kwota)} ${zaEsc(a.waluta || '')} (${zaEsc(a.refund_status)})`
+    return `<div class="za-akcja za-akcja--zrobione">WMS: ${a.refund_status === 'nie_dotyczy' ? 'pobranie nieodebrane, bez zwrotu wpłaty' : `zwrot wpłaty ${zaKw(a.kwota)} ${zaEsc(a.waluta || '')} (${zaEsc(a.refund_status)})`}`
       + ` · prowizja: ${claimsOk}/${(a.claims || []).length} wniosków · ${kfs}`
       + zaBledyWnioskow(a.claims)
       + `<span class="za-szary"> · ${zaEsc(a.kto || '')}</span>`
@@ -280,6 +286,11 @@ function zaHtmlAkcji(k) {
   }
   // KFS wystawiona ręcznie, a pieniądze nie wróciły (G5RP 08.12) — przycisk robi sam zwrot; czy wolno, mówi plan.
   const tylkoZwrot = k.stan === 'do_wyjasnienia' && (k.ostrzezenia || []).some((o) => o.kod === 'kfs_bez_zwrotu');
+  if (k.pobranie_nieodebrane) {
+    if (k.status !== 'DELIVERED' || k.stan !== 'gotowy') return '';
+    return `<div class="za-akcja">`
+      + `<button type="button" class="btn btn-primary" data-za="obsluz" ${dane}>Złóż wniosek o zwrot prowizji…</button></div>`;
+  }
   if (k.status !== 'DELIVERED' || (k.stan !== 'gotowy' && !tylkoZwrot)) return '';
   return `<div class="za-akcja">`
     + (a && a.refund_blad ? `<div class="za-wada">Poprzednia próba: ${zaEsc(a.refund_blad)}</div>` : '')
@@ -356,10 +367,23 @@ function zaRenderOkno(d) {
   const chk = dostawaMozliwa
     ? `<label class="za-okno-dostawa"><input type="checkbox" id="za-okno-dostawa"${zaOkno.zDostawa ? ' checked' : ''}> Oddaj też koszt dostawy ${zaKw(karta.kwoty.dostawa)} ${zaEsc(w)} (zwrot całego zamówienia)</label>` : '';
   const tylkoZwrot = plan.tryb === 'tylko_zwrot';
-  el('za-okno-ok').textContent = tylkoZwrot ? 'Zwróć pieniądze' : 'Zwróć pieniądze i wystaw KFS';
+  const prowizja = plan.tryb === 'tylko_prowizja';
+  el('za-okno-ok').textContent = prowizja ? 'Złóż wniosek o zwrot prowizji' : tylkoZwrot ? 'Zwróć pieniądze' : 'Zwróć pieniądze i wystaw KFS';
+  if (prowizja && plan.mozna) {
+    const poz = karta.pozycje.map((p) => `<li>${zaEsc(p.fs?.symbol || p.sku || p.nazwa)} — ${p.ilosc} szt.</li>`).join('');
+    el('za-okno-tresc').innerHTML = `<p>Pobranie nieodebrane — klient nic nie zapłacił, więc nie ma czego zwracać.</p>`
+      + `<dl class="za-dl"><dt>Prowizja</dt><dd>wniosek o zwrot prowizji na <strong>${plan.claims.length} poz.</strong>`
+      + `${karta.prowizja?.zlozone ? ` <span class="za-szary">(już złożone: ${karta.prowizja.zlozone})</span>` : ''}</dd>`
+      + `<dt>Pozycje</dt><dd><ul class="za-lista-wplat">${poz}</ul></dd>`
+      + `<dt>KFS</dt><dd>${plan.kfs_istniejaca ? `jest: <strong>${zaEsc(plan.kfs_istniejaca.numer)}</strong> — zapiszę ją przy zwrocie (PZ, wózek)`
+        : plan.kfs_brak ? '<span class="za-ostrz">jeszcze nie ma — wystaw ręcznie w Subiekcie jak dotąd</span>' : 'kilka korekt do FS — nie łączę żadnej'}</dd></dl>`
+      + (d.zapis_wlaczony ? '' : '<p class="komunikat blad">Zapis wyłączony na serwerze (ZWROTY_ALLEGRO_ZAPIS) — to tylko podgląd.</p>');
+    el('za-okno-ok').disabled = !d.zapis_wlaczony;
+    return;
+  }
   if (!plan.mozna) {
     el('za-okno-tresc').innerHTML = chk + `<p class="komunikat blad">Przycisk nie zrobi tego zwrotu:</p><ul class="za-ostrzezenia">${plan.powody.map((x) => `<li>${zaEsc(x)}</li>`).join('')}</ul>`
-      + `<p class="hint">${tylkoZwrot ? 'Zwróć pieniądze w Sales Center.' : 'Zwróć pieniądze w Sales Center i wystaw KFS w Subiekcie jak dotąd.'}</p>`;
+      + `<p class="hint">${prowizja ? 'Wniosek o zwrot prowizji złóż w Sales Center.' : tylkoZwrot ? 'Zwróć pieniądze w Sales Center.' : 'Zwróć pieniądze w Sales Center i wystaw KFS w Subiekcie jak dotąd.'}</p>`;
   } else {
     const poz = karta.pozycje.map((p) => `<li>${zaEsc(p.fs?.symbol || p.sku)} — ${p.ilosc} szt. × ${zaKw(p.cena)} ${zaEsc(w)}</li>`).join('');
     el('za-okno-tresc').innerHTML = chk
@@ -385,18 +409,19 @@ async function zaWykonaj() {
   if (o.gotowe) { zaZamknijOkno(); return; }
   if (!o.plan?.mozna) return;
   el('za-okno-ok').disabled = true;
-  el('za-okno-ok').textContent = 'Zwracam…';
+  el('za-okno-ok').textContent = o.plan.tryb === 'tylko_prowizja' ? 'Składam…' : 'Zwracam…';
   try {
     const r = await api(`/api/zwroty-allegro/${encodeURIComponent(o.konto)}/${encodeURIComponent(o.id)}/obsluz`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ z_dostawa: o.zDostawa, oczekiwana_kwota: o.plan.kwota }),
     });
     const claimsOk = (r.claims || []).filter((c) => c.ok).length;
-    el('za-okno-tresc').innerHTML = `<p class="komunikat ok">Zwrot wpłaty ${zaKw(r.refund?.kwota)} ${zaEsc(o.plan.waluta)} przyjęty przez Allegro (${zaEsc(r.refund?.status || '')}).</p>`
+    el('za-okno-tresc').innerHTML = (r.refund ? `<p class="komunikat ok">Zwrot wpłaty ${zaKw(r.refund?.kwota)} ${zaEsc(o.plan.waluta)} przyjęty przez Allegro (${zaEsc(r.refund?.status || '')}).</p>` : '')
       + `<p class="komunikat ${claimsOk === (r.claims || []).length ? 'ok' : 'blad'}">Wnioski o zwrot prowizji: ${claimsOk}/${(r.claims || []).length}.</p>`
       + zaBledyWnioskow(r.claims)
       + (r.kfs && !r.uwaga ? `<p class="komunikat ok">KFS: ${zaEsc(r.kfs.numer)}${r.kfs.juz_byla ? ' (wystawiona wcześniej)' : ''}</p>`
-        : `<p class="komunikat blad">${zaEsc(r.uwaga || 'KFS nie powstała.')}</p>`)
+        : r.uwaga || !r.refund ? (r.uwaga ? `<p class="komunikat blad">${zaEsc(r.uwaga)}</p>` : '')
+        : '<p class="komunikat blad">KFS nie powstała.</p>')
       + (r.akcja ? zaHtmlWozek(r.akcja, `data-konto="${zaEsc(o.konto)}" data-id="${zaEsc(o.id)}"`) : '');
   } catch (e) {
     el('za-okno-tresc').innerHTML = `<p class="komunikat blad">${zaEsc(e.message)}</p>`;

@@ -259,7 +259,9 @@ function oczekiwanaKarta(konto, waluta, operator) {
 // Składa wszystko, co pokazuje Zebra, i listę ostrzeżeń. `gt` = { fs, pozycje, kfs } albo null, gdy GT
 // nie odpowiedziało (wtedy mówimy „nie wiem”, nie „brak FS”). `refunds` = null: Allegro nie odpowiedziało
 // o zwroty wpłat — wtedy też „nie wiem”, nie „nic nie zwrócono”.
-function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null }) {
+// prowizja = wnioski o zwrot prowizji już złożone w Allegro do pozycji tego zamówienia ([{ line_item, status }]),
+// null = nie pytaliśmy / Allegro nie odpowiedziało. Liczy się przy pobraniu nieodebranym (tam to jedyna akcja).
+function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null, prowizja = null }) {
   const wplatyZnane = Array.isArray(refunds);
   const pozycje = dopasujPozycje(zwrot?.items, zamowienie?.lineItems, gt?.pozycje);
   const kwoty = kwotyZwrotu(pozycje, zamowienie);
@@ -278,7 +280,10 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
   if (!wplatyZnane) dodaj('wplaty', 'Nie udało się sprawdzić zwrotów wpłat w Allegro.');
   const kfsJest = !!(gt && fs && (gt.kfs || []).length);
   const zaPobraniem = platnosc?.type === 'CASH_ON_DELIVERY';
-  if (kfsJest) dodaj('kfs', `Jest już korekta: ${gt.kfs.map((k) => k.numer).join(', ')}.`);
+  // Pobranie nieodebrane (user 09.12): klient nic nie zapłacił, więc nie ma czego zwracać — zostaje sam wniosek
+  // o zwrot prowizji. KFS wystawia biuro jak dotąd; jej obecność to tu informacja, nie uwaga.
+  const pobranieNieodebrane = zwrot?.rodzaj === 'nieodebrana' && zaPobraniem;
+  if (kfsJest && !pobranieNieodebrane) dodaj('kfs', `Jest już korekta: ${gt.kfs.map((k) => k.numer).join(', ')}.`);
   // KFS bez zwrotu wpłaty: w Subiekcie zwrot zaksięgowany, a klient pieniędzy nie dostał (G5RP/2026, 08.12:
   // KFS 4370 z 07.12, w Allegro tylko wpływ 78,88). Przy pobraniu zwrot idzie przelewem poza Allegro,
   // więc tam brak wpisu niczego nie dowodzi.
@@ -294,7 +299,7 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
   if (fs && karta && fs.karta_nazwa && fs.karta_nazwa !== karta) {
     dodaj('karta', `Karta na FS „${fs.karta_nazwa}”, a z zamówienia wychodzi „${karta}”. KFS weźmie kartę z FS.`);
   }
-  if (zaPobraniem) dodaj('platnosc', 'Za pobraniem — zwrot przelewem na konto klienta, poza Allegro (WMS go nie widzi).');
+  if (zaPobraniem) { if (!pobranieNieodebrane) dodaj('platnosc', 'Za pobraniem — zwrot przelewem na konto klienta, poza Allegro (WMS go nie widzi).'); }
   else if (platnosc && platnosc.type && platnosc.type !== 'ONLINE') dodaj('platnosc', `Płatność ${platnosc.type} — zwrot wpłaty może iść poza Allegro Finanse.`);
   if (!(zwrot?.parcels || []).length) dodaj('bez_paczki', 'Allegro nie zna listu tej paczki (klient odesłał sam?).');
   if (zwrot?.rodzaj === 'nieodebrana') {
@@ -306,7 +311,16 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
   // wpłaty w Allegro albo status po zwrocie; przy pobraniu wystarczy KFS — przelewu nie widzimy),
   // gotowy = dostarczony i nic do wyjaśnienia, reszta = do wyjaśnienia. Sama KFS bez zwrotu wpłaty przy
   // płatności online to NIE obsłużony (G5RP/2026).
-  const obsluzony = ZROBIONE.has(zwrot?.status) || wplaty.suma > 0 || (kfsJest && zaPobraniem);
+  const liniePozycji = pozycje.map((p) => p.line_item_id).filter(Boolean);
+  const zlozone = Array.isArray(prowizja) ? new Set(prowizja.map((c) => c.line_item)) : null;
+  const prowizjaStan = pobranieNieodebrane ? {
+    znana: !!zlozone,
+    zlozone: zlozone ? liniePozycji.filter((id) => zlozone.has(id)).length : null,
+    pozycji: liniePozycji.length,
+  } : null;
+  const obsluzony = pobranieNieodebrane
+    ? !!(prowizjaStan.znana && prowizjaStan.pozycji > 0 && prowizjaStan.zlozone >= prowizjaStan.pozycji)
+    : ZROBIONE.has(zwrot?.status) || wplaty.suma > 0 || (kfsJest && zaPobraniem);
   const stan = obsluzony ? 'obsluzony' : (zwrot?.status === 'DELIVERED' && !ostrzezenia.length ? 'gotowy' : 'do_wyjasnienia');
 
   // Czy klient dostał pieniądze — jedno pole dla obu ekranów (prośba usera 08.12: „od razu widać, czy zwrot
@@ -315,6 +329,7 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
   const ostatniZwrot = wplaty.lista.filter((r) => r.liczy_sie).map((r) => r.data).filter(Boolean).sort().pop() || null;
   const zwrotWplaty = wplaty.suma > 0 ? { stan: 'zrobiony', kwota: wplaty.suma, waluta: kwoty.waluta, data: ostatniZwrot }
     : ['FINISHED', 'FINISHED_APT', 'COMMISSION_REFUND_CLAIMED', 'COMMISSION_REFUNDED'].includes(zwrot?.status) ? { stan: 'zrobiony', kwota: null, waluta: kwoty.waluta, data: null }
+    : pobranieNieodebrane ? { stan: 'nie_dotyczy' }
     : zaPobraniem ? { stan: 'poza_allegro' }
     : !wplatyZnane ? { stan: 'nie_wiem' }
     : { stan: 'brak' };
@@ -327,6 +342,9 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
     rodzaj: zwrot?.rodzaj || 'zwrot',
     numer: zwrot?.referenceNumber || (zwrot?.rodzaj === 'nieodebrana' ? 'nieodebrana' : null),
     u_nas: zwrot?.u_nas || null,
+    pobranie_nieodebrane: pobranieNieodebrane,
+    prowizja: prowizjaStan,
+    zlozone_prowizje: zlozone ? [...zlozone] : null,
     rynek: RYNKI[zwrot?.marketplaceId] || zwrot?.marketplaceId || null,
     status: zwrot?.status || null,
     status_opis: STATUSY[zwrot?.status] || zwrot?.status || '',
@@ -436,9 +454,33 @@ function wartoscKfs(k, waluta) {
   return Number.isFinite(v) ? zaokr(Math.abs(v)) : null;
 }
 
+// Pobranie nieodebrane: bez zwrotu wpłaty i bez KFS (tę robi biuro) — same wnioski o zwrot prowizji na pozycje,
+// do których jeszcze ich nie ma. Jedyną KFS do FS zapisujemy jako naszą (PZ → wózek, decyzje U/P/K4R).
+function planProwizji(karta) {
+  const powody = [];
+  if (karta.status !== 'DELIVERED') powody.push('Paczka nie jest jeszcze u nas (' + (karta.status_opis || karta.status) + ').');
+  if (karta.stan === 'obsluzony') powody.push('Wnioski o zwrot prowizji są już złożone do wszystkich pozycji.');
+  else if ((karta.ostrzezenia || []).length) powody.push(`Zwrot ma uwagi: ${karta.ostrzezenia.map((o) => o.tekst).join(' ')}`);
+  if (!karta.prowizja?.znana) powody.push('Nie udało się sprawdzić w Allegro, czy wnioski o prowizję już są — spróbuj za chwilę.');
+  if (!karta.zamowienie_id) powody.push('Brak numeru zamówienia.');
+  const pozycje = karta.pozycje || [];
+  for (const p of pozycje) if (!p.line_item_id) powody.push(`${p.nazwa}: nie znalazłem pozycji w zamówieniu Allegro.`);
+  if (powody.length) return { mozna: false, tryb: 'tylko_prowizja', powody };
+  const zlozone = new Set(karta.zlozone_prowizje || []);
+  const claims = pozycje.filter((p) => !zlozone.has(p.line_item_id)).map((p) => ({ lineItem: { id: p.line_item_id }, quantity: p.ilosc }));
+  const kfs = karta.kfs || [];
+  return {
+    mozna: true, powody: [], tryb: 'tylko_prowizja', kwota: 0, towary: 0, dostawa: 0, waluta: karta.kwoty?.waluta || null,
+    refund: null, claims, kfs: null,
+    kfs_istniejaca: kfs.length === 1 ? { id: Number(kfs[0].id), numer: String(kfs[0].numer).trim(), wartosc: null, waluta: null } : null,
+    kfs_brak: kfs.length === 0,
+  };
+}
+
 function planObslugi(karta, { zDostawa = false } = {}) {
   const powody = [];
   if (!karta) return { mozna: false, powody: ['Brak danych zwrotu.'] };
+  if (karta.pobranie_nieodebrane) return planProwizji(karta);
   const tylkoZwrot = karta.stan === 'do_wyjasnienia' && (karta.ostrzezenia || []).some((o) => o.kod === 'kfs_bez_zwrotu');
   if (karta.status !== 'DELIVERED') powody.push('Paczka nie jest jeszcze u nas (Allegro: ' + (karta.status_opis || karta.status) + ').');
   if (tylkoZwrot) {

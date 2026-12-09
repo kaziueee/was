@@ -115,7 +115,9 @@ const polaKanalu = (o) => {
     waluta: k.waluta || '', tylko_odczyt: !!k.tylkoOdczyt, bez_konkurencji: !!k.bezKonkurencji,
     reczna_cena: reczna.obslugiwana(o.platforma, o.aktywna !== 0), wysylka_wstrzymana: wysylkaWstrzymana(k),
     // o ile automat przebija konkurenta: własne przy ofercie (0 = remis) albo null = krok kanału (POST /przebicie)
-    przebicie: { wlasne: o.konk_przebicie ?? null, domyslne: krokKanalu(o.platforma, k) } });
+    przebicie: { wlasne: o.konk_przebicie ?? null, domyslne: krokKanalu(o.platforma, k) },
+    // Ścisk (Allegro PL): login śledzonego sprzedawcy — oznaczenie na ekranie (POST /sledz)
+    sledz: o.platforma === 'allegro' ? o.konk_sledz || null : null });
 };
 const szczegolyOferty = (o) => {
   function rytmOferty(wpisy) {
@@ -152,7 +154,7 @@ const WIDOCZNA = '(o.aktywna = 1 OR o.wstrzymana = 1)';
 // 612 ms vs 94 ms przy 6,7 mln obserwacji; wynik identyczny dla wszystkich 37,5 tys. ofert (pomiar 2026-12-03).
 const SQL_OFERTY = `
   SELECT o.id, o.platforma, o.rynek, o.sku, o.asin, o.tw_id, o.symbol_gt, o.nazwa, o.ilosc, o.auto, o.aktywna, o.wstrzymana, o.walidacja, o.dopasowanie, o.genius, o.blokada,
-         o.prowizja, o.min_reczne, o.max_reczne, o.kategoria, o.kategoria_nazwa, o.ean, o.ean_zrodlo, o.konk_co_h, o.konk_przebicie,
+         o.prowizja, o.min_reczne, o.max_reczne, o.kategoria, o.kategoria_nazwa, o.ean, o.ean_zrodlo, o.konk_co_h, o.konk_przebicie, o.konk_sledz,
          b.czas AS obs_czas, COALESCE(b.widziana, b.czas) AS obs_widziana, b.cena, b.wysylka, b.bb_nasz, b.bb_cena, b.bb_fba, b.najtansza_inna, b.ofert, b.bb_nasza_inna,
          d.kod, d.cena_nowa, d.powod, d.min, d.max, d.zysk, d.marza, d.zysk_nowa,
          d.czas AS dec_czas, d.wyslano, d.blad AS dec_blad, d.marza_nowa, d.cena_cel, d.zysk_cel,
@@ -660,6 +662,24 @@ router.post('/przebicie', (req, res) => {
       .run(req.body.operator || null, o.id, `${kluczKolumny(o.platforma, o.rynek)} ${o.sku}: przebicie ${t(bylo)} → ${t(przeb)}`);
   }
   res.json({ ok: true, przebicie: { wlasne: przeb, domyslne: dom } });
+});
+
+// Ścisk (od 2026-12-09): oferta Allegro PL śledzi jednego sprzedawcę — cena równo z nim, podłoga marża 0%
+// (pricing/konkurencja-allegro.js sciskOferty). login pusty = wyłącz. Tylko PL: zagranica ma własną podłogę z ceny PL.
+router.post('/sledz', (req, res) => {
+  const o = ofertaPoId(req.body?.oferta_id);
+  if (!o) return res.status(404).json({ blad: 'Nie ma takiej oferty' });
+  if (o.platforma !== 'allegro') return res.status(400).json({ blad: 'Ścisk jest tylko dla ofert Allegro PL' });
+  const login = String(req.body?.login ?? '').trim() || null;
+  if (login && (login.length > 60 || /\s/.test(login))) return res.status(400).json({ blad: 'Podaj login sprzedawcy Allegro (bez spacji)' });
+  if (login && naszeKonta().has(login.toLowerCase())) return res.status(400).json({ blad: 'To nasze konto — nie konkurujemy sami ze sobą' });
+  const bylo = o.konk_sledz || null;
+  if (login !== bylo) {
+    db.prepare('UPDATE oferty SET konk_sledz = ? WHERE id = ?').run(login, o.id);
+    db.prepare("INSERT INTO zmiany (kto, oferta_id, akcja, opis) VALUES (?, ?, 'scisk', ?)")
+      .run(req.body.operator || null, o.id, `${kluczKolumny(o.platforma, o.rynek)} ${o.sku}: ścisk ${bylo || 'wył.'} → ${login || 'wył.'}`);
+  }
+  res.json({ ok: true, sledz: login });
 });
 
 // Allegro: ustawienia sprawdzania konkurencji przy ofercie (pricing/konkurencja-allegro.js). null = domyślne.

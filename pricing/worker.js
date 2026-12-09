@@ -278,7 +278,7 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
   // Amazon i Empik: oferty z automatem co przebieg, cały katalog w pełnej obserwacji (limity API).
   // eMAG, Allegro i Kaufland: zawsze cały katalog — obserwacja czyta listę pobraną wyżej (Kaufland dokłada
   // ranking Buy Boxa per produkt).
-  const oferty = db.prepare(`SELECT id, platforma, rynek, sku, asin, tw_id, auto, genius, dopasowanie, prowizja, min_reczne, max_reczne, ean, konk_przebicie FROM oferty
+  const oferty = db.prepare(`SELECT id, platforma, rynek, sku, asin, tw_id, auto, genius, dopasowanie, prowizja, min_reczne, max_reczne, ean, konk_przebicie, konk_sledz FROM oferty
      WHERE ((platforma = 'amazon' AND ? AND (auto = 1 OR ?)) OR (platforma = 'emag' AND ?) OR (platforma = 'empik' AND ? AND (auto = 1 OR ?))
             OR (platforma = 'allegro' AND ?) OR (platforma = 'kaufland' AND ?) OR (platforma = '${az.PLATFORMA}' AND ?))
        AND aktywna = 1 AND ilosc > 0 AND tw_id IS NOT NULL`).all(platformy.has('amazon') ? 1 : 0, pelnyTeraz ? 1 : 0, emagKraje.size ? 1 : 0,
@@ -473,7 +473,10 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
     // konkurent, którego da się przebić nad minimum (pricing/konkurencja-allegro.js).
     const reguly = { ...(kolumna(o.platforma, o.rynek)?.reguly || {}) };
     if (o.platforma === 'allegro' || o.konk_przebicie != null) reguly.krok = konkurencja.przebicie(o.konk_przebicie);
-    const obM = ob.konkurenci ? konkurencja.doModelu(ob, pas?.min, reguly.krok) : ob;
+    // Ścisk (Allegro PL, kolumna konk_sledz): równo ze śledzonym sprzedawcą, podłoga marża 0% — tylko gdy jest w wyniku.
+    const scisk = o.platforma === 'allegro' && o.konk_sledz ? konkurencja.sciskOferty(ob, pas, (pasy.get(o.tw_id) || {})[kluczKolumny(o.platforma, o.rynek)]) : null;
+    if (scisk) { pas = scisk.pas; reguly.krok = scisk.krok; }
+    const obM = scisk ? scisk.ob : ob.konkurenci ? konkurencja.doModelu(ob, pas?.min, reguly.krok) : ob;
     const d = decyzja(obM, pas || {}, reguly, {
       ostatniaPodwyzka: ostPodwyzka.get(o.id, okno) || null,
       blokadaPodwyzek: !!cofniecie.get(o.id, okno),
@@ -494,7 +497,9 @@ async function przebieg({ pelny = false, platformy = PLATFORMY } = {}) {
     }
     if (pas?.blad && d.kod === 'brak_pasa') d.powod = pas.blad;   // sprzeczne ręczne granice — powiedz które
     if (pas?.strategia) d.powod += ` · strategia „${pas.strategia.nazwa}”${pas.zrodlo_min === 'reczne' || pas.zrodlo_max === 'reczne' ? ' z odstępstwem (ręczne granice oferty)' : ''}`;
-    if (obM.podMin > 0 && obM.podMin < ob.konkurenci.length) d.powod += `; tańszych pod naszym minimum: ${obM.podMin} — przebijamy najtańszego nad minimum`;
+    if (scisk) d.powod = `${scisk.opis} · ${d.powod}`;
+    else if (o.konk_sledz && o.platforma === 'allegro') d.powod += ` · ścisk ${o.konk_sledz}: brak go w wyniku Niezbędnika — zwykły automat`;
+    if (!scisk && obM.podMin > 0 && obM.podMin < ob.konkurenci.length) d.powod += `; tańszych pod naszym minimum: ${obM.podMin} — przebijamy najtańszego nad minimum`;
     if (o.auto && d.zmiana && autoTeraz.get(o.id)?.auto !== 1) o.auto = 0;
     const teraz = pas && ob.cena ? pas.ocen(ob.cena) : null;
     const potem = pas && d.zmiana ? pas.ocen(d.cena) : teraz;

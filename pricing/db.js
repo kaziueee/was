@@ -145,6 +145,9 @@ if (!kolOferty.includes('max_reczne')) db.exec('ALTER TABLE oferty ADD COLUMN ma
 if (!kolOferty.includes('ean')) db.exec('ALTER TABLE oferty ADD COLUMN ean TEXT');
 if (!kolOferty.includes('konk_co_h')) db.exec('ALTER TABLE oferty ADD COLUMN konk_co_h INTEGER');
 if (!kolOferty.includes('konk_przebicie')) db.exec('ALTER TABLE oferty ADD COLUMN konk_przebicie REAL');
+// Ścisk (od 2026-12-09, Allegro PL): login sprzedawcy, którego oferta śledzi — cena równo z nim, podłoga marża 0%
+// (pricing/konkurencja-allegro.js sciskOferty). NULL = zwykły automat.
+if (!kolOferty.includes('konk_sledz')) db.exec('ALTER TABLE oferty ADD COLUMN konk_sledz TEXT');
 // Skąd EAN (allegro = produkt z katalogu Allegro, gt = Subiekt) i kiedy sprawdzony — odświeżany raz na dobę.
 if (!kolOferty.includes('ean_zrodlo')) db.exec('ALTER TABLE oferty ADD COLUMN ean_zrodlo TEXT');
 if (!kolOferty.includes('ean_czas')) db.exec('ALTER TABLE oferty ADD COLUMN ean_czas TEXT');

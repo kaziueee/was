@@ -105,6 +105,7 @@ const eanyOferty = (o) => zWariantami(String(o?.ean || '').split(','));
 const coH = (v) => (CO_H.includes(Number(v)) ? Number(v) : DOMYSLNE.co_h);
 const przebicie = (v) => (v != null && Number(v) >= 0 && Number(v) <= PRZEBICIE_MAX ? Number(v) : DOMYSLNE.przebicie);
 const zBazy = (s) => (s ? Date.parse(String(s).replace(' ', 'T') + 'Z') : NaN);
+const pl = (x) => Number(x).toFixed(2).replace('.', ',');
 const doBazy = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' ');
 // Formatery raz na proces: new Intl.DateTimeFormat kosztuje ~0,1 ms, a tryb() woła dzienPL przy każdym wpisie
 // Niezbędnika (macierz Cen: ~600 ms na otwarcie, gdy formater powstawał za każdym razem — 2026-12-03).
@@ -182,7 +183,7 @@ const polaczWyniki = (wpisy, teraz, wazH) => {
   const czas = swieze.map((w) => w.czas).sort().pop();
   return { oferty: [...oferty.values()], czas, wszystkich: swieze.reduce((a, w) => a + (w.wszystkich ?? 0), 0) };
 };
-function zNiezbednika(wpisy, cena, nasze, teraz = Date.now(), wazH = waznoscH()) {
+function zNiezbednika(wpisy, cena, nasze, teraz = Date.now(), wazH = waznoscH(), { sledz = null } = {}) {
   if (!(cena > 0)) return null;
   const p = polaczWyniki(wpisy, teraz, wazH);
   if (!p) return null;
@@ -193,7 +194,33 @@ function zNiezbednika(wpisy, cena, nasze, teraz = Date.now(), wazH = waznoscH())
   const naj = ceny.length ? ceny[0] : null;
   const nasz = naj == null || cena <= naj + 0.005;
   return { cena, wysylka: 0, bbNasz: nasz, bbInnaNasza: false, bbCena: nasz ? cena : naj, bbFba: false, najtanszaInna: naj,
-    konkurencjaNiedostepna: false, ofert: ceny.length, konkurenci: ceny, zrodlo: 'niezbednik', czas: wpis.czas };
+    konkurencjaNiedostepna: false, ofert: ceny.length, konkurenci: ceny, zrodlo: 'niezbednik', czas: wpis.czas,
+    ...(sledz ? { sledzony: sledzonyZOfert(p.oferty, sledz, nasze) } : {}) };
+}
+
+// Ścisk (od 2026-12-09, prośba usera — Lilusia2024): oferta śledzi JEDNEGO sprzedawcę. Jego najtańsza oferta
+// w wyniku Niezbędnika (bez filtra stanu i firmy — to on jest celem, nie „rynek”) → { login, cena, stan, oferta }
+// albo null, gdy go w wyniku nie ma (wyprzedał się, zakończył ofertę).
+function sledzonyZOfert(oferty, login, nasze = new Set()) {
+  const l = String(login || '').trim().toLowerCase();
+  if (!l || nasze.has(l)) return null;
+  const jego = (oferty || []).filter((c) => String(c.login || '').toLowerCase() === l && c.cena > 0).sort((a, b) => a.cena - b.cena);
+  return jego.length ? { login: jego[0].login, cena: jego[0].cena, stan: jego[0].stan ?? null, oferta: jego[0].oferta ?? null } : null;
+}
+
+// Ścisk w workerze: gdy śledzony sprzedawca jest w wyniku — cena RÓWNO z nim (remis, bez reszty konkurencji),
+// podłoga = cena przy marży 0% z kalkulatora tego kanału (pasKalk.policz), sufit bez zmian. Pod podłogą stoimy na
+// podłodze. Śledzonego brak (albo nie da się policzyć podłogi) → null: zwykły automat z dzisiejszym pasem.
+// ob — obserwacja (z sledzony), pas — pas oferty po ręcznych granicach, pasKalk — pas z kalkulatora (z policz).
+const SCISK_PODLOGA = { tryb: 'marza', marza: 0, minzysk: 0 };
+function sciskOferty(ob, pas, pasKalk) {
+  const s = ob?.sledzony;
+  if (!s || !pas || !(pas.max > 0) || typeof pasKalk?.policz !== 'function') return null;
+  const min = pasKalk.policz(SCISK_PODLOGA);
+  if (!(min > 0)) return null;
+  const pasS = { ...pas, min, max: Math.max(pas.max, min), zrodlo_min: 'scisk', blad: undefined };
+  const obS = doModelu({ ...ob, konkurenci: [s.cena] }, min, 0);
+  return { ob: obS, pas: pasS, krok: 0, opis: `ścisk ${s.login} ${pl(s.cena)}${s.stan != null ? ` (${s.stan} szt.)` : ''}, podłoga marża 0% ${pl(min)}` };
 }
 
 // Obserwacja dla modelu przy znanym minimum i przebiciu (wariant C): celem jest najtańszy konkurent, którego da się
@@ -482,6 +509,6 @@ async function zlec(oferty, teraz = Date.now(), { rynek = 'allegro-pl', klasy = 
 }
 
 module.exports = { FILTRY, CO_H, DOMYSLNE, PRZEBICIE_MAX, okno, waznoscH, dobryEan, wariantyEan, eanyOferty, wpisyOferty, coH, przebicie, godzinaPL, wOknie, zWyniku, eanZProduktu, eanyZProduktu, eanZAllegro,
-  konkurenci, zNiezbednika, doModelu, doSprawdzenia, podsumowanie, naszeKonta, wyniki, odswiezEan, odbierz, zlec, sufiksRynku, kluczBazy, kluczStanu,
+  konkurenci, zNiezbednika, doModelu, sledzonyZOfert, sciskOferty, SCISK_PODLOGA, doSprawdzenia, podsumowanie, naszeKonta, wyniki, odswiezEan, odbierz, zlec, sufiksRynku, kluczBazy, kluczStanu,
   odcisk, rytm, waznoscWpisuH, STABILNOSC, BEZ_KONKURENCJI,
   RYTMY, SZCZYT, szczyty, wSzczycie, KONIEC_WALKI, OPIS_KLASY, WALKA_KODY, tryb, pustyZapis, klasaOferty, pozycjeHarmonogramu, rytmWpisu, klasyTowarow };

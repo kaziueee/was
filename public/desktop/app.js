@@ -4617,7 +4617,7 @@ const CENY_AKCJE = {
   powiazanie: 'powiązał z innym towarem GT', powiazanie_potw: 'potwierdził powiązanie z GT', powiazanie_usun: 'usunął powiązanie z GT',
   wysylanie_wl: 'włączył WYSYŁANIE cen na Amazona', wysylanie_wyl: 'wyłączył wysyłanie cen',
   korekta_ceny: 'zmienił cenę ręcznie', granice: 'zmienił granice automatu',
-  konkurencja: 'zmienił sprawdzanie konkurencji', przebicie: 'zmienił przebicie automatu', raport_top_allegro: 'wgrał raport Top ofert Allegro',
+  konkurencja: 'zmienił sprawdzanie konkurencji', scisk: 'zmienił ścisk (śledzenie sprzedawcy)', przebicie: 'zmienił przebicie automatu', raport_top_allegro: 'wgrał raport Top ofert Allegro',
 };
 // Wybrany kanał (marketplace) pamiętamy w przeglądarce — wygoda jednego stanowiska, nie stan systemu.
 let cenyKanalWybor = (() => { try { return localStorage.getItem('wms-ceny-kanal') || ''; } catch { return ''; } })();
@@ -4932,7 +4932,8 @@ function cenyKonkKartaHtml(o, w) {
   }
   const pom = Object.entries({ nasze: 'nasze', stan: 'stan < 3', prywatne: 'prywatne' })
     .filter(([x]) => k.pomin[x]).map(([x, n]) => `${n}: ${k.pomin[x]}`).join(', ');
-  const wiersze = k.lista.map((c) => `<tr><td>${cenyEsc(c.login || '?')}${c.ss ? ' <span class="hint" title="Super Sprzedawca">SS</span>' : ''}</td><td><b>${cenyLiczba(c.cena)}</b></td><td>${c.stan ?? '—'}</td><td>${c.popularnosc ?? '—'}</td></tr>`).join('');
+  const sl = String(o.sledz || '').toLowerCase();
+  const wiersze = k.lista.map((c) => `<tr${sl && String(c.login || '').toLowerCase() === sl ? ' class="ceny-scisk" title="Śledzony sprzedawca (ścisk)"' : ''}><td>${sl && String(c.login || '').toLowerCase() === sl ? '🎯 ' : ''}${cenyEsc(c.login || '?')}${c.ss ? ' <span class="hint" title="Super Sprzedawca">SS</span>' : ''}</td><td><b>${cenyLiczba(c.cena)}</b></td><td>${c.stan ?? '—'}</td><td>${c.popularnosc ?? '—'}</td></tr>`).join('');
   const nasza = k.nasze.find((x) => String(x.oferta) === String(o.asin));
   const inneNasze = k.nasze.filter((x) => String(x.oferta) !== String(o.asin));
   return `<span class="ceny-m${k.aktualny ? '' : ' ceny-blad'}">Niezbędnik ${cenyGodzina(k.czas)}${k.aktualny ? '' : ' — nieaktualne, repricer tego nie używa'} · ${k.konkurentow} konkurentów z ${k.wszystkich ?? '?'} ofert${pom ? ` (pominięte: ${pom})` : ''}</span>
@@ -4950,10 +4951,31 @@ function cenyKonkUstawieniaHtml(o) {
         przebicie <select name="tryb" aria-label="O ile przebijać konkurenta"><option value="0"${k.przebicie === 0 ? ' selected' : ''}>remis</option><option value="0.01"${k.przebicie === 0.01 ? ' selected' : ''}>1 gr (domyślnie)</option><option value="kwota"${kw ? ' selected' : ''}>kwota…</option></select>
         <input type="text" inputmode="decimal" name="kwota" autocomplete="off" class="${kw ? '' : 'hidden'}" value="${kw ? cenyLiczba(k.przebicie) : ''}" placeholder="0,50" aria-label="Kwota przebicia"> <span class="${kw ? '' : 'hidden'}" data-zl>zł</span>
         <button class="btn btn-small">Zapisz</button></div>
+      ${o.platforma === 'allegro' ? `<div class="ceny-reczne-wiersz" data-ceny-scisk>🎯 ścisk — śledź sprzedawcę <input type="text" name="sledz" autocomplete="off" value="${cenyEsc(o.sledz || '')}" placeholder="login Allegro" aria-label="Login śledzonego sprzedawcy" title="Cena równo z tym sprzedawcą, podłoga marża 0%. Puste = zwykły automat."> <button type="button" class="btn btn-small" data-scisk-zapisz>${o.sledz ? 'Zmień' : 'Włącz'}</button>${o.sledz ? ' <button type="button" class="btn btn-small" data-scisk-wyl>Wyłącz</button>' : ''}</div>` : ''}
       <span class="ceny-m">${o.auto ? `sprawdzamy w godzinach ${k.okno.join('–')}${k.rytm?.powod ? ` · teraz co ${k.rytm.h} h (${cenyEsc(k.rytm.powod)})` : ''}` : 'sprawdzamy tylko oferty z włączonym automatem'}${k.ean ? ` · EAN ${cenyEsc(k.ean)}${k.ean_zrodlo === 'allegro' ? ' (produkt w katalogu Allegro)' : k.ean_zrodlo === 'gt' ? ' (z Subiekta — oferta bez produktu w katalogu Allegro)' : ''}` : o.auto ? ' · brak EAN (ani w katalogu Allegro, ani w Subiekcie) — Niezbędnik nie sprawdzi' : ''}</span></form>`;
 }
 function cenyPodepnijKonk(f, o) {
   if (!f || !o) return;
+  const sc = f.querySelector('[data-ceny-scisk]');
+  if (sc) {
+    const zapisz = async (login, btn) => {
+      btn.disabled = true;
+      try {
+        const r = await cenyPost('/api/ceny/sledz', { oferta_id: o.id, login });
+        pokazKomunikat(`${cenyKanal(o)} ${o.sku}: ${r.sledz ? `ścisk — śledzimy ${r.sledz} (równo z nim, podłoga marża 0%)` : 'ścisk wyłączony — zwykły automat'}. Repricer użyje tego w najbliższym przebiegu.`, 'ok');
+        odswiezCenyKarta();
+      } catch (err) { pokazKomunikat(err.message, 'blad'); }
+      finally { btn.disabled = false; }
+    };
+    sc.querySelector('[data-scisk-zapisz]').addEventListener('click', (e) => {
+      const login = sc.querySelector('[name=sledz]').value.trim();
+      if (!login) { pokazKomunikat('Wpisz login sprzedawcy Allegro', 'blad'); return; }
+      zapisz(login, e.currentTarget);
+    });
+    sc.querySelector('[data-scisk-wyl]')?.addEventListener('click', (e) => zapisz('', e.currentTarget));
+    // Enter w polu loginu = Włącz/Zmień (nie zapis ustawień konkurencji całego formularza)
+    sc.querySelector('[name=sledz]').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sc.querySelector('[data-scisk-zapisz]').click(); } });
+  }
   const tryb = f.querySelector('[name=tryb]'), pole = f.querySelector('[name=kwota]'), zl = f.querySelector('[data-zl]');
   tryb.addEventListener('change', () => { const kw = tryb.value === 'kwota'; pole.classList.toggle('hidden', !kw); zl.classList.toggle('hidden', !kw); if (kw) pole.focus(); });
   f.addEventListener('submit', async (e) => {
@@ -5018,6 +5040,7 @@ function cenyKomorka(o, rynek) {
     + (o.cena == null ? '' : `<div class="ceny-m">marża ${o.marza != null ? cenyLiczba(o.marza, 1) + '%' : '—'}</div>`)
     + (o.cena == null ? '' : `<div class="ceny-m">zysk ${o.zysk != null ? cenyLiczba(o.zysk) + ' zł' : '—'}</div>${gen}${bb}${pod}${wys}`)
     + cenyBlokadaHtml(o)
+    + (o.sledz ? `<div class="ceny-m ceny-scisk" title="Ścisk: cena równo z tym sprzedawcą, podłoga marża 0% (gdy go nie ma w wyniku Niezbędnika — zwykły automat). Zmiana na karcie SKU.">🎯 ścisk: ${cenyEsc(o.sledz)}</div>` : '')
     + (o.min_reczne != null || o.max_reczne != null ? `<div class="ceny-m ceny-recznie" title="Automat liczy z ręcznych granic, nie z kalkulatora — karta SKU">granice ręczne${o.min_reczne != null ? ` · min ${cenyLiczba(o.min_reczne)}` : ''}${o.max_reczne != null ? ` · max ${cenyLiczba(o.max_reczne)}` : ''}</div>` : '');
   div.addEventListener('click', () => cenyOtworzKarte(o.tw_id, rynek));
   const wrap = document.createElement('div');
@@ -5296,7 +5319,7 @@ function cenyKartaRynekHtml(o) {
 // --- Ręczna cena i ręczne granice (karta SKU) ---------------------------------------------------
 // Backend (routes/ceny.js + pricing/granice.js) liczy zysk, pilnuje granic i odrzuca cenę z ostrzeżeniami
 // bez potwierdzenia — tu tylko podgląd i okno. Ręczna cena wyłącza automat na ofercie (decyzja usera 2026-10-16).
-const CENY_AKCJE_Z_OPISEM = ['korekta_ceny', 'granice', 'automat_wyl', 'przebicie',   // automat_wyl: „ręczna zmiana ceny”
+const CENY_AKCJE_Z_OPISEM = ['korekta_ceny', 'granice', 'automat_wyl', 'przebicie', 'scisk',   // automat_wyl: „ręczna zmiana ceny”
   'strategia_nowa', 'strategia_zmiana', 'strategia_aktywna', 'strategia_podglad', 'strategia_usun', 'strategia_przypisz', 'strategia_zdejmij', 'strategia_koniec'];
 const cenyZrodlo = (z) => (z === 'reczne' ? 'ręczne' : z === 'z_min' ? 'ręczne min × 1,5' : z === 'strategia' ? 'strategia' : 'kalkulator');
 const cenyDoPola = (v) => (v == null ? '' : String(v).replace('.', ','));

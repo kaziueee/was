@@ -56,8 +56,10 @@ async function obserwujAllegro(oferty, surowe) {
       const inne = [...(poTw.get(o.tw_id) || []).filter((x) => x.id !== o.id).map((x) => x.c), ...naProdukcie.map((x) => x.cena).filter((c) => c > 0)];
       const zTop = zRaportu(wTop, cena, teraz, undefined, inne, naProdukcie.some((x) => x.top));
       const eany = konkurencja.eanyOferty(o);
-      const zNsp = eany.length ? konkurencja.zNiezbednika(eany.map((e) => konk.get(e)).filter(Boolean), cena, nasze, teraz) : null;
-      const obs = (zTop && zNsp ? (zBazy(wTop.raport_czas) > zBazy(zNsp.czas) ? zTop : zNsp) : zTop || zNsp) || allegro.zOferty(surowa);
+      const zNsp = eany.length ? konkurencja.zNiezbednika(eany.map((e) => konk.get(e)).filter(Boolean), cena, nasze, teraz, undefined, { sledz: o.konk_sledz }) : null;
+      let obs = (zTop && zNsp ? (zBazy(wTop.raport_czas) > zBazy(zNsp.czas) ? zTop : zNsp) : zTop || zNsp) || allegro.zOferty(surowa);
+      // Ścisk: śledzony sprzedawca z Niezbędnika, nawet gdy nowszy jest raport Top (worker liczy z tego cel).
+      if (o.konk_sledz && zNsp?.sledzony && obs !== zNsp) obs = { ...obs, sledzony: zNsp.sledzony };
       wynik.set(o.id, obs);
       const w = { cena: obs.cena, wysylka: obs.wysylka, bb_nasz: b(obs.bbNasz), bb_cena: obs.bbCena, bb_fba: b(obs.bbFba),
         najtansza_inna: obs.najtanszaInna, ofert: obs.ofert, bb_nasza_inna: b(obs.bbInnaNasza) };

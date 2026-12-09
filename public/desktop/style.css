@@ -1279,6 +1279,8 @@ a.btn { display: inline-block; text-decoration: none; }   /* link wyglądający 
 .ceny-cena { font-weight: 700; font-size: 0.98rem; white-space: nowrap; }
 .ceny-cena small { font-weight: 400; color: #777; font-size: 0.75rem; }
 .ceny-m, .ceny-bb, .ceny-dec { font-size: 0.76rem; color: #5f6670; white-space: nowrap; }
+.ceny-m.ceny-scisk { color: #9a3412; font-weight: 600; }
+tr.ceny-scisk td { background: #fff1e6; font-weight: 600; }
 .ceny-bb { color: #9a6a00; }
 .ceny-nieaktualne { opacity: 0.55; }
 .ceny-tab-konk { font-size: 0.76rem; margin: 2px 0; }

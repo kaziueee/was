@@ -485,3 +485,35 @@ test('klasy towarów: walka z wysłanych decyzji 7 dni na tym rynku, sprzedaż z
     assert.strictEqual(k.klasyTowarow('allegro-pl', t).sprzedaz, null);
   } finally { delete process.env.SPRZEDAZ_DB; fs.rmSync(kat, { recursive: true, force: true }); }
 });
+
+test('ścisk: śledzony sprzedawca z wyniku (bez filtra stanu i firmy), nasze konto nigdy, brak = null', () => {
+  const oferty = [kon('inny', 30), kon('Lilusia2024', 41, { stan: 2 }), kon('lilusia2024', 40, { firma: false }), kon('ekajtek_pl', 39, { sprzedawca: '21818279' })];
+  assert.deepStrictEqual(k.sledzonyZOfert(oferty, 'LILUSIA2024', NASZE), { login: 'lilusia2024', cena: 40, stan: 10, oferta: 'o-lilusia2024' });
+  assert.strictEqual(k.sledzonyZOfert(oferty, 'ekajtek_pl', NASZE), null);
+  assert.strictEqual(k.sledzonyZOfert(oferty, 'nieznany', NASZE), null);
+  const ob = k.zNiezbednika([{ czas: new Date().toISOString().slice(0, 19).replace('T', ' '), oferty: JSON.stringify(oferty) }], 45, NASZE, Date.now(), 12, { sledz: 'Lilusia2024' });
+  assert.strictEqual(ob.sledzony.cena, 40);
+  assert.ok(!('sledzony' in k.zNiezbednika([{ czas: new Date().toISOString().slice(0, 19).replace('T', ' '), oferty: JSON.stringify(oferty) }], 45, NASZE)));
+});
+
+test('ścisk: cena równo ze śledzonym (w dół i w górę), tańszych innych nie gonimy, pod podłogą marży 0% stoimy na podłodze', () => {
+  const pasKalk = { min: 50, max: 75, policz: (n) => (n.marza === 0 && n.minzysk === 0 ? 36.99 : null) };
+  const pas = { ...pasKalk, zrodlo_min: 'kalkulator', ocen: () => null };
+  const ob = (cena, lil) => ({ cena, wysylka: 0, konkurenci: [20, lil], sledzony: lil == null ? null : { login: 'Lilusia2024', cena: lil, stan: 100 } });
+  // nad nią → schodzimy do jej ceny (remis), nie do 20 zł innego sprzedawcy
+  let s = k.sciskOferty(ob(62.6, 44.5), pas, pasKalk);
+  assert.strictEqual(s.pas.min, 36.99); assert.strictEqual(s.krok, 0);
+  let d = decyzja(s.ob, s.pas, { krok: s.krok });
+  assert.ok(d.zmiana && d.cena <= 62.6 && d.cena >= 44.5, JSON.stringify(d));
+  // pod nią z „naszym Buy Boxem” → podnosimy równo do niej (podwyżka i tak ścięta do 10% na przebieg)
+  s = k.sciskOferty(ob(42, 44.5), pas, pasKalk);
+  d = decyzja(s.ob, s.pas, { krok: 0 });
+  assert.strictEqual(d.cena, 44.5, JSON.stringify(d));
+  // jej cena pod naszą podłogą → stoimy na podłodze
+  s = k.sciskOferty(ob(40, 30), pas, pasKalk);
+  d = decyzja(s.ob, s.pas, { krok: 0 });
+  assert.strictEqual(d.cel ?? d.cena, 36.99, JSON.stringify(d));   // cel = podłoga (schodki −5% to zwykła reguła modelu)
+  // nie ma jej w wyniku / brak podłogi → zwykły automat
+  assert.strictEqual(k.sciskOferty(ob(40, null), pas, pasKalk), null);
+  assert.strictEqual(k.sciskOferty(ob(40, 44.5), pas, { min: 50 }), null);
+});

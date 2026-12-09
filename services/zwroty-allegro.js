@@ -115,7 +115,7 @@ async function daneGt(paymentId) {
       FROM dok_Pozycja o LEFT JOIN tw__Towar t ON t.tw_Id = o.ob_TowId
       WHERE o.ob_DokHanId = @fs ORDER BY o.ob_DokHanLp`, { fs: fs.id }),
     q(`
-      SELECT k.dok_Id id, k.dok_NrPelny numer, k.dok_DataWyst data, k.dok_WartBrutto wartosc_pln
+      SELECT k.dok_Id id, k.dok_NrPelny numer, k.dok_DataWyst data, k.dok_WartBrutto wartosc_pln, k.dok_Waluta waluta, k.dok_KwKarta kwota_karta
       FROM dok__Dokument k WHERE k.dok_Typ = 6 AND k.dok_DoDokId = @fs ORDER BY k.dok_Id`, { fs: fs.id }),
   ]);
   if (kfs.length) {

@@ -346,9 +346,10 @@ function dostawaNaFs(pozycjeFs) {
 // --- przycisk „Zwróć pieniądze i wystaw KFS” (etap 2, desktop, biuro) --------------------------------------
 
 const PRZYCZYNA_ZWROT_TOWARU = 8;       // sl_PrzyczynaKorekty „zwrot towaru” — tak biuro wystawia KFS do Allegro
-// Na start tylko PLN: przy walutach KFS ma kwotę karty w walucie dokumentu, a wartości z podglądu Sfery
-// jeszcze nie sprawdziliśmy na CZK/EUR/HUF (test Z_KAJTEK 27.11 był w RON). Waluta obca = do biura.
-const WALUTY_PRZYCISKU = new Set(['PLN']);
+// Waluty Allegro (09.12, prośba usera): KFS w walucie FS — kurs Sfera przejmuje z FS, kwota karty i wartość z podglądu
+// są w walucie dokumentu (podgląd OKITRADE 09.12: OLL1/2026 SK, FS 138923/K4/2026 → −24,17 EUR, karta
+// „Ekajtek-EURO-Allegro-Finance”, kurs 4,4673 jak na FS). Podgląd i tak musi równać się zwrotowi co do grosza.
+const WALUTY_PRZYCISKU = new Set(['PLN', 'EUR', 'CZK', 'HUF']);
 
 // Plan obsługi zwrotu z karty (kartaZwrotu). Nic nie wysyła — zwraca, co trzeba zrobić, albo listę powodów,
 // dla których przycisku nie ma (wtedy biuro robi to ręcznie jak dotąd). Kwoty liczymy z zamówienia Allegro,
@@ -358,6 +359,14 @@ const WALUTY_PRZYCISKU = new Set(['PLN']);
 // wróciły (ostrzeżenie kfs_bez_zwrotu). Przycisk robi wtedy sam zwrot + wniosek o prowizję, a KFS bierze istniejącą —
 // pod warunkiem, że jest jedna, pokrywa zwracane sztuki i jej wartość równa się kwocie zwrotu co do grosza.
 const UWAGI_TYLKO_ZWROT = new Set(['kfs', 'kfs_bez_zwrotu']);
+// Wartość istniejącej KFS w walucie zwrotu. dok_WartBrutto jest w PLN, więc przy walucie bierzemy kwotę karty
+// (w walucie dokumentu) — biuro wpisuje na KFS do Allegro całość na kartę. KFS w innej walucie = null (nie porównujemy).
+function wartoscKfs(k, waluta) {
+  const wk = String(k.waluta || 'PLN').trim() || 'PLN';
+  if (wk !== waluta) return null;
+  const v = waluta === 'PLN' ? Number(k.wartosc_pln) : Number(k.kwota_karta);
+  return Number.isFinite(v) ? zaokr(Math.abs(v)) : null;
+}
 
 function planObslugi(karta, { zDostawa = false } = {}) {
   const powody = [];
@@ -372,7 +381,7 @@ function planObslugi(karta, { zDostawa = false } = {}) {
   if (!karta.platnosc?.id || karta.platnosc?.typ !== 'ONLINE') powody.push('Płatność nie przez Allegro Finanse — zwrot poza przyciskiem.');
   if (!karta.zamowienie_id) powody.push('Brak numeru zamówienia.');
   const waluta = karta.kwoty?.waluta;
-  if (!WALUTY_PRZYCISKU.has(waluta)) powody.push(`Waluta ${waluta || '?'} — na razie przycisk tylko dla PLN.`);
+  if (!WALUTY_PRZYCISKU.has(waluta)) powody.push(`Waluta ${waluta || '?'} — przycisk obsługuje PLN, EUR, CZK i HUF.`);
   if (!karta.fs?.id) powody.push('Brak FS do korekty.');
   else if (!tylkoZwrot) {
     if (!karta.fs.karta_id) powody.push('FS bez formy płatności „karta” — KFS nie dostałaby karty.');
@@ -396,9 +405,9 @@ function planObslugi(karta, { zDostawa = false } = {}) {
   const kwota = zaokr(towary + dostawa);
   if (tylkoZwrot) {
     const k = karta.kfs[0];
-    const wartosc = zaokr(Math.abs(Number(k.wartosc_pln)));
-    if (!(Math.abs(wartosc - kwota) < 0.005)) {
-      return { mozna: false, tryb: 'tylko_zwrot', powody: [`${k.numer} jest na ${wartosc.toFixed(2)} zł, a zwrot wpłaty wyszedłby na ${kwota.toFixed(2)} — `
+    const wartosc = wartoscKfs(k, waluta);
+    if (wartosc == null || !(Math.abs(wartosc - kwota) < 0.005)) {
+      return { mozna: false, tryb: 'tylko_zwrot', powody: [`${String(k.numer).trim()} jest na ${wartosc == null ? '?' : wartosc.toFixed(2)} ${waluta}, a zwrot wpłaty wyszedłby na ${kwota.toFixed(2)} — `
         + (karta.kwoty?.caly && karta.kwoty?.dostawa > 0 && !zDostawa ? 'zaznacz koszt dostawy albo zwróć ręcznie.' : 'zwróć ręcznie w Sales Center.')] };
     }
   }
@@ -415,7 +424,7 @@ function planObslugi(karta, { zDostawa = false } = {}) {
   if (tylkoZwrot) {
     const k = karta.kfs[0];
     return { mozna: true, powody: [], tryb: 'tylko_zwrot', kwota, towary, dostawa, waluta, refund, claims, kfs: null,
-      kfs_istniejaca: { id: Number(k.id), numer: String(k.numer).trim(), wartosc: zaokr(Math.abs(Number(k.wartosc_pln))) } };
+      kfs_istniejaca: { id: Number(k.id), numer: String(k.numer).trim(), wartosc: wartoscKfs(k, waluta), waluta } };
   }
   return {
     mozna: true,

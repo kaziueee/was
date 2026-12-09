@@ -268,7 +268,9 @@ test('plan: dostawa przy zwrocie częściowym — odmowa', () => {
 });
 
 test('plan: waluta obca, uwagi, obsłużony, w drodze — bez przycisku', () => {
-  assert.match(M.planObslugi(M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: { ...ZWROT_CZ, status: 'DELIVERED' }, zamowienie: ZAM_CZ, refunds: [], gt: GT })).powody.join(' '), /tylko dla PLN/);
+  assert.doesNotMatch(M.planObslugi(M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: { ...ZWROT_CZ, status: 'DELIVERED' }, zamowienie: ZAM_CZ, refunds: [], gt: GT })).powody.join(' '), /Waluta/);
+  const ron = kartaPl(); ron.kwoty = { ...ron.kwoty, waluta: 'RON' };
+  assert.match(M.planObslugi(ron).powody.join(' '), /PLN, EUR, CZK i HUF/);
   assert.match(M.planObslugi(kartaPl({ gt: { ...GT_PL, kfs: [{ numer: 'KFS 1/K4/2026' }] } })).powody.join(' '), /KFS skorygowała 0/);
   assert.match(M.planObslugi(kartaPl({ refunds: [{ id: 'r', status: 'SUCCESS', totalValue: { amount: '99.99', currency: 'PLN' } }] })).powody.join(' '), /obsłużony/);
   assert.match(M.planObslugi(kartaPl({ zwrot: { ...ZWROT_PL, status: 'IN_TRANSIT' } })).powody.join(' '), /nie jest jeszcze u nas/);
@@ -287,7 +289,7 @@ test('plan „tylko zwrot”: ręczna KFS na kwotę zwrotu — zwrot + prowizja,
   assert.strictEqual(p.mozna, true, (p.powody || []).join(';'));
   assert.strictEqual(p.tryb, 'tylko_zwrot');
   assert.strictEqual(p.kfs, null);
-  assert.deepStrictEqual(p.kfs_istniejaca, { id: 555, numer: 'KFS 4370/K4/2026', wartosc: 99.99 });
+  assert.deepStrictEqual(p.kfs_istniejaca, { id: 555, numer: 'KFS 4370/K4/2026', wartosc: 99.99, waluta: 'PLN' });
   assert.strictEqual(p.kwota, 99.99);
   assert.deepStrictEqual(p.claims, [{ lineItem: { id: 'li-a' }, quantity: 1 }]);
   assert.strictEqual(M.planObslugi(kartaPl()).tryb, 'pelny');
@@ -296,7 +298,7 @@ test('plan „tylko zwrot”: ręczna KFS na kwotę zwrotu — zwrot + prowizja,
 test('plan „tylko zwrot”: KFS na inną kwotę, dwie KFS, inne uwagi — bez przycisku', () => {
   const inna = M.planObslugi(kartaPl({ gt: gtPoKfs(-110.94) }));
   assert.strictEqual(inna.mozna, false);
-  assert.match(inna.powody.join(' '), /110\.94 zł.*99\.99.*zaznacz koszt dostawy/);
+  assert.match(inna.powody.join(' '), /110\.94 PLN.*99\.99.*zaznacz koszt dostawy/);
   // z dostawą kwota się zgadza
   const zD = M.planObslugi(kartaPl({ gt: { ...gtPoKfs(-110.94), pozycje: GT_PL.pozycje.map((x) => ({ ...x, skorygowano: 1 })) } }), { zDostawa: true });
   assert.strictEqual(zD.mozna, true, (zD.powody || []).join(';'));
@@ -325,6 +327,28 @@ test('data doręczenia: pierwszy DELIVERED ze śledzenia, listy ALLEGRO przed pr
   assert.strictEqual(k.dostarczony, '2026-12-08T15:42:15Z');
   assert.ok(!JSON.stringify(k).includes('allegromail'));
   assert.strictEqual(M.skrotZwrotu('EKAJTEK', { ...ZWROT_PL, buyer: { login: 'kutakabra111' } }).login, 'kutakabra111');
+});
+
+test('waluta EUR: plan z kartą z FS i kwotą w EUR; „tylko zwrot” porównuje kwotę karty KFS, nie PLN', () => {
+  const zam = { ...ZAM_PL, payment: { ...ZAM_PL.payment, paidAmount: { amount: '24.17', currency: 'EUR' } }, delivery: { cost: { amount: '0.00', currency: 'EUR' } },
+    lineItems: [{ ...ZAM_PL.lineItems[0], price: { amount: '24.17', currency: 'EUR' } }] };
+  const zw = { ...ZWROT_PL, marketplaceId: 'allegro-sk', items: [{ ...ZWROT_PL.items[0], price: { amount: '24.17', currency: 'EUR' } }] };
+  const gt = { ...GT_PL, fs: { ...GT_PL.fs, waluta: 'EUR', karta_id: 25, karta_nazwa: 'Ekajtek-EURO-Allegro-Finance' },
+    pozycje: [{ ...GT_PL.pozycje[0], cena_waluta: 24.17 }] };
+  const p = M.planObslugi(M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: zw, zamowienie: zam, refunds: [], gt }));
+  assert.strictEqual(p.mozna, true, (p.powody || []).join(';'));
+  assert.strictEqual(p.waluta, 'EUR');
+  assert.strictEqual(p.kwota, 24.17);
+  assert.strictEqual(p.kfs.platnosc_karta_id, 25);
+  assert.strictEqual(p.kfs.platnosc_karta_kwota, 24.17);
+  // ręczna KFS w EUR: dok_WartBrutto w PLN (107,98), karta 24,17 EUR
+  const gtKfs = { ...gt, pozycje: gt.pozycje.map((x) => ({ ...x, skorygowano: 1 })),
+    kfs: [{ id: 9, numer: 'KFS 1/K4/2026', wartosc_pln: -107.98, waluta: 'EUR', kwota_karta: 24.17 }] };
+  const t = M.planObslugi(M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: zw, zamowienie: zam, refunds: [], gt: gtKfs }));
+  assert.strictEqual(t.mozna, true, (t.powody || []).join(';'));
+  assert.deepStrictEqual(t.kfs_istniejaca, { id: 9, numer: 'KFS 1/K4/2026', wartosc: 24.17, waluta: 'EUR' });
+  const zla = M.planObslugi(M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: zw, zamowienie: zam, refunds: [], gt: { ...gtKfs, kfs: [{ ...gtKfs.kfs[0], kwota_karta: 20 }] } }));
+  assert.match(zla.powody.join(' '), /20\.00 EUR/);
 });
 
 test('uwagi KFS zaczynają się od payment.id, klucz WMS-ZWROT; commandId stały i w formacie UUID', () => {

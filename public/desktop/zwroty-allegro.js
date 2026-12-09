@@ -360,7 +360,7 @@ function zaRenderOkno(d) {
       + `<dt>Pozycje</dt><dd><ul class="za-lista-wplat">${poz}</ul></dd>`
       + `<dt>Prowizja</dt><dd>wniosek o zwrot prowizji na ${plan.claims.length} poz.</dd>`
       + (tylkoZwrot
-        ? `<dt>KFS</dt><dd>już jest: <strong>${zaEsc(plan.kfs_istniejaca.numer)}</strong> na ${zaKw(plan.kfs_istniejaca.wartosc)} zł — nowej nie wystawiam</dd>`
+        ? `<dt>KFS</dt><dd>już jest: <strong>${zaEsc(plan.kfs_istniejaca.numer)}</strong> na ${zaKw(plan.kfs_istniejaca.wartosc)} ${zaEsc(plan.kfs_istniejaca.waluta || w)} — nowej nie wystawiam</dd>`
         : `<dt>KFS</dt><dd>do ${zaEsc(karta.fs?.numer || '')}, przyczyna „zwrot towaru”, karta ${zaEsc(karta.fs?.karta_nazwa || '')} ${zaKw(plan.kfs.platnosc_karta_kwota)} ${zaEsc(w)}`
           + `${podglad?.wartosc_brutto != null ? ` <span class="za-szary">(podgląd Subiekta: ${zaKw(podglad.wartosc_brutto)})</span>` : ''}</dd>`)
       + `</dl>`

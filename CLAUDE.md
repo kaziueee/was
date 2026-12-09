@@ -212,8 +212,9 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
   Kolejność: podgląd KFS w Sferze → `POST /payments/refunds` (commandId z id zwrotu, `M.commandIdZwrotu`) →
   `POST /order/refund-claims` na każdą pozycję → most `POST /api/kfs` (przyczyna 8 „zwrot towaru”, karta i kwota
   karty z FS, uwagi `payment.id | WMS-ZWROT:<id> | …`). Plan liczy czysty `planObslugi` (testy w
-  `test/zwroty-allegro-model.test.js`), przebieg z podstawkami `test/zwroty-allegro-akcje.test.js`. Na start: tylko
-  PLN, tylko stan „dostarczony” bez uwag, dostawa do zaznaczenia przy zwrocie całego zamówienia (TRANSPORT na FS → 0).
+  `test/zwroty-allegro-model.test.js`), przebieg z podstawkami `test/zwroty-allegro-akcje.test.js`. Waluty: PLN, EUR, CZK,
+  HUF (od 09.12 — KFS w walucie FS, kurs z FS, kwota karty w walucie; podgląd OKITRADE OLL1/2026 −24,17 EUR); tylko
+  stan „dostarczony” bez uwag, dostawa do zaznaczenia przy zwrocie całego zamówienia (TRANSPORT na FS → 0).
   **Podgląd KFS na inną kwotę niż zwrot = brak przycisku** (ceny FS ≠ zamówienie). Sfera oddaje w podglądzie
   `wartosc_brutto` ujemną = wartość korekty (Z_KAJTEK 08.12: FS 14854/K4/2026 → −140,00, z transportem −150,95; karta 7,
   gotówka 0). Historia w tabeli `zwroty_allegro` (wms.db) + audyt `zwrot_allegro` / `zwrot_allegro_kfs`.

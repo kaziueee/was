@@ -4,6 +4,7 @@ const audyt = require('../services/audyt');
 const gtDokumenty = require('../services/gt-dokumenty');
 const { pobierzK4NiskieStany, oznaczWariantyPU, pobierzK4PelnaRezerwacja, dostepneWGt, pobierzStanyGt, sumaRazem, sumaZapasK4 } = require('../services/gt-produkty');
 const { porownajObchod } = require('../services/kolejnosc-obchodu');
+const { porownajTrase } = require('../services/trasa-model');
 const gtFields = require('../services/gt-fields');
 const gtAtrybuty = require('../services/gt-atrybuty');
 
@@ -165,7 +166,8 @@ async function raportNiezgodnosci(res, akcjaZgodne, akcjaNiezgodne, akcjaZamknie
     ) ost ON ost.max_id = a.id
     WHERE a.akcja = ?
     ORDER BY a.lokalizacja
-  `).all(akcjaZgodne, akcjaNiezgodne, akcjaZamkniecia, akcjaNiezgodne);
+  `).all(akcjaZgodne, akcjaNiezgodne, akcjaZamkniecia, akcjaNiezgodne)
+    .sort((a, b) => porownajTrase(a.lokalizacja_kod, b.lokalizacja_kod));
 
   for (const p of pozycje) {
     let przed = {};
@@ -363,7 +365,7 @@ router.get('/k4-rezerwacja', async (req, res) => {
     .map((g) => ({ artykul_gt_id: g.artykul_gt_id, symbol: g.symbol, nazwa: g.nazwa,
       ean: g.ean, lokalizacja_kod: g.lokalizacja_kod, stan: g.stan_k4, rezerwacja: g.rez_k4, zrodlo: 'GT' }))
     .filter((t) => !sprawdzone.has(`${t.artykul_gt_id}|${t.lokalizacja_kod}`))
-    .sort((a, b) => (a.lokalizacja_kod || '').localeCompare(b.lokalizacja_kod || '')
+    .sort((a, b) => porownajTrase(a.lokalizacja_kod, b.lokalizacja_kod)
       || (a.symbol || '').localeCompare(b.symbol || ''));
 
   res.json({ pozycje, razem: pozycje.length });
@@ -437,7 +439,7 @@ router.get('/czysc-zera', async (req, res) => {
     })
     .filter((t) => t.stan === 0 && t.zapas === 0)
     .filter((t) => !sprawdzone.has(`${t.artykul_gt_id}|${t.lokalizacja_kod}`))
-    .sort((a, b) => (a.lokalizacja_kod || '').localeCompare(b.lokalizacja_kod || '')
+    .sort((a, b) => porownajTrase(a.lokalizacja_kod, b.lokalizacja_kod)
       || (a.symbol || '').localeCompare(b.symbol || ''));
 
   res.json({ pozycje, razem: pozycje.length });
@@ -581,11 +583,7 @@ router.get('/brak-parametrow', async (req, res) => {
     // pozostale sciezki (GT dal nam liste posortowana po stanie - to byl tylko dobor
     // kandydatow do limitu). Towary bez adresu ida na koniec: da sie je zmierzyc, ale
     // nie da sie do nich celowo dojsc.
-    .sort((a, b) => {
-      if (!a.lokalizacja_kod) return b.lokalizacja_kod ? 1 : 0;
-      if (!b.lokalizacja_kod) return -1;
-      return a.lokalizacja_kod.localeCompare(b.lokalizacja_kod);
-    });
+    .sort((a, b) => porownajTrase(a.lokalizacja_kod, b.lokalizacja_kod));
 
   res.json({ pozycje, licznik: pozycje.length });
 });

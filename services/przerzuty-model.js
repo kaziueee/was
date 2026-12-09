@@ -7,6 +7,8 @@
 // -> magazynier zbiera (pobrania: skad i ile) -> wysyla MM. Zamowienie NICZEGO nie rezerwuje: o tym,
 // co pojedzie, decyduje to, co magazynier zdjal z polki, i walidacja stanu przy wysylce.
 
+const { porownajTrase } = require('./trasa-model');
+
 // Statusy zamowienia. 'nowe' = czeka na magazyniera; 'w_zbiorce' = ktos je zbiera (mozna przejac);
 // 'wyslane' = MM-y zapisane w kolejce ruchow (dokumenty GT dogania kolejka, jak kazdy ruch);
 // 'anulowane' = sklep sie wycofal zanim ktos zaczal zbierac;
@@ -218,7 +220,7 @@ function podsumujZbiorke(pozycje, pobrania) {
   return { pozycji: pozycje.length, zamkniete: zebrane, otwarte, szt_zebrane: szt, szt_zamowione: sztZam, gotowe: otwarte === 0 };
 }
 
-// Kolejnosc chodzenia po hali: K4 po kodzie z numerami jak w regale, na koncu to, czego ani WMS,
+// Kolejnosc chodzenia po hali: K4 wg trasy (services/trasa-model.js), na koncu to, czego ani WMS,
 // ani pole GT nie umie wskazac. `miejsce` = { magazyn, kod } najlepszego zrodla.
 const KOLEJNOSC_MAG = { K4: 0, K4G: 1 };
 function porownajZbiorke(a, b) {
@@ -227,7 +229,7 @@ function porownajZbiorke(a, b) {
   if (!ma) return 1;
   if (!mb) return -1;
   return ((KOLEJNOSC_MAG[ma.magazyn] ?? 9) - (KOLEJNOSC_MAG[mb.magazyn] ?? 9))
-    || String(ma.kod || '~').localeCompare(String(mb.kod || '~'), 'pl', { numeric: true })
+    || porownajTrase(ma.kod, mb.kod)
     || porownajNazwy(a, b);
 }
 

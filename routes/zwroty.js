@@ -6,6 +6,7 @@ const doRozlozenia = require('../services/do-rozlozenia');
 const { zostaloPozycji } = require('../services/wozek-model');
 const { etykietaWozka, wolnyNumer, aktywnyWozek } = require('../services/wozki');
 const { bezAdnotacjiStref } = require('../services/adnotacja-stref');
+const { porownajTrase } = require('../services/trasa-model');
 
 const router = express.Router();
 
@@ -312,8 +313,13 @@ router.get('/wozki/:id', (req, res) => {
   const w = db.prepare('SELECT * FROM wozki WHERE id = ?').get(req.params.id);
   if (!w) return res.status(404).json({ blad: 'Nie ma takiego wozka' });
   w.etykieta = etykietaWozka(w);
-  const pozycje = db.prepare('SELECT * FROM pozycje_wozka WHERE wozek_id = ? ORDER BY lok_podpowiedz, artykul_symbol')
-    .all(w.id).map(stanPozycjiWozka);
+  // Kolejnosc = trasa po magazynie (M2 wezykiem, potem hala 1 od K|L, RB, BIURO), liczona po
+  // podpowiedzi juz bez dopisku stref - SQL-owe ORDER BY szlo po tekscie: regal po regale,
+  // A10 przed A2, cale M2 na koncu.
+  const pozycje = db.prepare('SELECT * FROM pozycje_wozka WHERE wozek_id = ?')
+    .all(w.id).map(stanPozycjiWozka)
+    .sort((a, b) => porownajTrase(a.lok_podpowiedz, b.lok_podpowiedz)
+      || String(a.artykul_symbol || '').localeCompare(String(b.artykul_symbol || '')));
   res.json({ wozek: w, pozycje, do_rozlozenia: pozycje.filter((p) => p.zostalo > 0).length });
 });
 

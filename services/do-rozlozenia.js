@@ -15,6 +15,7 @@ const db = require('../db/database');
 const gtDokumenty = require('./gt-dokumenty');
 const { pobierzStanyGt } = require('./gt-produkty');
 const { bezAdnotacjiStref } = require('./adnotacja-stref');
+const { porownajTrase } = require('./trasa-model');
 
 const MAG = 'K4';
 
@@ -92,10 +93,10 @@ async function zbierz(kandydaci, kubelek) {
   return pozycje;
 }
 
-// sort = kolejnosc obchodu; pozycje bez miejsca na koncu (nie ma dokad z nimi isc)
+// sort = trasa po magazynie (services/trasa-model.js); pozycje bez miejsca na koncu
+// (nie ma dokad z nimi isc)
 function wgLokalizacji(a, b) {
-  if (!a.lokalizacja_kod !== !b.lokalizacja_kod) return a.lokalizacja_kod ? -1 : 1;
-  return (a.lokalizacja_kod || '').localeCompare(b.lokalizacja_kod || '')
+  return porownajTrase(a.lokalizacja_kod, b.lokalizacja_kod)
     || (a.symbol || '').localeCompare(b.symbol || '');
 }
 

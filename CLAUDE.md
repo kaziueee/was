@@ -374,6 +374,16 @@ Listy wartości (typy, przeznaczenia, statusy) front bierze z `GET /api/lokaliza
 
 Pola skanu mają `inputmode="none"` (skaner DataWedge wstrzykuje dane, klawiatura nie wyskakuje; dotknięcie pola = ręczne wpisanie). DataWedge (działająca konfiguracja): Keystroke output → Basic data formatting → **Send ENTER key** ON (dokłada Enter) + Key event options → **Send Characters as Events** ON + **Send Enter as string** ON. `onScan` w `kreator.js` łapie ten Enter także jako znak CR / `inputType:insertLineBreak`.
 
+## Trasa po magazynie (2026-12-09)
+
+Jedna kolejność lokalizacji dla wszystkich ścieżek: wózek zwrotów, listy do rozłożenia (zwroty, dostawy, przywózki, przyjęcia), obchody Ścieżek z raportami, „Do sklepu”. Definicja w `services/trasa-model.js` (`porownajTrase`, testy `test/trasa-model.test.js`); kto sortuje po lokalizacji, woła ją, a nie `localeCompare` po tekście. Tekst kodu dawał cały regał A przed B (w długich, wąskich alejkach marsz tam i z powrotem po jednej stronie), A10 przed A2 i całe M2 na końcu.
+
+- Hale stykają się ścianą przy kolumnach 1, numery rosną od ściany na zewnątrz. Alejka = para regałów naprzeciw siebie (A|B … K|L); obie strony przy tej samej kolumnie razem (`A1, B1, A2, B2`), podstawa przed P1…P6.
+- **Najpierw M2** (duże rzeczy, rozluźnia wózek), **wężykiem**, bo z tyłu jest przejazd: A|B w głąb, C|D z powrotem, E|F w głąb, G|H z powrotem, I|J w głąb (K|L na M2 dziś nie ma, więc trasa M2 kończy się na tyłach I|J).
+- **Potem hala 1: K|L → I|J → G|H → E|F → C|D → A|B**, każda alejka od kolumny 1 w głąb, bez wężyka — w regały półkowe wózek nie wjeżdża, wraca się do niego na początek alejki.
+- Na końcu kody spoza siatki (ściany, „MAŁY REGAŁ”), **RB**, **BIURO**, a za nimi pozycje bez adresu. Pole GT liczy się po pierwszym adresie (bez dopisku stref, `(n)`, członu `/zapas`).
+- Grupy obchodu (`kolejnosc-obchodu.js`: p/u, strefa, pełna rezerwacja, policzone niedawno) dalej idą na koniec — trasa rządzi wewnątrz grupy.
+
 ## Ścieżki (Faza 6)
 
 Proste zadania „obchodu" magazynu z checklistą, posortowane w kolejności zbierania. Zdarzenia lądują w tabeli `audyt` (bez nowych tabel). Kafelek „Ścieżki" w menu Zebry → `widok-sciezki` (SPA). Backend: `routes/sciezki.js` (`/api/sciezki`, montowany z `auth.wymagajSesjiNaZapisie`). Front: `public/zebra/sciezki.js` (IIFE na globalnych `el`/`pokazWidok`/`onScan`, wzorzec jak `historia.js`).

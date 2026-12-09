@@ -33,6 +33,8 @@
 // Rozpoznajemy go PER SKU (a nie per para, bo lokalizacja sie zmienila) i dajemy na sam koniec:
 // nigdy nie moze stac przed czyms, czego nikt jeszcze nie policzyl.
 
+const { porownajTrase } = require('./trasa-model');
+
 // Litery wariantu: 'u' = uszkodzony, 'p' = poprezentacyjny (ex-display). Sam suffix NIE
 // wystarcza za rozpoznanie - "870BLU" (niebieski), "1696HU" (wegierski), "F2713P" (zwykly
 // Star Wars) tez koncza sie na u/p. Wariant potwierdza dopiero istnienie BAZOWEGO symbolu
@@ -102,7 +104,7 @@ function porownajObchod(a, b, { wariantyPU, sprawdzoneSku }) {
   const ga = grupaObchodu(a, flagi(a));
   const gb = grupaObchodu(b, flagi(b));
   return (ga - gb)
-    || (a.lokalizacja_kod || '').localeCompare(b.lokalizacja_kod || '')
+    || porownajTrase(a.lokalizacja_kod, b.lokalizacja_kod)
     || (a.symbol || '').localeCompare(b.symbol || '');
 }
 

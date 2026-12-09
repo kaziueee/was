@@ -21,9 +21,10 @@ const ZA_STAN = {
   do_wyjasnienia: ['do wyjaśnienia', 'badge-warn'],
   obsluzony: ['obsłużony', 'badge-neutral'],
 };
-// Ustawa: 14 dni na zwrot wpłaty od otrzymania towaru. Allegro nie podaje daty doręczenia paczki, a `updatedAt`
-// się do tego nie nadaje (08.12: wszystkie 27 dostarczonych miały zmianę „dziś”), więc liczymy dni od ZGŁOSZENIA
-// zwrotu — to górna granica: paczka dotarła później. Od 10 dni wiersz świeci na czerwono.
+// Ustawa: 14 dni na zwrot wpłaty od otrzymania towaru. Datę doręczenia daje śledzenie paczki (backend, status
+// DELIVERED); `updatedAt` zwrotu się do tego nie nadaje (Allegro zmienia go wszystkim naraz). Kolumna
+// „Dostarczony” (prośba usera 09.12) jest ważniejsza od „Zgłoszony” — klient może zgłosić i długo nie wysłać.
+// Od 10 dni od doręczenia (bez daty doręczenia — od zgłoszenia) wiersz świeci na czerwono.
 const ZA_UWAGA_DNI = 10;
 
 const ZA_FILTRY = [
@@ -50,6 +51,13 @@ function zaZwrotWplaty(k) {
 function zaDniOd(iso) {
   const t = Date.parse(iso || '');
   return Number.isFinite(t) ? Math.floor((Date.now() - t) / 864e5) : null;
+}
+
+const zaDni = (n) => (n == null ? '<span class="za-szary">–</span>' : n === 0 ? 'dziś' : n === 1 ? '1 dzień' : `${n} dni`);
+
+function zaDataGodz(iso) {
+  const d = iso ? new Date(iso) : null;
+  return d && !isNaN(d) ? d.toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–';
 }
 
 function zaData(iso) {
@@ -116,7 +124,7 @@ function zaRenderTabela() {
   el('za-licznik').textContent = `${widoczne.length} z ${zw.length}${zaDane?.niepelna ? ' · jedno konto nie odpowiedziało' : ''}`;
   const tb = el('za-tbody');
   if (!widoczne.length) {
-    tb.innerHTML = '<tr><td colspan="8" class="hint">Nic w tym widoku.</td></tr>';
+    tb.innerHTML = '<tr><td colspan="7" class="hint">Nic w tym widoku.</td></tr>';
     return;
   }
   tb.innerHTML = widoczne.map((z) => {
@@ -126,16 +134,18 @@ function zaRenderTabela() {
     const szt = z.pozycje.reduce((s, p) => s + p.ilosc, 0);
     const towar = z.pozycje[0]?.nazwa || '';
     const dni = zaDniOd(z.utworzony);
-    const pilne = z.status === 'DELIVERED' && dni != null && k?.stan !== 'obsluzony' && dni >= ZA_UWAGA_DNI;
+    const dniDost = zaDniOd(z.dostarczony);
+    const odKiedy = dniDost != null ? dniDost : dni;
+    const pilne = z.status === 'DELIVERED' && odKiedy != null && k?.stan !== 'obsluzony' && odKiedy >= ZA_UWAGA_DNI;
     return `<tr class="za-tr${z.id === zaWybrany ? ' wybrany' : ''}" data-id="${zaEsc(z.id)}" data-konto="${zaEsc(z.konto)}">`
       + `<td><span class="badge ${stanKl}">${zaEsc(stanTxt)}</span>${k?.ostrzezenia?.length ? ` <span class="za-ile-ostrz" title="${zaEsc(k.ostrzezenia.map((o) => o.tekst).join('\n'))}">⚠ ${k.ostrzezenia.length}</span>` : ''}</td>`
-      + `<td><strong>${zaEsc(z.numer || '–')}</strong><div class="za-szary za-konto">${zaEsc(ZA_KONTA[z.konto] || z.konto)} · ${zaEsc(z.rynek || '')}</div></td>`
+      + `<td><strong>${zaEsc(z.numer || '–')}</strong><div class="za-szary za-konto">${zaEsc(ZA_KONTA[z.konto] || z.konto)} · ${zaEsc(z.rynek || '')}</div>`
+      + `${z.login ? `<div class="za-szary za-konto">${zaEsc(z.login)}</div>` : ''}</td>`
       + `<td class="za-towar" title="${zaEsc(z.pozycje.map((p) => p.nazwa).join('\n'))}">${zaEsc(towar)}${z.pozycje.length > 1 ? ` <span class="za-szary">+${z.pozycje.length - 1}</span>` : ''}</td>`
       + `<td>${szt}</td>`
-      + `<td class="za-kw">${k?.kwoty ? `${zaKw(k.kwoty.towary)} ${zaEsc(k.kwoty.waluta || '')}` : '<span class="za-szary">–</span>'}</td>`
-      + `<td>${k?.fs ? zaEsc(k.fs.numer) : (k && !k.blad ? '<span class="za-szary">brak</span>' : '')}</td>`
       + `<td>${zaEsc(z.przewoznik || 'bez listu')}</td>`
-      + `<td class="${pilne ? 'za-pilne' : ''}" title="${zaEsc(zaData(z.utworzony))}">${dni != null ? `${dni} dni` : '–'}</td>`
+      + `<td class="za-dni${pilne && dniDost == null ? ' za-pilne' : ''}" title="${zaEsc(zaData(z.utworzony))}">${zaDni(dni)}</td>`
+      + `<td class="za-dni${pilne && dniDost != null ? ' za-pilne' : ''}" title="${zaEsc(z.dostarczony ? zaDataGodz(z.dostarczony) : (z.status === 'DELIVERED' ? 'śledzenie przesyłki nie podaje daty doręczenia' : 'jeszcze w drodze'))}">${zaDni(dniDost)}</td>`
       + `</tr>`;
   }).join('');
   for (const tr of tb.querySelectorAll('tr.za-tr')) {
@@ -192,7 +202,8 @@ function zaHtmlKarty(k) {
       : '<span class="za-ostrz">nie ma tego towaru na FS</span>';
     return `<div class="za-pozycja${p.do_obejrzenia ? ' za-pozycja--wada' : ''}">`
       + `<div class="za-poz-gora">`
-      + (tw ? `<img class="za-zdj" src="/api/produkty/${Number(tw)}/zdjecie?rozmiar=mini" alt="" loading="lazy" onerror="this.remove()">` : '')
+      + (tw ? `<a href="/api/produkty/${Number(tw)}/zdjecie?rozmiar=duze" target="_blank" rel="noopener" class="za-zdj-link" title="Duże zdjęcie">`
+        + `<img class="za-zdj" src="/api/produkty/${Number(tw)}/zdjecie?rozmiar=mini" alt="" loading="lazy" onerror="this.parentNode.remove()"></a>` : '')
       + `<div class="za-poz-towar"><div class="za-sym">${zaEsc(p.fs?.symbol || p.sku || '')}</div>`
       + `<div class="za-poz-nazwa">${zaEsc(p.fs?.nazwa || p.nazwa)}</div>`
       + `<div class="za-poz-liczby">${p.ilosc} szt. × ${zaKw(p.cena)} = <strong>${zaKw(p.wartosc)} ${zaEsc(p.waluta || '')}</strong> · ${fs}</div></div>`
@@ -206,7 +217,14 @@ function zaHtmlKarty(k) {
   const paczki = k.paczki.map((p) => `${zaEsc(p.przewoznik || '?')} ${zaEsc(p.list || '')}${p.list_przewoznika ? ` / ${zaEsc(p.list_przewoznika)}` : ''}`).join(', ') || 'Allegro nie zna listu';
   return `<div class="za-karta">`
     + `<div class="za-karta-nagl"><h3>Zwrot ${zaEsc(k.numer || '')}</h3><span class="badge ${stanKl}">${zaEsc(stanTxt)}</span></div>`
-    + `<p class="za-szary">${zaEsc(ZA_KONTA[k.konto] || k.konto)} · Allegro ${zaEsc(k.rynek || '')} · ${zaEsc(k.status_opis)} · zgłoszony ${zaData(k.utworzony)}</p>`
+    + `<p class="za-szary">${zaEsc(ZA_KONTA[k.konto] || k.konto)} · Allegro ${zaEsc(k.rynek || '')} · ${zaEsc(k.status_opis)}</p>`
+    + `<dl class="za-dl za-dl--daty">`
+    + `<dt>Zgłoszony</dt><dd>${zaDataGodz(k.utworzony)} <span class="za-szary">(${zaDni(zaDniOd(k.utworzony))})</span></dd>`
+    + `<dt>Dostarczony</dt><dd>${k.dostarczony ? `<strong>${zaDataGodz(k.dostarczony)}</strong> <span class="za-szary">(${zaDni(zaDniOd(k.dostarczony))})</span>`
+      : `<span class="za-szary">${k.status === 'DELIVERED' ? 'śledzenie przesyłki nie podaje daty' : 'jeszcze nie'}</span>`}</dd>`
+    + `<dt>Kupujący</dt><dd>${k.login ? `<strong>${zaEsc(k.login)}</strong>` : '–'}</dd>`
+    + `<dt>Zamówienie</dt><dd>${k.nr_zamowienia ? `<strong>${zaEsc(k.nr_zamowienia)}</strong>` : '–'}${k.zk_numer ? ` <span class="za-szary">(${zaEsc(k.zk_numer)})</span>` : ''}</dd>`
+    + `</dl>`
     + (k.ostrzezenia.length ? `<ul class="za-ostrzezenia">${k.ostrzezenia.map((o) => `<li>${zaEsc(o.tekst)}</li>`).join('')}</ul>` : '')
     + `<div class="za-pozycje">${pozycje}</div>`
     + `<dl class="za-dl">`

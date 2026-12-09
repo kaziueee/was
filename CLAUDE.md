@@ -188,11 +188,14 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
 - **Desktop → Zwroty → „Paczki Allegro”** (`#zwroty/zwroty-allegro`, `public/desktop/zwroty-allegro.js`, prefiks `za`):
   tabela po lewej, karta po prawej. Lista bierze `?szczegoly=1` — każdy DOSTARCZONY zwrot ma od razu pełną kartę (4
   naraz; 27 dostarczonych = ~6 s na produkcji 08.12), więc filtry „Do obsługi / Dostarczone bez uwag / Do wyjaśnienia” mówią biuru, co
-  czeka na zwrot pieniędzy. Stan (`gotowy` — na ekranie „dostarczony”, nazwa usera 08.12 / `do_wyjasnienia` / `obsluzony`) liczy backend (`kartaZwrotu`), Zebra i
+  czeka na zwrot pieniędzy. Kolumny „Zgłoszony” i **„Dostarczony”** w dniach (09.12, prośba usera: klient może zgłosić
+  i nie wysłać — liczy się doręczenie): data doręczenia = pierwszy `DELIVERED` ze śledzenia przesyłki Allegro
+  (`/order/carriers/{id}/tracking`, najpierw list ALLEGRO, potem przewoźnika; pamięć do restartu). W szczegółach obie
+  daty, login i **nasz numer zamówienia** = numer oryginału ZK od integracji (`p_733380`). Stan (`gotowy` — na ekranie „dostarczony”, nazwa usera 08.12 / `do_wyjasnienia` / `obsluzony`) liczy backend (`kartaZwrotu`), Zebra i
   desktop tylko malują. **Dni liczone od zgłoszenia, nie od `updatedAt`**: Allegro zmienia `updatedAt` wszystkim naraz
   (08.12 każdy DELIVERED miał zmianę „dziś”), a daty doręczenia nie podaje; czerwone od 10 dni.
 - **Backend** `GET /api/zwroty-allegro/szukaj?kod=` · `/lista` · `/:konto/:id` (`routes/zwroty-allegro.js`, role
-  admin / biuro / magazynier także na odczyt; bez loginu, e-maila i adresu kupującego). Allegro pytane na żywo
+  admin / biuro / magazynier także na odczyt; z loginem kupującego — prośba usera 09.12 — bez e-maila i adresu). Allegro pytane na żywo
   (`pricing/allegro.js`, beta.v1 dla `/order/customer-returns`): **list szukamy w dwóch polach** —
   `parcels.waybill` (InPost 24 cyfry, kod Allegro `A006G9EII1`) i `parcels.transportingWaybill` (przewoźnik
   fizyczny przy „Allegro Delivery”: ORLEN / DPD / DHL). Skan ~0,3–0,6 s.

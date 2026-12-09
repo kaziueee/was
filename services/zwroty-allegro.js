@@ -71,7 +71,7 @@ async function lista(statusy = ['DELIVERED', 'IN_TRANSIT', 'DISPATCHED'], { tera
     const doKart = surowe.filter(({ z }) => z.status === 'DELIVERED');
     const karty = await poKilka(doKart, 4, ({ konto, z }) => karta(konto, z).catch((e) => ({ id: z.id, blad: e.message })));
     const poId = new Map(karty.map((k) => [k.id, k]));
-    for (const r of out) if (poId.has(r.id)) r.karta = poId.get(r.id);
+    for (const r of out) if (poId.has(r.id)) { r.karta = poId.get(r.id); r.dostarczony = r.karta.dostarczony || null; }
   }
   // Najstarsze zgłoszenia na górze — przy dostarczonych to te, którym najbliżej do terminu zwrotu wpłaty.
   // Nie po updatedAt: Allegro zmienia go wszystkim naraz (08.12 każdy DELIVERED miał zmianę „dziś”).
@@ -101,8 +101,9 @@ async function daneGt(paymentId) {
   if (!paymentId) return { fs: null, pozycje: [], kfs: [] };
   const fsy = await q(`
     SELECT TOP 2 d.dok_Id id, d.dok_NrPelny numer, d.dok_DataWyst data, d.dok_Waluta waluta,
-           d.dok_KartaId karta_id, fp.fp_Nazwa karta_nazwa
+           d.dok_KartaId karta_id, fp.fp_Nazwa karta_nazwa, zk.dok_NrPelny zk_numer, zk.dok_NrPelnyOryg zk_oryg
     FROM dok__Dokument d LEFT JOIN sl_FormaPlatnosci fp ON fp.fp_Id = d.dok_KartaId
+    LEFT JOIN dok__Dokument zk ON zk.dok_Id = d.dok_DoDokId AND zk.dok_Typ = 16
     WHERE d.dok_Typ = 2 AND d.dok_Uwagi = @p
     ORDER BY d.dok_Id`, { p: String(paymentId) });
   const fs = fsy[0] || null;
@@ -125,7 +126,10 @@ async function daneGt(paymentId) {
     const mapa = new Map(korekty.map((r) => [Number(r.do_id), Number(r.szt) || 0]));
     for (const p of pozycje) p.skorygowano = mapa.get(Number(p.ob_id)) || 0;
   }
+  const zk = fs.zk_numer ? { numer: String(fs.zk_numer).trim(), nr_oryg: String(fs.zk_oryg || '').trim() || null } : null;
+  delete fs.zk_numer; delete fs.zk_oryg;
   return {
+    zk,
     fs: { ...fs, data: fs.data ? new Date(fs.data).toISOString().slice(0, 10) : null },
     fs_wiecej: fsy.length > 1,
     pozycje,
@@ -133,17 +137,36 @@ async function daneGt(paymentId) {
   };
 }
 
+// Data doręczenia paczki zwrotnej (śledzenie przesyłki w Allegro). Raz znaleziona się nie zmienia — pamięć do
+// restartu, żeby lista ~30 dostarczonych nie pytała o śledzenie przy każdym odświeżeniu. Paczka jeszcze w drodze
+// = bez pytania. Błąd = null (ekran pokaże „—”), karta działa dalej.
+const doreczenia = new Map();
+const W_DRODZE = new Set(['CREATED', 'DISPATCHED', 'IN_TRANSIT']);
+async function doreczenie(konto, zwrot) {
+  if (!zwrot?.id || W_DRODZE.has(zwrot.status)) return null;
+  if (doreczenia.has(zwrot.id)) return doreczenia.get(zwrot.id);
+  for (const [przewoznik, list] of M.listyDoSledzenia(zwrot)) {
+    try {
+      const t = await allegro.api(konto, `/order/carriers/${encodeURIComponent(przewoznik)}/tracking`, { ...OPCJE_PUB, query: { waybill: list } });
+      const data = M.dataDoreczenia(t);
+      if (data) { doreczenia.set(zwrot.id, data); return data; }
+    } catch { /* następny list albo „nie wiem” */ }
+  }
+  return null;
+}
+
 // Pełna karta jednego zwrotu: zamówienie + zwroty wpłat z Allegro, FS/KFS z GT. Pad GT nie gasi karty
 // (model mówi wtedy „nie wiem”), pad zamówienia tak — bez niego nie ma ani kwoty, ani payment.id.
 async function karta(konto, zwrot) {
-  const [zamowienie, refunds] = await Promise.all([
+  const [zamowienie, refunds, dostarczony] = await Promise.all([
     allegro.api(konto, `/order/checkout-forms/${encodeURIComponent(zwrot.orderId)}`, OPCJE_PUB),
     allegro.api(konto, '/payments/refunds', { ...OPCJE_PUB, query: { 'order.id': zwrot.orderId, limit: 50 } })
       .then((j) => j?.refunds || []).catch(() => null),
+    doreczenie(konto, zwrot),
   ]);
   let gt = null;
   try { gt = await daneGt(zamowienie?.payment?.id); } catch (e) { console.warn('[zwroty-allegro] GT:', e.message); }
-  return M.kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt });
+  return M.kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony });
 }
 
 module.exports = { szukaj, lista, zwrotPoId, karta, daneGt };

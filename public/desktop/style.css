@@ -1860,13 +1860,14 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
 .sk-kafel-nowa input { font-weight: 600; text-align: right; }
 
 /* --- Zwroty → Paczki Allegro (zwroty-allegro.js, prefiks za-) --- */
-.za-uklad { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(360px, 1fr); gap: 0.75rem; align-items: start; }
+.za-uklad { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(420px, 1fr); gap: 0.75rem; align-items: start; }
 @media (max-width: 1100px) { .za-uklad { grid-template-columns: 1fr; } }
 .za-lista { max-height: calc(100vh - 230px); overflow-y: auto; }
 .za-tabela tr.za-tr { cursor: pointer; }
 .za-tabela tr.za-tr:hover td { background: #f5f8fc; }
 .za-tabela tr.wybrany td { background: #e8f0fb; }
-.za-towar { max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.za-dni { white-space: nowrap; }
+.za-towar { max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .za-kw { text-align: right; white-space: nowrap; }
 .za-szary { color: #777; }
 .za-ile-ostrz { color: #8a5a00; font-weight: bold; font-size: 0.85rem; cursor: help; }
@@ -1886,7 +1887,8 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
 .za-poz-nazwa { font-weight: bold; }
 .za-poz-liczby { margin-top: 0.15rem; }
 .za-poz-powod { margin-top: 0.4rem; }
-.za-zdj { width: 48px; height: 48px; object-fit: contain; background: #fff; border: 1px solid #eee; border-radius: 4px; }
+.za-zdj-link { flex: none; line-height: 0; }
+.za-zdj { width: 140px; height: 140px; object-fit: contain; background: #fff; border: 1px solid #eee; border-radius: 4px; }
 .za-sym { font-family: ui-monospace, monospace; font-size: 0.8rem; color: #555; }
 .za-wada { color: #9b2226; font-weight: bold; }
 .za-koment { margin: 0.25rem 0 0; padding: 0.4rem 0.6rem; background: #f6f6f6; border-left: 3px solid #ccc; font-style: italic; color: #333; }
@@ -1894,7 +1896,8 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
 .za-dl dt { color: #666; }
 .za-dl dd { margin: 0; }
 .za-lista-wplat { margin: 0; padding-left: 1.1rem; }
-.za-tabela .badge, .za-tabela td:nth-child(6) { white-space: nowrap; }
+.za-tabela .badge { white-space: nowrap; }
+.za-dl--daty { margin: 0.25rem 0 0.5rem; }
 .za-konto { font-size: 0.8rem; white-space: nowrap; }
 .za-akcja { margin: 0.5rem 0; padding: 0.5rem 0.6rem; background: #eef4fb; border: 1px solid #c9dbef; border-radius: 6px; font-size: 0.92rem; }
 .za-akcja--zrobione { background: #eef7ef; border-color: #b9dcbf; }

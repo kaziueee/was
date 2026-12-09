@@ -307,6 +307,26 @@ test('plan „tylko zwrot”: KFS na inną kwotę, dwie KFS, inne uwagi — bez 
   assert.strictEqual(pobranie.mozna, false);
 });
 
+test('data doręczenia: pierwszy DELIVERED ze śledzenia, listy ALLEGRO przed przewoźnikiem, login i nr zamówienia', () => {
+  const t = { waybills: [{ waybill: 'AD0D', trackingDetails: { statuses: [
+    { occurredAt: '2026-12-07T13:41:27Z', code: 'IN_TRANSIT' },
+    { occurredAt: '2026-12-08T15:42:15Z', code: 'DELIVERED' },
+    { occurredAt: '2026-12-09T08:00:00Z', code: 'DELIVERED' }] } }] };
+  assert.strictEqual(M.dataDoreczenia(t), '2026-12-08T15:42:15Z');
+  assert.strictEqual(M.dataDoreczenia({ waybills: [{ trackingDetails: null }] }), null);
+  assert.strictEqual(M.dataDoreczenia(null), null);
+  assert.deepStrictEqual(M.listyDoSledzenia({ parcels: [{ waybill: 'AD0D', carrierId: 'ALLEGRO', transportingWaybill: '239', transportingCarrierId: 'ORLEN' }] }),
+    [['ALLEGRO', 'AD0D'], ['ORLEN', '239']]);
+  const k = kartaPl({ zwrot: { ...ZWROT_PL, buyer: { login: 'kutakabra111', email: 'x@allegromail.pl' } },
+    gt: { ...GT_PL, zk: { numer: 'ZK 146628/2026', nr_oryg: 'p_733380' } }, dostarczony: '2026-12-08T15:42:15Z' });
+  assert.strictEqual(k.login, 'kutakabra111');
+  assert.strictEqual(k.nr_zamowienia, 'p_733380');
+  assert.strictEqual(k.zk_numer, 'ZK 146628/2026');
+  assert.strictEqual(k.dostarczony, '2026-12-08T15:42:15Z');
+  assert.ok(!JSON.stringify(k).includes('allegromail'));
+  assert.strictEqual(M.skrotZwrotu('EKAJTEK', { ...ZWROT_PL, buyer: { login: 'kutakabra111' } }).login, 'kutakabra111');
+});
+
 test('uwagi KFS zaczynają się od payment.id, klucz WMS-ZWROT; commandId stały i w formacie UUID', () => {
   const u = M.uwagiKfs({ platnoscId: '4755c20e-e8ab-11f1-a102-575e19c4e8ff', zwrotId: 'zw-1', numer: '5090/2026', kto: 'Kasia', kiedy: '2026-12-08 17:00' });
   assert.ok(u.startsWith('4755c20e-e8ab-11f1-a102-575e19c4e8ff | WMS-ZWROT:zw-1 | zwrot 5090/2026'));

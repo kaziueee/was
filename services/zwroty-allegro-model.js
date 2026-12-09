@@ -198,7 +198,7 @@ function oczekiwanaKarta(konto, waluta, operator) {
 // Składa wszystko, co pokazuje Zebra, i listę ostrzeżeń. `gt` = { fs, pozycje, kfs } albo null, gdy GT
 // nie odpowiedziało (wtedy mówimy „nie wiem”, nie „brak FS”). `refunds` = null: Allegro nie odpowiedziało
 // o zwroty wpłat — wtedy też „nie wiem”, nie „nic nie zwrócono”.
-function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt }) {
+function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null }) {
   const wplatyZnane = Array.isArray(refunds);
   const pozycje = dopasujPozycje(zwrot?.items, zamowienie?.lineItems, gt?.pozycje);
   const kwoty = kwotyZwrotu(pozycje, zamowienie);
@@ -264,8 +264,14 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt }) {
     status: zwrot?.status || null,
     status_opis: STATUSY[zwrot?.status] || zwrot?.status || '',
     utworzony: zwrot?.createdAt || null,
+    dostarczony: dostarczony || null,
     zaktualizowany: zwrot?.updatedAt || null,
     zamowienie_id: zwrot?.orderId || null,
+    // Login kupującego (prośba usera 09.12 — szukanie klienta w Sales Center); e-maila i adresu dalej nie podajemy.
+    login: zwrot?.buyer?.login || null,
+    // Nasz numer zamówienia = numer oryginału ZK, który wpisuje integracja (`p_733380`).
+    nr_zamowienia: gt?.zk?.nr_oryg || null,
+    zk_numer: gt?.zk?.numer || null,
     paczki: (zwrot?.parcels || []).map((p) => ({
       list: p.waybill || null,
       list_przewoznika: p.transportingWaybill || null,
@@ -287,6 +293,29 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt }) {
 }
 
 // Krótki wiersz listy („dostarczone do nas”, „w drodze”) — bez odpytywania zamówienia i GT.
+// Data doręczenia paczki zwrotnej do nas z odpowiedzi /order/carriers/{id}/tracking: pierwszy status DELIVERED.
+// Allegro nie trzyma jej w samym zwrocie (updatedAt zmienia się wszystkim naraz), a 14 dni na zwrot wpłaty biegnie
+// od otrzymania towaru. Brak śledzenia albo brak DELIVERED = null (nie zgadujemy).
+function dataDoreczenia(tracking) {
+  const daty = [];
+  for (const w of tracking?.waybills || []) {
+    for (const st of w?.trackingDetails?.statuses || []) {
+      if (st?.code === 'DELIVERED' && st.occurredAt && Number.isFinite(Date.parse(st.occurredAt))) daty.push(st.occurredAt);
+    }
+  }
+  return daty.length ? daty.sort()[0] : null;
+}
+
+// Pary (przewoźnik, list) do śledzenia: najpierw list Allegro (ALLEGRO ma pełne statusy), potem przewoźnik fizyczny.
+function listyDoSledzenia(zwrot) {
+  const out = [];
+  for (const p of zwrot?.parcels || []) {
+    if (p.carrierId && p.waybill) out.push([p.carrierId, p.waybill]);
+    if (p.transportingCarrierId && p.transportingWaybill) out.push([p.transportingCarrierId, p.transportingWaybill]);
+  }
+  return out;
+}
+
 function skrotZwrotu(konto, z) {
   return {
     id: z.id,
@@ -296,7 +325,9 @@ function skrotZwrotu(konto, z) {
     status: z.status,
     status_opis: STATUSY[z.status] || z.status,
     utworzony: z.createdAt || null,
+    dostarczony: null,
     zaktualizowany: z.updatedAt || null,
+    login: z?.buyer?.login || null,
     pozycje: (z.items || []).map((i) => ({ nazwa: i.name || '', ilosc: Number(i.quantity) || 0, powod: i?.reason?.type || null })),
     przewoznik: (z.parcels || [])[0] ? ((z.parcels[0].transportingCarrierId || z.parcels[0].carrierId) || null) : null,
     list: (z.parcels || [])[0]?.waybill || null,
@@ -463,6 +494,6 @@ function resztaDoDecyzji(iloscZwrotu, rozlozono) {
 module.exports = {
   STATUSY, POWODY, POWODY_WADA, RYNKI,
   kandydaciKodu, wygladaNaNumerZwrotu, dopasujPozycje, kwotyZwrotu, zwrotyWplat, oczekiwanaKarta, kartaZwrotu, skrotZwrotu,
-  dostawaNaFs, planObslugi, uwagiKfs, kluczKfs, commandIdZwrotu, PRZYCZYNA_ZWROT_TOWARU,
+  dostawaNaFs, dataDoreczenia, listyDoSledzenia, planObslugi, uwagiKfs, kluczKfs, commandIdZwrotu, PRZYCZYNA_ZWROT_TOWARU,
   WARIANTY, symbolWariantu, nazwaWariantu, podpowiedzCenyWariantu, kluczWariantu, resztaDoDecyzji,
 };

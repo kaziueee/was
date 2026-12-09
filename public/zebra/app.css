@@ -808,7 +808,10 @@ html, body {
   border-top: 1px solid var(--color-border);
 }
 .karta-zwrot .zwroty-towar-tekst { min-width: 0; flex: 1 1 auto; }
-.karta-zwrot .zwroty-towar .zdj-mini { float: none; margin: 0; flex: 0 0 auto; }
+.karta-zwrot > .zdj-mini { margin-bottom: 0; }
+.karta-zwrot.na-miejscu > .zdj-mini { width: 44px; height: 44px; }
+/* blok towaru pod zdjeciem: nie oplywa go, tylko zaczyna sie pod nim */
+.karta-zwrot .zwroty-towar { clear: both; }
 /* „123” przy stepperze zwrotow: klawiatura tylko na zadanie, wezszy niz -/+ i wyciszony */
 .stepper .stepper-klawiatura { flex-basis: 48px; color: var(--color-text-muted); font-size: var(--font-label); }
 .karta-zwrot .zwroty-sku {

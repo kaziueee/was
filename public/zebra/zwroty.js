@@ -57,6 +57,26 @@
     } catch { /* brak audio - nie blokuje */ }
   }
 
+  // Odlozenie zapisane = inny dzwiek niz skan (prosba z hali 09.12): przy auto-zatwierdzeniu
+  // 1 szt. skan i zapis ida jeden po drugim, a krotkie piknięcie nie mowilo, czy to juz zapis.
+  // Dwa rosnace tony - nie do pomylenia z pojedynczym 880 Hz skanu ani niskim bledem.
+  function dzwiekSukces() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const gain = ctx.createGain();
+      gain.gain.value = 0.12;
+      gain.connect(ctx.destination);
+      [[660, 0], [990, 0.13]].forEach(([f, t]) => {
+        const osc = ctx.createOscillator();
+        osc.frequency.value = f;
+        osc.connect(gain);
+        osc.start(ctx.currentTime + t);
+        osc.stop(ctx.currentTime + t + 0.12);
+      });
+      setTimeout(() => ctx.close(), 400);
+    } catch { /* brak audio - nie blokuje */ }
+  }
+
   async function otworz() {
     komunikat('');
     wozek = null;
@@ -205,12 +225,14 @@
     // stepper ponizej - podwojna ilosc na karcie tylko rozpychalaby ciasny ekran odkladania.
     const iloscBlok = lokCel ? ''
       : `<div class="zwroty-ilosc-duza"><span class="zwroty-ilosc-liczba">${p.zostalo}</span><span class="zwroty-ilosc-jedn">szt.</span></div>`;
-    // Zdjecie na poczatku bloku towaru (prosba z hali 09.12): na wozku lezy kilkadziesiat
-    // pudelek, a po obrazku sztuke rozpoznaje sie szybciej niz po nazwie. Brak zdjecia = ramka
-    // znika (zdjecieBlad), karta wyglada jak dawniej.
+    // Zdjecie w prawym gornym rogu karty, obok lokalizacji (prosba z hali 09.12): na wozku
+    // lezy kilkadziesiat pudelek, po obrazku sztuke rozpoznaje sie szybciej niz po nazwie, a przy
+    // kodzie lokalizacji jest wolne miejsce, ktorego nazwa nie ma. Brak zdjecia = ramka znika.
+    const zdjecie = zdjecieHtml(p.artykul_gt_id);
+    // przy polce (ekran 2) mniejsze - tam liczy sie wysokosc na skan, ilosc i Odloz
+    el('zwroty-karta').classList.toggle('na-miejscu', !!lokCel);
     const towar =
       `<div class="zwroty-towar">`
-      + zdjecieHtml(p.artykul_gt_id)
       + `<div class="zwroty-towar-tekst">`
       +   `<span class="zwroty-sku">${sku}${potwierdzony ? ' ✓' : ''} · ${lokCel ? 'potwierdź towar' : 'weź z wózka'}</span>`
       +   `<strong class="zwroty-nazwa">${p.artykul_nazwa || sku}</strong>`
@@ -222,11 +244,11 @@
       const miejsce = p.lok_podpowiedz
         ? `<span class="karta-lok">${p.lok_podpowiedz}</span>`
         : `<span class="karta-lok karta-lok--brak">Brak miejsca w WMS — zeskanuj, gdzie kładziesz</span>`;
-      el('zwroty-karta').innerHTML = `<span class="zwroty-prowadzi">Idź do</span>` + miejsce + towar;
+      el('zwroty-karta').innerHTML = zdjecie + `<span class="zwroty-prowadzi">Idź do</span>` + miejsce + towar;
     } else {
       // ekran 2 - przy polce
       el('zwroty-karta').innerHTML =
-        `<span class="zwroty-lok-ok">✓ ${lokCel.kod} — jesteś na miejscu</span>` + towar;
+        zdjecie + `<span class="zwroty-lok-ok">✓ ${lokCel.kod} — jesteś na miejscu</span>` + towar;
     }
   }
 
@@ -420,7 +442,7 @@
       });
       const dane = await res.json();
       if (!res.ok) throw new Error(dane?.blad || `Błąd ${res.status}`);
-      beep(true);
+      dzwiekSukces();
       p.zostalo -= ilosc;
       if (p.zostalo > 0) {
         komunikat(`Odłożono ${ilosc} szt. Zostało ${p.zostalo}.`, 'ok');

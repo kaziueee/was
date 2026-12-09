@@ -100,7 +100,7 @@ async function zwrotNieodebranej(konto, zamowienie) {
   }
   const maZwrot = await allegro.api(konto, '/order/customer-returns', { ...OPCJE, query: { orderId: zamowienie.id, limit: 5 } })
     .then((j) => zwrotyZ(j).length > 0).catch(() => false);
-  return M.zwrotNieodebranej(zamowienie, przesylki, ocena, { maZwrot });
+  return M.zwrotNieodebranej(zamowienie, przesylki, ocena, { maZwrot, uNas: paczki.uNas(konto, zamowienie.id) });
 }
 
 // Skrót z wiersza joba (lista bez szczegółów) — bez pytania Allegro.
@@ -109,8 +109,8 @@ function skrotZWiersza(w) {
   try { pozycje = JSON.parse(w.pozycje_json || '[]'); } catch { /* pusto */ }
   const rynek = Object.entries(M.RYNKI).find(([, kod]) => kod === w.rynek)?.[0] || 'allegro-pl';
   return M.skrotZwrotu(w.konto, {
-    id: M.idNieodebranej(w.zamowienie_id), rodzaj: 'nieodebrana', createdAt: w.zwrocona, dostarczony: w.wrocila || null,
-    status: w.stan === 'wrocila' ? 'DELIVERED' : 'NIEODEBRANA_WRACA', marketplaceId: rynek, buyer: { login: w.login },
+    id: M.idNieodebranej(w.zamowienie_id), rodzaj: 'nieodebrana', createdAt: w.zwrocona, dostarczony: w.wrocila || w.u_nas_kiedy || null,
+    status: w.stan === 'wrocila' || w.u_nas_kiedy ? 'DELIVERED' : 'NIEODEBRANA_WRACA', marketplaceId: rynek, buyer: { login: w.login },
     items: pozycje.map((x) => ({ name: x.nazwa, quantity: x.ilosc, reason: { type: 'NIEODEBRANA' } })),
     parcels: [{ waybill: w.waybill, carrierId: w.przewoznik }],
   });
@@ -137,7 +137,7 @@ async function lista(statusy = ['DELIVERED', 'IN_TRANSIT', 'DISPATCHED'], { tera
   out.push(...nieodebrane.map(skrotZWiersza));
   if (szczegoly) {
     const doKart = surowe.filter(({ z }) => z.status === 'DELIVERED');
-    for (const w of nieodebrane.filter((x) => x.stan === 'wrocila')) doKart.push({ konto: w.konto, nieodebrana: w.zamowienie_id, z: { id: M.idNieodebranej(w.zamowienie_id) } });
+    for (const w of nieodebrane.filter((x) => x.stan === 'wrocila' || x.u_nas_kiedy)) doKart.push({ konto: w.konto, nieodebrana: w.zamowienie_id, z: { id: M.idNieodebranej(w.zamowienie_id) } });
     const karty = await poKilka(doKart, 4, ({ konto, z, nieodebrana }) => (nieodebrana ? zwrotPoId(konto, z.id) : Promise.resolve(z))
       .then((zw) => karta(konto, zw)).catch((e) => ({ id: z.id, blad: e.message })));
     const poId = new Map(karty.map((k) => [k.id, k]));
@@ -244,4 +244,16 @@ async function karta(konto, zwrot) {
   return M.kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony });
 }
 
-module.exports = { szukaj, lista, zwrotPoId, karta, daneGt };
+// „Paczka jest u nas” (Zebra / desktop): tylko nieodebrana, którą śledzenie pokazuje jako zwróconą do nadawcy.
+async function oznaczUNas(konto, id, kto) {
+  if (!M.czyNieodebrana(id)) throw Object.assign(new Error('To nie jest paczka nieodebrana'), { status: 400, wms: true });
+  const zwrot = await zwrotPoId(konto, id);
+  if (zwrot.status === 'NIEODEBRANA_BRAK') {
+    throw Object.assign(new Error('Śledzenie tej paczki nie pokazuje zwrotu do nadawcy — nie oznaczam. Sprawdź numer zamówienia na naklejce.'), { status: 409, wms: true });
+  }
+  const juz = paczki.uNas(konto, zwrot.orderId);
+  if (zwrot.status !== 'DELIVERED' || !juz) paczki.oznaczUNas(konto, zwrot.orderId, kto);
+  return { zwrot: await zwrotPoId(konto, id), juz_bylo: !!juz || zwrot.status === 'DELIVERED' };
+}
+
+module.exports = { szukaj, lista, zwrotPoId, karta, daneGt, oznaczUNas };

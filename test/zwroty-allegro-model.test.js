@@ -322,7 +322,7 @@ test('data doręczenia: pierwszy DELIVERED ze śledzenia, listy ALLEGRO przed pr
   const k = kartaPl({ zwrot: { ...ZWROT_PL, buyer: { login: 'kutakabra111', email: 'x@allegromail.pl' } },
     gt: { ...GT_PL, zk: { numer: 'ZK 146628/2026', nr_oryg: 'p_733380' } }, dostarczony: '2026-12-08T15:42:15Z' });
   assert.strictEqual(k.login, 'kutakabra111');
-  assert.strictEqual(k.nr_zamowienia, 'p_733380');
+  assert.strictEqual(k.nr_zamowienia, '733380');
   assert.strictEqual(k.zk_numer, 'ZK 146628/2026');
   assert.strictEqual(k.dostarczony, '2026-12-08T15:42:15Z');
   assert.ok(!JSON.stringify(k).includes('allegromail'));
@@ -430,4 +430,22 @@ test('nieodebrana: wszystkie pozycje zamówienia, plan dopiero po powrocie, dost
   assert.ok(!zDost.mozna || zDost.kwota >= p.kwota);
   const zgl = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: { ...u, ma_zwrot: true }, zamowienie: zam, refunds: [], gt: GT_PL });
   assert.ok(zgl.ostrzezenia.some((o) => o.kod === 'nieodebrana_zwrot'));
+});
+
+test('nieodebrana: „paczka jest u nas” odblokowuje tylko zwróconą do nadawcy', () => {
+  const zam = { ...ZAM_PL, id: 'zam-2' };
+  const uNas = { kiedy: '2026-12-09T10:00:00Z', kto: 'Ola' };
+  const z = M.zwrotNieodebranej(zam, [{ waybill: 'A1', carrierId: 'INPOST' }], { stan: 'zwrocona', zwrocona: '2026-12-01T10:00:00Z', wrocila: null }, { uNas });
+  assert.strictEqual(z.status, 'DELIVERED');
+  assert.strictEqual(z.dostarczony, uNas.kiedy);
+  assert.deepStrictEqual(z.u_nas, { kiedy: uNas.kiedy, kto: 'Ola', potwierdzona: true });
+  const k = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: z, zamowienie: zam, refunds: [], gt: GT_PL });
+  assert.strictEqual(M.planObslugi(k).mozna, true);
+  // bez śladu zwrotu w śledzeniu potwierdzenie nic nie zmienia
+  const brak = M.zwrotNieodebranej(zam, [], { stan: 'w_drodze', zwrocona: null, wrocila: null }, { uNas });
+  assert.strictEqual(brak.status, 'NIEODEBRANA_BRAK');
+  // wróciła wg śledzenia — data ze śledzenia, nie z potwierdzenia
+  const wr = M.zwrotNieodebranej(zam, [], { stan: 'wrocila', zwrocona: '2026-12-01T10:00:00Z', wrocila: '2026-12-03T10:00:00Z' }, { uNas });
+  assert.strictEqual(wr.dostarczony, '2026-12-03T10:00:00Z');
+  assert.strictEqual(wr.u_nas.potwierdzona, false);
 });

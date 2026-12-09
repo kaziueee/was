@@ -175,10 +175,12 @@ async function przebieg() {
   }
 }
 
-// Paczki, które wracają albo wróciły (lista zwrotów). Jeden wiersz na zamówienie.
+// Paczki, które wracają albo wróciły (lista zwrotów). Jeden wiersz na zamówienie. u_nas = potwierdzenie człowieka.
 function nieodebrane({ dni = 60 } = {}) {
-  return db.prepare(`SELECT konto, zamowienie_id, waybill, przewoznik, wyslana, login, rynek, pozycje_json, stan, zwrocona, wrocila
-    FROM allegro_paczki WHERE stan IN ('zwrocona', 'wrocila') AND zwrocona >= ? ORDER BY zwrocona`).all(iso(Date.now() - dni * 864e5))
+  return db.prepare(`SELECT p.konto, p.zamowienie_id, p.waybill, p.przewoznik, p.wyslana, p.login, p.rynek, p.pozycje_json, p.stan, p.zwrocona, p.wrocila,
+      u.kiedy u_nas_kiedy, u.kto u_nas_kto
+    FROM allegro_paczki p LEFT JOIN allegro_nieodebrane_u_nas u ON u.konto = p.konto AND u.zamowienie_id = p.zamowienie_id
+    WHERE p.stan IN ('zwrocona', 'wrocila') AND p.zwrocona >= ? ORDER BY p.zwrocona`).all(iso(Date.now() - dni * 864e5))
     .filter((w, i, a) => a.findIndex((x) => x.konto === w.konto && x.zamowienie_id === w.zamowienie_id) === i);
 }
 
@@ -189,10 +191,19 @@ function poLiscie(kod) {
   return db.prepare('SELECT konto, zamowienie_id FROM allegro_paczki WHERE UPPER(waybill) = ? LIMIT 1').get(k) || null;
 }
 
+// „Paczka jest u nas” — potwierdzenie człowieka (pierwsze zostaje: kiedy paczka naprawdę była w ręku).
+function uNas(konto, zamowienieId) {
+  return db.prepare('SELECT kiedy, kto FROM allegro_nieodebrane_u_nas WHERE konto = ? AND zamowienie_id = ?').get(konto, zamowienieId) || null;
+}
+function oznaczUNas(konto, zamowienieId, kto) {
+  db.prepare('INSERT OR IGNORE INTO allegro_nieodebrane_u_nas (konto, zamowienie_id, kiedy, kto) VALUES (?, ?, ?, ?)').run(konto, zamowienieId, iso(Date.now()), kto || null);
+  return uNas(konto, zamowienieId);
+}
+
 function start() {
   if (process.env.ZWROTY_NIEODEBRANE === '0') { console.log('[paczki-nieodebrane] wyłączone (ZWROTY_NIEODEBRANE=0)'); return; }
   const ms = interwalMsZMinut(process.env.ZWROTY_NIEODEBRANE_MIN, 30, 'ZWROTY_NIEODEBRANE_MIN');
   setTimeout(() => { przebieg(); setInterval(przebieg, ms).unref(); }, 12 * 60 * 1000).unref();
 }
 
-module.exports = { start, przebieg, nieodebrane, poLiscie };
+module.exports = { start, przebieg, nieodebrane, poLiscie, uNas, oznaczUNas };

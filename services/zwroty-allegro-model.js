@@ -98,8 +98,11 @@ function numerZamowieniaZKodu(kod) {
 
 // „Zwrot” nieodebranej paczki w kształcie zwrotu klienta z Allegro: wszystkie pozycje zamówienia, powód
 // NIEODEBRANA, status DELIVERED dopiero, gdy paczka wróciła do nas (przycisk i tak wymaga DELIVERED).
-function zwrotNieodebranej(zamowienie, przesylki, ocena, { maZwrot = false } = {}) {
-  const status = ocena.stan === 'wrocila' ? 'DELIVERED' : ocena.stan === 'zwrocona' ? 'NIEODEBRANA_WRACA' : 'NIEODEBRANA_BRAK';
+// uNas = { kiedy, kto }: człowiek potwierdził, że paczka jest u nas (skan na magazynie / biuro). Liczy się tylko,
+// gdy śledzenie pokazuje zwrot do nadawcy — bez tego śladu nie wiemy, czy to w ogóle ta paczka.
+function zwrotNieodebranej(zamowienie, przesylki, ocena, { maZwrot = false, uNas = null } = {}) {
+  const potwierdzona = ocena.stan === 'zwrocona' && !!uNas;
+  const status = ocena.stan === 'wrocila' || potwierdzona ? 'DELIVERED' : ocena.stan === 'zwrocona' ? 'NIEODEBRANA_WRACA' : 'NIEODEBRANA_BRAK';
   return {
     id: idNieodebranej(zamowienie.id),
     rodzaj: 'nieodebrana',
@@ -112,7 +115,8 @@ function zwrotNieodebranej(zamowienie, przesylki, ocena, { maZwrot = false } = {
     items: (zamowienie.lineItems || []).map((l) => ({ offerId: l?.offer?.id, quantity: l.quantity, name: l?.offer?.name || '',
       price: l.price, reason: { type: 'NIEODEBRANA' } })),
     parcels: (przesylki || []).map((x) => ({ waybill: x.waybill, carrierId: x.carrierId, createdAt: x.createdAt })),
-    dostarczony: ocena.wrocila || null,
+    dostarczony: ocena.wrocila || (potwierdzona ? uNas.kiedy : null),
+    u_nas: uNas ? { kiedy: uNas.kiedy, kto: uNas.kto || null, potwierdzona } : null,
     ma_zwrot: !!maZwrot,
   };
 }
@@ -322,6 +326,7 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
     konto,
     rodzaj: zwrot?.rodzaj || 'zwrot',
     numer: zwrot?.referenceNumber || (zwrot?.rodzaj === 'nieodebrana' ? 'nieodebrana' : null),
+    u_nas: zwrot?.u_nas || null,
     rynek: RYNKI[zwrot?.marketplaceId] || zwrot?.marketplaceId || null,
     status: zwrot?.status || null,
     status_opis: STATUSY[zwrot?.status] || zwrot?.status || '',
@@ -332,7 +337,7 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
     // Login kupującego (prośba usera 09.12 — szukanie klienta w Sales Center); e-maila i adresu dalej nie podajemy.
     login: zwrot?.buyer?.login || null,
     // Nasz numer zamówienia = numer oryginału ZK, który wpisuje integracja (`p_733380`).
-    nr_zamowienia: gt?.zk?.nr_oryg || null,
+    nr_zamowienia: gt?.zk?.nr_oryg ? String(gt.zk.nr_oryg).replace(/^p_/i, '') : null,   // jak na naklejce: 728370, nie p_728370 (user 09.12)
     zk_numer: gt?.zk?.numer || null,
     paczki: (zwrot?.parcels || []).map((p) => ({
       list: p.waybill || null,

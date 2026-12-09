@@ -527,6 +527,16 @@ db.exec(`CREATE TABLE IF NOT EXISTS allegro_paczki_zam (
   PRIMARY KEY (konto, zamowienie_id)
 )`);
 
+// „Paczka jest u nas” (2026-12-09): magazynier / biuro potwierdza, ze nieodebrana paczka wrocila, gdy sledzenie
+// przewoznika tego nie pokazuje (InPost, Allegro CZ zostaja na „zwrocona do nadawcy”). Odblokowuje przycisk zwrotu.
+db.exec(`CREATE TABLE IF NOT EXISTS allegro_nieodebrane_u_nas (
+  konto TEXT NOT NULL,
+  zamowienie_id TEXT NOT NULL,
+  kiedy TEXT NOT NULL,
+  kto TEXT,
+  PRIMARY KEY (konto, zamowienie_id)
+)`);
+
 // Seed: pierwszy admin, gdy brak uzytkownikow (bez PIN - mozna od razu wejsc i zalozyc reszte).
 if (db.prepare('SELECT COUNT(*) AS c FROM uzytkownicy').get().c === 0) {
   db.prepare("INSERT INTO uzytkownicy (imie, rola) VALUES ('Admin', 'admin')").run();

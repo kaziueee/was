@@ -201,7 +201,10 @@
       + `<span>FS: ${esc(k.fs?.numer || (k.gt_ok ? 'nie znaleziona' : '—'))}${k.fs?.karta_nazwa ? ` · ${esc(k.fs.karta_nazwa)}` : ''}</span>`
       + kfs
       + `</div>`
-      + `<span class="paczka-stopka">Podgląd: zwrot wpłaty i KFS robi jeszcze biuro.</span>`
+      + (k.rodzaj === 'nieodebrana' && k.status === 'NIEODEBRANA_WRACA'
+        ? `<button type="button" class="btn-glowny paczka-u-nas" data-konto="${esc(k.konto)}" data-id="${esc(k.id)}">📦 Paczka jest u nas</button>` : '')
+      + (k.u_nas?.potwierdzona ? `<span>U nas — potwierdził${k.u_nas.kto ? ` ${esc(k.u_nas.kto)}` : ''}</span>` : '')
+      + `<span class="paczka-stopka">Zwrot wpłaty i KFS robi biuro na komputerze.</span>`
       + `</div>`;
   }
 
@@ -229,6 +232,24 @@
     history.pushState({ v: 'paczka' }, '');
   });
   el('paczka-wstecz').addEventListener('click', () => history.back());
+  // „Paczka jest u nas” — nieodebrana, której powrotu śledzenie przewoźnika nie pokazuje. Wyraźny wynik zawsze.
+  el('paczka-karty').addEventListener('click', async (e) => {
+    const b = e.target.closest('button.paczka-u-nas');
+    if (!b) return;
+    b.disabled = true; b.textContent = 'Zapisuję…';
+    try {
+      const res = await fetch(`/api/zwroty-allegro/${encodeURIComponent(b.dataset.konto)}/${encodeURIComponent(b.dataset.id)}/u-nas`, { method: 'POST' });
+      const dane = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(dane?.blad || `Błąd ${res.status}`);
+      beep(true);
+      renderKarty(dane.karty);
+      komunikat(dane.juz_bylo ? 'Paczka była już oznaczona.' : 'Zapisane: paczka jest u nas. Biuro może zwrócić pieniądze.', 'ok');
+    } catch (err) {
+      beep(false);
+      b.disabled = false; b.textContent = '📦 Paczka jest u nas';
+      komunikat(`Nie zapisano: ${err.message}`, 'blad');
+    }
+  });
   onScan(el('paczka-skan'), (kod) => szukaj(kod));
   polaSkanuBezKlawiatury(el('paczka-skan'));
 })();

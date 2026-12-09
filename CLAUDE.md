@@ -254,6 +254,11 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
   ta sama karta, plan, KFS i wózek. Koszt dostawy — biuro zaznacza (jak przy zwrocie całego zamówienia). Zgłoszony
   zwrot klienta wygrywa (ostrzeżenie `nieodebrana_zwrot`, na liście nieodebrana znika). Logika `ocenSledzenie`,
   `zwrotNieodebranej`, `numerZamowieniaZKodu` w modelu (testy). Sprawdzone 09.12 na 728370: 103,99 zł, FS 136509/K4/2026.
+  **„Paczka jest u nas”** (Zebra i desktop, każda rola z dostępem): część przewoźników (InPost, Allegro CZ) zostaje na
+  „zwrócona do nadawcy” i nigdy nie pokazuje doręczenia do nas — próbny przebieg 09.12: 11 z 15 nieodebranych. Przycisk
+  zapisuje potwierdzenie (`allegro_nieodebrane_u_nas`, Log zmian `zwrot_allegro_u_nas`) i paczka liczy się jako DELIVERED
+  od tej chwili. Tylko gdy śledzenie pokazuje zwrot do nadawcy (inaczej 409). Po zwrocie wpłaty i KFS potwierdzenie już
+  nic nie zmienia — „obsłużony” liczy się z wpłat. Numer zamówienia na ekranie bez `p_` (jak na naklejce).
 - **Wymaga od usera**: w apps.developer.allegro.pl dodać aplikacji „WMS Price” `allegro:api:payments:write` (zwrot
   wpłaty) i `allegro:api:orders:write` (wniosek o prowizję), potem `node pricing/allegro-autoryzuj.js EKAJTEK` /
   `NATROPIE` na SRV. Bez tego Allegro odmówi 403 i nic się nie stanie (KFS idzie dopiero po zwrocie).

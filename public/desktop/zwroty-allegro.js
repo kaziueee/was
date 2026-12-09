@@ -80,6 +80,7 @@ function zaPodepnij() {
     if (!b) return;
     if (b.dataset.za === 'obsluz') zaOtworzOkno(b.dataset.konto, b.dataset.id);
     if (b.dataset.za === 'kfs') zaPonowKfs(b.dataset.konto, b.dataset.id, b);
+    if (b.dataset.za === 'u-nas') zaUNas(b.dataset.konto, b.dataset.id, b);
     if (b.dataset.za === 'wozek') zaOdlozNaWozek(b);
     if (b.dataset.za === 'decyzja') zaOtworzDecyzje(b.dataset.konto, b.dataset.id, Number(b.dataset.tw), b.dataset.rodzaj);
   });
@@ -222,7 +223,8 @@ function zaHtmlKarty(k) {
     + `<dl class="za-dl za-dl--daty">`
     + `<dt>Zgłoszony</dt><dd>${zaDataGodz(k.utworzony)} <span class="za-szary">(${zaDni(zaDniOd(k.utworzony))})</span></dd>`
     + `<dt>Dostarczony</dt><dd>${k.dostarczony ? `<strong>${zaDataGodz(k.dostarczony)}</strong> <span class="za-szary">(${zaDni(zaDniOd(k.dostarczony))})</span>`
-      : `<span class="za-szary">${k.status === 'DELIVERED' ? 'śledzenie przesyłki nie podaje daty' : 'jeszcze nie'}</span>`}</dd>`
+      : `<span class="za-szary">${k.status === 'DELIVERED' ? 'śledzenie przesyłki nie podaje daty' : 'jeszcze nie'}</span>`}`
+      + (k.u_nas?.potwierdzona ? ` <span class="za-szary">· potwierdził${k.u_nas.kto ? ` ${zaEsc(k.u_nas.kto)}` : ''} (śledzenie nie pokazuje powrotu)</span>` : '') + `</dd>`
     + `<dt>Kupujący</dt><dd>${k.login ? `<strong>${zaEsc(k.login)}</strong>` : '–'}</dd>`
     + `<dt>Zamówienie</dt><dd>${k.nr_zamowienia ? `<strong>${zaEsc(k.nr_zamowienia)}</strong>` : '–'}${k.zk_numer ? ` <span class="za-szary">(${zaEsc(k.zk_numer)})</span>` : ''}</dd>`
     + `</dl>`
@@ -254,9 +256,14 @@ const zaBiuro = () => ['admin', 'biuro'].includes((window.WMS && WMS.user() && W
 let zaOkno = null;   // { konto, id, zDostawa, plan, karta }
 
 function zaHtmlAkcji(k) {
+  const dane = `data-konto="${zaEsc(k.konto)}" data-id="${zaEsc(k.id)}"`;
+  // Paczka nieodebrana, której powrotu śledzenie nie pokazuje (InPost, Allegro CZ) — człowiek potwierdza, że jest u nas.
+  if (k.rodzaj === 'nieodebrana' && k.status === 'NIEODEBRANA_WRACA') {
+    return `<div class="za-akcja"><span class="za-szary">Przewoźnik pokazuje zwrot do nadawcy, ale nie doręczenie do nas. Gdy paczka leży u nas:</span> `
+      + `<button type="button" class="btn btn-primary" data-za="u-nas" ${dane}>Paczka jest u nas</button></div>`;
+  }
   if (!zaBiuro()) return '';
   const a = k.akcja;
-  const dane = `data-konto="${zaEsc(k.konto)}" data-id="${zaEsc(k.id)}"`;
   if (a && a.refund_status && a.refund_status !== 'start' && a.refund_status !== 'blad') {
     const claimsOk = (a.claims || []).filter((c) => c.ok).length;
     const kfs = a.kfs_status === 'ok' ? `KFS ${zaEsc(a.kfs_numer)}`
@@ -406,6 +413,18 @@ async function zaOdswiezKarte(konto, id) {
     const d = await api(`/api/zwroty-allegro/${encodeURIComponent(konto)}/${encodeURIComponent(id)}`);
     if (zaWybrany === id) zaRenderSzczegoly(d.karty);
   } catch { /* zostaje stara karta */ }
+}
+
+async function zaUNas(konto, id, btn) {
+  if (!confirm('Potwierdzasz, że paczka nieodebrana leży u nas? Odblokuje to zwrot pieniędzy i KFS.')) return;
+  btn.disabled = true; btn.textContent = 'Zapisuję…';
+  try {
+    const r = await api(`/api/zwroty-allegro/${encodeURIComponent(konto)}/${encodeURIComponent(id)}/u-nas`, { method: 'POST' });
+    pokazKomunikat(r.juz_bylo ? 'Paczka była już oznaczona jako u nas.' : 'Zapisane: paczka jest u nas — można zwrócić pieniądze.', 'ok');
+  } catch (e) {
+    pokazKomunikat(`Nie zapisano: ${e.message}`, 'blad');
+  }
+  zaOdswiezKarte(konto, id);
 }
 
 async function zaPonowKfs(konto, id, btn) {

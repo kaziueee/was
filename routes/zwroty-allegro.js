@@ -9,6 +9,7 @@ const zwroty = require('../services/zwroty-allegro');
 const M = require('../services/zwroty-allegro-model');
 const akcje = require('../services/zwroty-allegro-akcje');
 const auth = require('../services/auth');
+const audyt = require('../services/audyt');
 
 // Przyciski z pieniędzmi i dokumentami — tylko biuro i admin (decyzja usera 08.12: „na razie biuro desktop”).
 // Odczyt zostaje dla magazyniera (Zebra).
@@ -57,6 +58,18 @@ router.get('/:konto/:id', async (req, res) => {
     const konto = String(req.params.konto).toUpperCase();
     const zwrot = await zwroty.zwrotPoId(konto, req.params.id);
     res.json({ karty: [zAkcja(await zwroty.karta(konto, zwrot))] });
+  } catch (e) { blad(res, e); }
+});
+
+// POST /:konto/:id/u-nas — „Paczka jest u nas” dla paczki nieodebranej, gdy śledzenie nie pokazuje powrotu.
+// Magazynier też (paczkę ma w ręku on). Zapis w Logu zmian; zwraca odświeżoną kartę.
+router.post('/:konto/:id/u-nas', async (req, res) => {
+  try {
+    const konto = String(req.params.konto).toUpperCase();
+    const kto = req.uzytkownik?.imie || null;
+    const { zwrot, juz_bylo } = await zwroty.oznaczUNas(konto, req.params.id, kto);
+    if (!juz_bylo) audyt.zapisz({ uzytkownik: kto, akcja: 'zwrot_allegro_u_nas', wynik: 'ok', szczegoly: { konto, zamowienie_id: zwrot.orderId } });
+    res.json({ juz_bylo, karty: [zAkcja(await zwroty.karta(konto, zwrot))] });
   } catch (e) { blad(res, e); }
 });
 

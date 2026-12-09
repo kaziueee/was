@@ -415,8 +415,10 @@ async function odbierz({ czekajMs = 0, rynek = 'allegro-pl' } = {}) {
     ON CONFLICT (ean) DO UPDATE SET czas = excluded.czas, oferty = excluded.oferty, wszystkich = excluded.wszystkich,
       blad = excluded.blad, raport = excluded.raport, odcisk = excluded.odcisk, stabilne_od = excluded.stabilne_od`);
   // Odcisk poprzedniego wyniku — ten sam = stabilne_od zostaje, inny = liczymy od teraz (zob. rytm).
-  const poprzedni = db.prepare('SELECT odcisk, stabilne_od FROM allegro_konkurencja WHERE ean = ?');
+  const poprzedni = db.prepare('SELECT odcisk, stabilne_od, oferty FROM allegro_konkurencja WHERE ean = ?');
   const nasze = naszeKonta();
+  const historia = require('./konkurencja-historia').przygotuj(db);
+  let zmian = 0;
   const bladTylko = db.prepare('UPDATE allegro_konkurencja SET blad = ?, raport = ? WHERE ean = ?');
   let ok = 0, bledy = 0;
   db.exec('BEGIN IMMEDIATE');
@@ -426,6 +428,8 @@ async function odbierz({ czekajMs = 0, rynek = 'allegro-pl' } = {}) {
         const czas = it.result.checked_at || it.checked_at;
         const kl = kluczBazy(rynek, it.ean), oferty = (it.result.offers || []).map(zWyniku), czasB = czas ? doBazy(Date.parse(czas)) : doBazy(Date.now());
         const odc = odcisk(oferty, nasze), stary = poprzedni.get(kl);
+        // Historia (zmiany u konkurentów + przegląd) — przed nadpisaniem, bo porównuje z poprzednim wynikiem.
+        zmian += historia.zapisz(kl, czasB, stary?.oferty ?? null, oferty, nasze, konkurenci(oferty, nasze), it.result.total ?? null);
         zapisz.run(kl, czasB, JSON.stringify(oferty), it.result.total ?? null, null, zlec.id, doBazy(zBazy(s.czas) || Date.now()),
           odc, stary?.odcisk === odc && stary.stabilne_od ? stary.stabilne_od : czasB);
         ok++;
@@ -435,10 +439,11 @@ async function odbierz({ czekajMs = 0, rynek = 'allegro-pl' } = {}) {
         bledy++;
       }
     }
+    historia.sprzataj();
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   stan.set(SLOT, '');
-  stan.set(kluczStanu('nsp_ostatni', rynek), JSON.stringify({ id: zlec.id, eanow: zlec.eans.length, ok, bledy, koszt: r.cost?.charged ?? null }));
+  stan.set(kluczStanu('nsp_ostatni', rynek), JSON.stringify({ id: zlec.id, eanow: zlec.eans.length, ok, bledy, zmian, koszt: r.cost?.charged ?? null }));
   return { id: zlec.id, status: r.status, gotowy: true, ok, bledy, koszt: r.cost?.charged ?? null };
 }
 

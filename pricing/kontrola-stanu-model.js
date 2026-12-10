@@ -117,4 +117,14 @@ function ofertaMediaExpert(o, twIdPoSymbolu, teraz = new Date().toISOString()) {
   };
 }
 
-module.exports = { sprawdz, ofertaErli, ofertaMediaExpert, mapaWystawien, czasMs, MIN_WIEK_ZAMROZENIA_H };
+// Oferta Von Halsky (vonhalsky-stan.plaska) → wiersz jak z `oferty`. id oferty (UUID) w `asin` — zerowanie po nim.
+function ofertaVonHalsky(o, twIdPoSymbolu, teraz = new Date().toISOString()) {
+  const sku = String(o?.sku || '').trim();
+  return {
+    platforma: 'vonhalsky', rynek: 'PL', sku, tw_id: twIdPoSymbolu.get(sku.toUpperCase()) ?? null,
+    asin: o?.offer_id != null ? String(o.offer_id) : null, dopasowanie: 'wprost',
+    ilosc: Number(o?.quantity) || 0, aktywna: o?.status === 'PUBLISHED', widziana: teraz,
+  };
+}
+
+module.exports = { sprawdz, ofertaErli, ofertaMediaExpert, ofertaVonHalsky, mapaWystawien, czasMs, MIN_WIEK_ZAMROZENIA_H };

@@ -125,3 +125,15 @@ test('oferta Media Expert (OF21) → wiersz kontroli: SKU = symbol GT, numer ofe
   assert.equal(z.lista[0].rodzaj, 'zero');
   assert.equal(z.liczniki.platformy.mediaexpert.zero, 1);
 });
+
+test('oferta Von Halsky → wiersz kontroli: SKU = symbol GT, UUID oferty w asin, aktywna = PUBLISHED', () => {
+  const m = require('../pricing/kontrola-stanu-model');
+  const o = require('../pricing/vonhalsky-stan').plaska({ id: '08c5e1e3-0bf5-4c14-9c9b-59fbf3aec0bf', status: 'PUBLISHED',
+    stock: { quantity: 6, unit: 'UNIT' }, product: { sku: 'FPHNC10', ean: '194735136742' }, updatedAt: '2026-11-16T08:20:43.786Z' });
+  const w = m.ofertaVonHalsky(o, new Map([['FPHNC10', 84988]]), '2026-12-10T00:30:00.000Z');
+  assert.deepEqual(w, { platforma: 'vonhalsky', rynek: 'PL', sku: 'FPHNC10', tw_id: 84988, asin: '08c5e1e3-0bf5-4c14-9c9b-59fbf3aec0bf',
+    dopasowanie: 'wprost', ilosc: 6, aktywna: true, widziana: '2026-12-10T00:30:00.000Z' });
+  const z = m.sprawdz({ oferty: [w], gt: new Map([[84988, { dostepne: -3 }]]) });
+  assert.equal(z.lista[0].rodzaj, 'zero');
+  assert.equal(m.ofertaVonHalsky({ ...o, status: 'SOLDOUT' }, new Map(), 'x').aktywna, false);
+});

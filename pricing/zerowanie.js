@@ -19,8 +19,10 @@
 //             na 429 api() czeka Retry-After (powtórzony POST jest bezpieczny: ustawia to samo zero).
 //   Media Expert  to samo STO01 co Empik (też Mirakl), pricing/mediaexpert-stan.js — od 2026-12-06 (nadsprzedaż XSH36656:
 //             BaseLinker nie dowiózł zejścia do 0 na ME, choć na Empiku i eMAG tak).
+//   Von Halsky  PATCH /offers/stocks [{ offerId, stock: { quantity: 0 } }] (InPost Pay, pricing/vonhalsky-stan.js) — od
+//             2026-12-10 (nadsprzedaż FPHNC10: oferta trzymała 6 szt. od 16.11 przy zerze w GT od 04.12).
 //
-// Automat: PRICING_KONTROLA_ZERUJ = lista platform („emag,kaufland,amazon,allegro,erli,empik,mediaexpert”) albo „podglad” (decyzje
+// Automat: PRICING_KONTROLA_ZERUJ = lista platform („emag,kaufland,amazon,allegro,erli,empik,mediaexpert,vonhalsky”) albo „podglad” (decyzje
 // tylko w logu i w tabeli ze statusem `podglad`); brak = wyłączony. Rynek włączamy dopiero po udanym ręcznym
 // zerowaniu na nim (zasada: najpierw jedna oferta, potem automat).
 
@@ -168,6 +170,17 @@ const PLATFORMY = {
       return { aktywna: o.active === true, ilosc: Number(o.quantity) || 0, uchwyt: o };
     },
     zeruj: async (x, o) => require('./mediaexpert-stan').zerujStan(o.shop_sku || x.sku),
+  },
+  vonhalsky: {
+    nazwa: 'Von Halsky',
+    czytaj: async (x) => {
+      if (!x.asin) throw new Error('brak id oferty Von Halsky');
+      const o = await require('./vonhalsky-stan').oferta(x.asin);
+      if (!o) return null;
+      if (o.sku.toUpperCase() !== String(x.sku).trim().toUpperCase()) throw new Error(`Von Halsky: oferta ${x.asin} ma SKU ${o.sku}, oczekiwano ${x.sku}`);
+      return { aktywna: o.status === 'PUBLISHED', ilosc: o.quantity, uchwyt: o };
+    },
+    zeruj: async (x, o) => require('./vonhalsky-stan').zerujStan(o.offer_id, o.unit),
   },
   erli: {
     nazwa: 'Erli',

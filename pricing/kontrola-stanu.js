@@ -90,10 +90,23 @@ async function przebieg({ log = () => {} } = {}) {
     } catch (e) { meBlad = e.message; log(`[pricing] kontrola stanów: Media Expert — ${e.message}`); }
   }
 
+  // Von Halsky (InPost Pay) też na żywo — stan prowadzi BaseLinker; FPHNC10 trzymał 6 szt. przy zerze w GT (2026-12-10).
+  let vhBlad = null, vhOfert = 0;
+  if (require('./vonhalsky-stan').skonfigurowany()) {
+    try {
+      const vh = require('./vonhalsky-stan');
+      const lista = (await vh.oferty()).filter((o) => o.status === 'PUBLISHED' && o.quantity > 0);
+      vhOfert = lista.length;
+      const sym = await symboleDoTwId(query, lista.map((o) => o.sku));
+      const teraz = new Date().toISOString();
+      for (const o of lista) oferty.push(model.ofertaVonHalsky(o, sym, teraz));
+    } catch (e) { vhBlad = e.message; log(`[pricing] kontrola stanów: Von Halsky — ${e.message}`); }
+  }
+
   const gt = await stanyGt(query, oferty.map((o) => o.tw_id).filter((x) => x != null));
   const w = model.sprawdz({ oferty, gt, wystawienia });
   return { czas: new Date().toISOString(), ms: Date.now() - start, ofert: oferty.length, erli_produktow: erliProduktow, erli_blad: erliBlad,
-    me_ofert: meOfert, me_blad: meBlad, ...w };
+    me_ofert: meOfert, me_blad: meBlad, vh_ofert: vhOfert, vh_blad: vhBlad, ...w };
 }
 
 module.exports = { przebieg, stanyGt };
@@ -101,8 +114,8 @@ module.exports = { przebieg, stanyGt };
 if (require.main === module) {
   require('../config/env');
   przebieg({ log: console.error }).then((w) => {
-    console.log(`ofert ${w.ofert} (Erli ${w.erli_produktow}, Media Expert ${w.me_ofert}), sprawdzone ${w.sprawdzone}, zero ${w.liczniki.zero}, zamrożone ponad GT ${w.liczniki.zamrozona}`
-      + `, ${w.ms} ms${w.erli_blad ? `, Erli: ${w.erli_blad}` : ''}${w.me_blad ? `, Media Expert: ${w.me_blad}` : ''}`);
+    console.log(`ofert ${w.ofert} (Erli ${w.erli_produktow}, Media Expert ${w.me_ofert}, Von Halsky ${w.vh_ofert}), sprawdzone ${w.sprawdzone}, zero ${w.liczniki.zero}, zamrożone ponad GT ${w.liczniki.zamrozona}`
+      + `, ${w.ms} ms${w.erli_blad ? `, Erli: ${w.erli_blad}` : ''}${w.me_blad ? `, Media Expert: ${w.me_blad}` : ''}${w.vh_blad ? `, Von Halsky: ${w.vh_blad}` : ''}`);
     for (const x of w.lista.slice(0, 60)) {
       console.log(`  ${x.rodzaj.padEnd(9)} ${`${x.platforma} ${x.rynek}`.padEnd(14)} ${String(x.sku).padEnd(22)} rynek ${x.ilosc} / GT ${x.dostepne}`
         + `${x.zamrozona ? ` · bez zmian od ${x.wystawiona.czas}` : ''}${x.zestaw ? ' · zestaw' : ''}`);

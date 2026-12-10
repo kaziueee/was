@@ -1632,8 +1632,6 @@ img.tr-min { width: 64px; height: 64px; object-fit: contain; border-radius: 4px;
 #panel-sprzedaz-stan .ss-seg button { border: 0; background: transparent; color: var(--tr-ink); padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
 #panel-sprzedaz-stan .ss-seg button + button { border-left: 1px solid var(--tr-grid); }
 #panel-sprzedaz-stan .ss-seg button.wl { background: #1d3557; color: #fff; }
-#panel-sprzedaz-stan #ss-rep { flex-wrap: wrap; }
-#panel-sprzedaz-stan .ss-seg button b { font-weight: 600; opacity: .75; }
 #panel-sprzedaz-stan .tr-sz { color: var(--tr-muted); font-size: 11px; }
 #panel-sprzedaz-stan .ss-sily { display: flex; gap: 6px; flex-wrap: wrap; font-size: 11px; }
 #panel-sprzedaz-stan .ss-sily i { font-style: normal; white-space: nowrap; }

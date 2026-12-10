@@ -31,6 +31,7 @@ test('filtry: każda sytuacja z kodów decyzji i obserwacji', () => {
   assert.ok(p({ kod: 'na_min' }, 'bb_pod_min') && p({ kod: 'na_min_limit' }, 'bb_pod_min') && p({ kod: 'pod_podloga' }, 'bb_pod_min'));
   assert.ok(p({ kod: 'remis_fba' }, 'remis') && p({ kod: 'przegrana_nie_cena' }, 'remis'));
   assert.ok(p({ kod: 'wojna_cenowa' }, 'wojna'));
+  assert.ok(p({ kod: 'obnizka', sledz: 'Lilusia2024' }, 'scisk') && !p({ kod: 'obnizka', sledz: null }, 'scisk'), 'ścisk = oferta ze śledzonym sprzedawcą, niezależnie od decyzji');
   assert.ok(p({ blokada: 'Invalid price' }, 'zablokowane') && !p({}, 'zablokowane'));
   assert.ok(p({ kod: 'brak_pasa' }, 'brak_danych') && p({ kod: 'brak_ceny' }, 'brak_danych'));
   assert.ok(p({ cena: 12, min: 15 }, 'ponizej') && !p({ cena: 15, min: 15 }, 'ponizej'));

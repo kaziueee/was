@@ -42,6 +42,7 @@ const SYTUACJE = [
     oferta: zKodem('remis_fba', 'remis_rotacja', 'przegrana_nie_cena') },
   { klucz: 'szukanie_bb', nazwa: 'Szukanie Buy Boxa', opis: 'Amazon nie daje Buy Boxa nikomu — schodzimy −2% na przebieg do minimum, BB = stop; bez skutku = powrót i 7 dni przerwy',
     oferta: zKodem('szukaj_bb', 'szukaj_bb_limit', 'szukaj_bb_ponow', 'szukaj_bb_ponow_limit', 'szukaj_bb_skok', 'szukaj_czeka', 'bb_powrot', 'szukaj_pauza', 'szukaj_na_min') },
+  { klucz: 'scisk', nazwa: '🎯 Ścisk', opis: 'Allegro PL: oferta śledzi jednego sprzedawcę — cena równo z nim, podłoga marża 0% (ustawienie na karcie SKU)', oferta: (o) => !!(o.sledz || o.konk_sledz) },
   { klucz: 'wojna', nazwa: 'Wojna o grosze', opis: 'Konkurent odpowiada na każdą obniżkę — obniżki wstrzymane na dobę', oferta: zKodem('wojna_cenowa') },
   { klucz: 'ponizej', nazwa: 'Poniżej minimum', opis: 'Nasza cena poniżej minimum z kalkulatora (marża < 20%) — od najniższego zysku',
     oferta: ponizejMin, wartosc: (o) => -(o.zysk ?? 0) },

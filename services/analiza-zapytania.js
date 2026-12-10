@@ -175,12 +175,13 @@ function repricerWszystkie() {
     const { db: pdb } = require('../pricing/db');
     const kanaly = KOLUMNY.map((k) => k.nazwa), idx = new Map(KOLUMNY.map((k, i) => [k.klucz, i]));
     const wynik = {};
-    for (const o of pdb.prepare(`SELECT tw_id, platforma, rynek, COUNT(*) n, SUM(auto) a FROM oferty
+    for (const o of pdb.prepare(`SELECT tw_id, platforma, rynek, COUNT(*) n, SUM(auto) a, SUM(konk_sledz IS NOT NULL) sc, MAX(konk_sledz) sl FROM oferty
         WHERE aktywna = 1 AND tw_id IS NOT NULL GROUP BY tw_id, platforma, rynek`).all()) {
       const k = kluczKolumny(o.platforma, o.rynek);
       if (!idx.has(k)) continue;
       const t = wynik[o.tw_id] ||= { n: 0, a: 0, wl: [], wyl: [] };
       t.n += o.n; t.a += o.a || 0;
+      if (o.sc) { t.sc = (t.sc || 0) + o.sc; t.sl = o.sl; }   // ścisk: oferty śledzące sprzedawcę (Allegro PL)
       (o.a ? t.wl : t.wyl).push(idx.get(k));
     }
     for (const s of pdb.prepare(`SELECT st.tw_id, s.nazwa, s.aktywna, st.do FROM strategie_towarow st JOIN strategie s ON s.id = st.strategia_id`).all()) {

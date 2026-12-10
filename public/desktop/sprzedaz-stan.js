@@ -48,14 +48,32 @@
     const kl = r.a === r.n ? 'dobry' : r.a ? 'uwaga' : 'zly';
     const nz = (l) => l.map((i) => R.kanaly[i]).join(', ');
     const tyt = [r.wl.length ? `włączony: ${nz(r.wl)}` : '', r.wyl.length ? `wyłączony: ${nz(r.wyl)}` : ''].filter(Boolean).join(' · ');
-    return `${strat}<div><span class="tr-znak ${kl}" title="${esc(tyt)}">automat ${r.a ? (r.a === r.n ? 'wł.' : `${r.a}/${r.n}`) : 'wył.'}</span></div>`;
+    return `${strat}<div><span class="tr-znak ${kl}" title="${esc(tyt)}">automat ${r.a ? (r.a === r.n ? 'wł.' : `${r.a}/${r.n}`) : 'wył.'}</span></div>`
+      + (r.sc ? `<div class="tr-sz" title="Ścisk: ${r.sc} ofert(a) Allegro PL równo z tym sprzedawcą, podłoga marża 0%">🎯 ścisk ${esc(r.sl || '')}</div>` : '');
   }
-  const st = { kub: 'lezak', mag: '', sila: '', grupa: '', szukaj: '', sort: null, kier: -1 };
+  // Filtr repricera (prośba usera 2026-12-10): bez automatu / standard / każda strategia / ścisk / bez ofert.
+  // Opcje nie są rozłączne (towar ze ściskiem ma też strategię albo standard) — licznik przy każdej z osobna.
+  function opcjeRep() {
+    if (!R) return [];
+    const strategie = [...new Set(Object.values(R.towary).map((r) => r.s?.nazwa).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pl'));
+    return [
+      ['', 'wszystko', () => true],
+      ['bez_auto', 'bez automatu', (r) => r && r.n > 0 && !r.a],
+      ['czesc', 'automat na części', (r) => r && r.a > 0 && r.a < r.n],
+      ['standard', `standard (${R.domyslna})`, (r) => r && r.a > 0 && !r.s],
+      ...strategie.map((n) => [`s:${n}`, n, (r) => r?.s?.nazwa === n]),
+      ['scisk', '🎯 ścisk', (r) => !!r?.sc],
+      ['bez_ofert', 'bez ofert', (r) => !r || !r.n],
+    ];
+  }
+  const pasujeRep = (w, k) => { const o = opcjeRep().find((x) => x[0] === k); return !o || o[2](rep(w)); };
+  const st = { kub: 'lezak', mag: '', sila: '', rep: '', grupa: '', szukaj: '', sort: null, kier: -1 };
 
   const nazwaSily = (k) => (X.sily.find((x) => x.k === k) || {}).nazwa || '—';
   const nazwaKub = (k) => (X.kubelki.find((x) => x.k === k) || {}).nazwa || k;
-  function bazowe() {
+  function bazowe({ bezRep = false } = {}) {
     let l = X.wiersze.filter(naMagazynie[st.mag]);
+    if (st.rep && !bezRep) l = l.filter((w) => pasujeRep(w, st.rep));
     if (st.sila) l = l.filter((w) => w.sila === st.sila);
     if (st.grupa) l = l.filter((w) => w.grupa === st.grupa);
     if (st.szukaj) { const q = st.szukaj.toLowerCase(); l = l.filter((w) => w.sym.toLowerCase().includes(q) || w.nazwa.toLowerCase().includes(q)); }
@@ -108,6 +126,9 @@
     widoczne = rysujTabele(baza);
     $('mag').querySelectorAll('button').forEach((b) => b.classList.toggle('wl', b.dataset.v === st.mag));
     $('sila').querySelectorAll('button').forEach((b) => b.classList.toggle('wl', b.dataset.v === st.sila));
+    // licznik SKU przy każdej opcji repricera — z pozostałymi filtrami i wybranym kubełkiem, bez samego filtra repricera
+    const bezRep = bazowe({ bezRep: true }).filter((w) => !st.kub || w.kub === st.kub);
+    $('rep').innerHTML = R ? opcjeRep().map(([v, t, f]) => `<button type="button" data-v="${esc(v)}" class="${v === st.rep ? 'wl' : ''}">${esc(t)}${v ? ` <b>${szt(bezRep.filter((w) => f(rep(w))).length)}</b>` : ''}</button>`).join('') : '';
   }
 
   function opis() {
@@ -136,6 +157,7 @@
     $('mag').innerHTML = MAGAZYNY.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join('');
     $('sila').innerHTML = SILY.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join('');
     $('sila').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; st.sila = b.dataset.v; rysuj(); };
+    $('rep').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; st.rep = b.dataset.v; rysuj(); };
     $('mag').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; st.mag = b.dataset.v; rysuj(); };
     $('kafle').onclick = (e) => { const b = e.target.closest('.ss-kafel'); if (!b) return; st.kub = b.dataset.k; st.sort = null; rysuj(); };
     $('grupa').onchange = (e) => { st.grupa = e.target.value; rysuj(); };

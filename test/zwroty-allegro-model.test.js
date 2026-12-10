@@ -401,9 +401,10 @@ test('ocenSledzenie: RETURNED / opis „zwrócona do nadawcy”, potem DELIVERED
   assert.strictEqual(M.ocenSledzenie(null).stan, 'w_drodze');
 });
 
-test('numerZamowieniaZKodu: 728370 i p_728370, nie list ani numer zwrotu', () => {
-  assert.strictEqual(M.numerZamowieniaZKodu('728370'), 'p_728370');
-  assert.strictEqual(M.numerZamowieniaZKodu(' p_728370 '), 'p_728370');
+test('numerZamowieniaZKodu: 728370, p_728370 i f_737592 (oba przedrostki integracji), nie list ani numer zwrotu', () => {
+  assert.deepStrictEqual(M.numerZamowieniaZKodu('728370'), ['p_728370', 'f_728370']);
+  assert.deepStrictEqual(M.numerZamowieniaZKodu(' p_728370 '), ['p_728370', 'f_728370']);
+  assert.deepStrictEqual(M.numerZamowieniaZKodu('f_737592'), ['f_737592', 'p_737592']);
   assert.strictEqual(M.numerZamowieniaZKodu('AD0RKL93PLPQGD9TQ'), null);
   assert.strictEqual(M.numerZamowieniaZKodu('2602003675025'), null);
   assert.strictEqual(M.numerZamowieniaZKodu('5090/2026'), null);

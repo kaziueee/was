@@ -255,7 +255,7 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
 - **Paczki nieodebrane (09.12, prośba usera)** — klient nie odebrał, przewoźnik odesłał paczkę do nas, zwrotu w
   Allegro nie ma. Ślad jest tylko w śledzeniu NASZEJ przesyłki (kod `RETURNED` albo opis „zwrócona do nadawcy” — ORLEN
   zostawia kod IN_TRANSIT), a na naklejce numer ORLEN, którego Allegro nie zna, i **nasz numer zamówienia** (728370).
-  Szukanie: `728370` / `p_728370` → ZK `dok_NrPelnyOryg` → FS → `payment.id` → `/order/checkout-forms?payment.id=`
+  Szukanie: `728370` / `p_728370` / `f_737592` → ZK `dok_NrPelnyOryg` (integracja pisze przedrostek `p_` albo `f_` przy wspólnej numeracji — szukamy obu) → FS → `payment.id` → `/order/checkout-forms?payment.id=`
   (albo list Allegro znany jobowi). Job `services/paczki-nieodebrane.js` (co `ZWROTY_NIEODEBRANE_MIN` = 30, start
   12 min po uruchomieniu, `ZWROTY_NIEODEBRANE=0` wyłącza) śledzi wysłane zamówienia z 35 dni: przesyłki raz na
   zamówienie, śledzenie 20 listów naraz od 3. dnia, co 12 h, wracające co 6 h, koniec po 45 dniach — tabele

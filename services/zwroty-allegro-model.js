@@ -90,10 +90,15 @@ function ocenSledzenie(statusy) {
   return { stan: powrot ? 'wrocila' : 'zwrocona', zwrocona: lista[iZwrot].occurredAt, wrocila: powrot ? powrot.occurredAt : null };
 }
 
-// Numer zamówienia z naklejki / z ręki: „728370” albo „p_728370” → numer oryginału ZK, który wpisuje integracja.
+// Numer zamówienia z naklejki / z ręki: „728370”, „p_728370” albo „f_737592” → możliwe numery oryginału ZK, które wpisuje
+// integracja. Przedrostki są dwa (OKITRADE, ZK z 60 dni 10.12: p_ 42 204, f_ 1 453) przy wspólnej numeracji, a na naklejce
+// jest sam numer — więc pytamy o oba, podany przedrostek pierwszy. 737592 (f_) nie dawał się znaleźć.
+const PRZEDROSTKI_ZAMOWIENIA = ['p_', 'f_'];
 function numerZamowieniaZKodu(kod) {
-  const m = /^P?_?(\d{5,8})$/.exec(String(kod || '').trim().toUpperCase());
-  return m ? `p_${m[1]}` : null;
+  const m = /^([PF])?_?(\d{5,8})$/.exec(String(kod || '').trim().toUpperCase());
+  if (!m) return null;
+  const pierwszy = m[1] ? `${m[1].toLowerCase()}_` : 'p_';
+  return [pierwszy, ...PRZEDROSTKI_ZAMOWIENIA.filter((x) => x !== pierwszy)].map((x) => `${x}${m[2]}`);
 }
 
 // „Zwrot” nieodebranej paczki w kształcie zwrotu klienta z Allegro: wszystkie pozycje zamówienia, powód
@@ -362,7 +367,7 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
     // Login kupującego (prośba usera 09.12 — szukanie klienta w Sales Center); e-maila i adresu dalej nie podajemy.
     login: zwrot?.buyer?.login || null,
     // Nasz numer zamówienia = numer oryginału ZK, który wpisuje integracja (`p_733380`).
-    nr_zamowienia: gt?.zk?.nr_oryg ? String(gt.zk.nr_oryg).replace(/^p_/i, '') : null,   // jak na naklejce: 728370, nie p_728370 (user 09.12)
+    nr_zamowienia: gt?.zk?.nr_oryg ? String(gt.zk.nr_oryg).replace(/^[pf]_/i, '') : null,   // jak na naklejce: 728370, nie p_728370 (user 09.12)
     zk_numer: gt?.zk?.numer || null,
     paczki: (zwrot?.parcels || []).map((p) => ({
       list: p.waybill || null,

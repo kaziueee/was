@@ -107,19 +107,21 @@ async function zamowieniaKlienta(kod) {
   return wyniki.flat();
 }
 
-// Zamówienie Allegro po naszym numerze (ZK p_728370 → FS → payment.id) albo po liście z joba paczek.
+// Zamówienie Allegro po naszym numerze (ZK p_728370 / f_737592 → FS → payment.id) albo po liście z joba paczek.
 async function zamowieniePoKodzie(kod) {
   const znana = paczki.poLiscie(kod);
   if (znana) {
     const zamowienie = await allegro.api(znana.konto, `/order/checkout-forms/${encodeURIComponent(znana.zamowienie_id)}`, OPCJE_PUB);
     return { konto: znana.konto, zamowienie };
   }
-  const nr = M.numerZamowieniaZKodu(kod);
+  const nr = M.numerZamowieniaZKodu(kod);   // ['p_…', 'f_…'] — przedrostek integracji nie jest na naklejce
   if (!nr) return null;
   const fs = await q(`
     SELECT TOP 1 f.dok_Uwagi uwagi FROM dok__Dokument zk
     JOIN dok__Dokument f ON f.dok_DoDokId = zk.dok_Id AND f.dok_Typ = 2
-    WHERE zk.dok_Typ = 16 AND zk.dok_NrPelnyOryg = @nr ORDER BY f.dok_Id`, { nr });
+    WHERE zk.dok_Typ = 16 AND zk.dok_NrPelnyOryg IN (${nr.map((_, i) => `@n${i}`).join(', ')})
+    ORDER BY CASE zk.dok_NrPelnyOryg ${nr.map((_, i) => `WHEN @n${i} THEN ${i}`).join(' ')} END, f.dok_Id`,
+  Object.fromEntries(nr.map((x, i) => [`n${i}`, x])));
   const platnosc = String(fs[0]?.uwagi || '').trim();
   if (!/^[0-9a-f-]{30,40}$/i.test(platnosc)) return null;
   for (const konto of konta()) {

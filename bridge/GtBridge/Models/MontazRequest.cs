@@ -45,6 +45,12 @@ namespace GtBridge.Models
         // true = zbuduj RW i PW w pamieci Subiekta, odczytaj i zamknij BEZ zapisu.
         [JsonPropertyName("podglad")]
         public bool Podglad { get; set; }
+
+        // true = ROZMONTOWANIE (zwroty Allegro: zestaw wrocil na KFS i ma trafic na wozek jako skladniki):
+        //   RW na zestaw (ilosc)  ->  PW na skladniki, wartosc RW rozdzielona wg "waga" skladnikow (koszt 1 szt.).
+        // Ten sam klucz WMS-MONTAZ:, te same zabezpieczenia (PW nieudane = RW wycofane). Mozliwosc "rozmontowanie".
+        [JsonPropertyName("rozmontowanie")]
+        public bool Rozmontowanie { get; set; }
     }
 
     public class MontazSkladnik
@@ -54,6 +60,11 @@ namespace GtBridge.Models
 
         [JsonPropertyName("ilosc")]
         public decimal Ilosc { get; set; }
+
+        // Tylko przy rozmontowaniu: waga do podzialu wartosci RW (zwykle koszt 1 szt. skladnika). Brak / 0 wszedzie =
+        // podzial po ilosci.
+        [JsonPropertyName("waga")]
+        public decimal? Waga { get; set; }
     }
 
     public class MontazResponse
@@ -97,6 +108,10 @@ namespace GtBridge.Models
 
         [JsonPropertyName("rw_pozycje")]
         public List<Dictionary<string, object?>> RwPozycje { get; set; } = new();
+
+        // Rozmontowanie: ceny netto 1 szt. skladnikow na PW (tw_id, ilosc, cena).
+        [JsonPropertyName("pw_pozycje")]
+        public List<Dictionary<string, object?>> PwPozycje { get; set; } = new();
 
         [JsonPropertyName("blad")]
         public string? Blad { get; set; }

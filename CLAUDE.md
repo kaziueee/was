@@ -242,6 +242,16 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
   (✓ / ✗ z przyczyną), stan w `zwroty_allegro.decyzje_json`; towar po decyzji nie idzie na wózek. Test Z_KAJTEK 08.12
   (kopia mostu `C:\Users\Adm\most-build-war`, :5001): nowy CHIJM909U (RW/PW 2289), istniejący GLH920575U z nową ceną
   (RW/PW 2290), HWHHDP05 → K4R (MM 191/2026).
+- **Zestaw w zwrocie → „Rozmontuj na składniki” (10.12, prośba usera)**: zestaw (rodzaj 8) nie ma miejsca na półce,
+  więc wózek go nie przyjmował („Żadna z zaznaczonych pozycji nie jest już do rozłożenia”). Przycisk przy zestawie po KFS
+  (`POST …/rozmontuj {tw_id}`, `zwroty-allegro-decyzje.rozmontuj`) robi przez most **RW zestawu → PW składników**
+  (`/api/montaz` z `rozmontowanie: true`, możliwość `rozmontowanie`; kategoria 9 „Komplet”; skład z `tw_Komplet`; wartość
+  RW rozdzielona wg średniej dostaw składników — `waga`, bez niej po ilości, min. 0,01). Sfera nie ustawia `dok_DoDokId`,
+  więc PW nosi klucz `WMS-MONTAZ:rozm-<zwrot>-<tw>` (`PREFIKS_ROZMONTOWANIA`), po którym `gt-dokumenty`
+  (`pwRozmontowanZwrotow`) wkłada składniki do kubełka **zwrot** pod numerem PW (nie do przyjęć wewnętrznych), a
+  „Odłóż na wózek” bierze je z `opisAkcji.wozek_pozycje`. Blokady: brak składu, podzestaw, usługa, ułamki, stan K4 <
+  zwrot („może już rozmontowany w Subiekcie”), dostępne < zwrot (rezerwacje). Test Z_KAJTEK 10.12 (most :5001):
+  NERF0423Z5 → RW/PW 2291 (83,16 → 81,20 + 0,69 + 3×0,42), kubełek zwrot, wózek przyjął 3 pozycje, powtórka bez dubla.
 - **Paczki nieodebrane (09.12, prośba usera)** — klient nie odebrał, przewoźnik odesłał paczkę do nas, zwrotu w
   Allegro nie ma. Ślad jest tylko w śledzeniu NASZEJ przesyłki (kod `RETURNED` albo opis „zwrócona do nadawcy” — ORLEN
   zostawia kod IN_TRANSIT), a na naklejce numer ORLEN, którego Allegro nie zna, i **nasz numer zamówienia** (728370).
@@ -674,6 +684,7 @@ POST /api/zk/usun          # usuwa ZK z WMS — tylko gdy w uwagach jest podany 
 POST /api/zk/numer-oryginalny  # numer oryginału w ZK z WMS (ten sam strażnik klucza)
 POST /api/towar/cena        # cena sprzedaży towaru przez Sferę — dziś tylko poziom 3 (Specjalna = sklep); oczekiwana stara cena, podgląd
 POST /api/montaz           # montaż zestawu: RW składników + PW zestawu po cenie z RW (przycisk „Zmontuj z K4”)
+                           # rozmontowanie: true = RW zestawu + PW składników (zwroty Allegro); mozliwosci "rozmontowanie"
 POST /api/towar/wariant    # wariant U/P jako kopia kartoteki bazy (zwroty Allegro); mozliwosci "wariant"
 POST /api/kfs              # korekta FS (zwroty Allegro); mozliwosci "kfs"; karta obowiązkowa (bez niej Sfera wpisuje gotówkę)
 POST /api/rw-sierota       # RW automatu kompletacji bez PW: usunięcie całego RW albo wybranych linii (scripts/rw-sieroty.js)

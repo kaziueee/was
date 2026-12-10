@@ -45,12 +45,20 @@ function opisAkcji(w) {
   const towary = (w.towary_json ? JSON.parse(w.towary_json) : []).filter((t) => decyzje[t.tw_id]?.status !== 'ok');
   // Na wózku = KAŻDY towar zwrotu leży na wózku w obiegu (prawda z pozycje_wozka, nie własna flaga). Gdy coś
   // już na nim jest, pokazujemy który; przycisk „Odłóż” znika dopiero, gdy leży wszystko.
-  const naWozkach = w.pz_numer ? towary.map((t) => wozki.wozekPozycji(t.tw_id, w.pz_numer)) : [];
+  // Pozycje wózka = towary z PZ zwrotu + składniki zestawów rozmontowanych z karty (leżą pod numerem PW rozmontowania).
+  const wozekPozycje = [
+    ...(w.pz_numer ? towary.map((t) => ({ tw_id: t.tw_id, dok: w.pz_numer })) : []),
+    ...Object.values(decyzje).filter((d) => d.rodzaj === 'ROZM' && d.status === 'ok' && d.pw)
+      .flatMap((d) => (d.skladniki || []).map((s) => ({ tw_id: s.tw_id, dok: d.pw }))),
+  ];
+  const naWozkach = wozekPozycje.map((p) => wozki.wozekPozycji(p.tw_id, p.dok));
   const aktywny = wozki.aktywnyWozek();
   return {
     refund_status: w.refund_status, refund_blad: w.refund_blad, kwota: w.kwota, waluta: w.waluta,
     kfs_status: w.kfs_status, kfs_numer: w.kfs_numer, kfs_blad: w.kfs_blad, pz_numer: w.pz_numer || null,
     towary: towary.map((t) => t.tw_id), decyzje,
+    // co „Odłóż na wózek” wysyła: [{tw_id, dok}] bez tego, co już leży na wózku (zestaw przed rozmontowaniem front odsiewa)
+    wozek_pozycje: wozekPozycje.filter((p, i) => !naWozkach[i]),
     claims: w.claims_json ? JSON.parse(w.claims_json) : [], kto: w.kto, utworzono: w.utworzono,
     wozek: naWozkach.find(Boolean) || null,
     na_wozku: naWozkach.length > 0 && naWozkach.every(Boolean),

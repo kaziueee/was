@@ -1257,7 +1257,7 @@ namespace GtBridge.Services
         public Task<MontazResponse> ZmontujAsync(MontazRequest request)
         {
             var klucz = request.Klucz?.Trim() ?? "";
-            var etykieta = $"MONTAZ zestaw={request.ZestawId} x{request.Ilosc} mag={request.MagazynId} skladnikow={request.Skladniki.Count} [{klucz}]"
+            var etykieta = $"{(request.Rozmontowanie ? "ROZMONTOWANIE" : "MONTAZ")} zestaw={request.ZestawId} x{request.Ilosc} mag={request.MagazynId} skladnikow={request.Skladniki.Count} [{klucz}]"
                 + (request.Podglad ? " [PODGLAD]" : "");
             var zegar = Stopwatch.StartNew();
             Dziennik.Zapisz("montaz", $"START {etykieta}");
@@ -1274,7 +1274,10 @@ namespace GtBridge.Services
                 {
                     if (s.TwId <= 0 || s.Ilosc <= 0) throw new OdmowaMontazu($"Zly skladnik: tw_Id={s.TwId} ilosc={s.Ilosc}.");
                     if (s.TwId == request.ZestawId) throw new OdmowaMontazu("Zestaw nie moze byc wlasnym skladnikiem.");
+                    if (s.Waga.HasValue && s.Waga.Value < 0) throw new OdmowaMontazu($"Ujemna waga skladnika tw_Id={s.TwId}.");
                 }
+                if (request.Rozmontowanie && request.Skladniki.Select(s => s.TwId).Distinct().Count() != request.Skladniki.Count)
+                    throw new OdmowaMontazu("Skladnik powtorzony w rozmontowaniu.");
                 string opis = string.IsNullOrWhiteSpace(request.Opis) ? "" : " | " + request.Opis.Trim();
 
                 NaWatkuSta<object?>(() =>
@@ -1288,10 +1291,15 @@ namespace GtBridge.Services
                         staryMagazyn = (int)subiekt.MagazynId;
                         if (staryMagazyn != request.MagazynId) subiekt.MagazynId = request.MagazynId;
 
-                        // 1. RW na skladniki
+                        // 1. RW na skladniki (montaz) albo na zestaw (rozmontowanie)
                         rw = subiekt.Dokumenty.Dodaj(SubiektDokumentRW);
                         if (request.KategoriaId.HasValue) rw.KategoriaId = request.KategoriaId.Value;
-                        foreach (var s in request.Skladniki)
+                        if (request.Rozmontowanie)
+                        {
+                            dynamic poz = rw.Pozycje.Dodaj((long)request.ZestawId);
+                            poz.IloscJm = (double)request.Ilosc;
+                        }
+                        else foreach (var s in request.Skladniki)
                         {
                             dynamic poz = rw.Pozycje.Dodaj((long)s.TwId);
                             poz.IloscJm = (double)s.Ilosc;
@@ -1305,10 +1313,23 @@ namespace GtBridge.Services
                             w.WartoscRw = NaDecimal(rw.WartoscMagazynowa);
                             rw.Zamknij();
                             rw = null;
-                            // PW tylko po to, zeby Sfera przyjela zestaw jako pozycje - bez zapisu.
+                            // PW tylko po to, zeby Sfera przyjela pozycje - bez zapisu.
                             pw = subiekt.Dokumenty.Dodaj(SubiektDokumentPW);
-                            dynamic pozPw = pw.Pozycje.Dodaj((long)request.ZestawId);
-                            pozPw.IloscJm = (double)request.Ilosc;
+                            if (request.Rozmontowanie)
+                            {
+                                var ceny = CenyRozmontowania(w.WartoscRw ?? 0m, request.Skladniki);
+                                for (int i = 0; i < request.Skladniki.Count; i++)
+                                {
+                                    dynamic pozPwR = pw.Pozycje.Dodaj((long)request.Skladniki[i].TwId);
+                                    pozPwR.IloscJm = (double)request.Skladniki[i].Ilosc;
+                                    w.PwPozycje.Add(new Dictionary<string, object?> { ["tw_id"] = request.Skladniki[i].TwId, ["ilosc"] = request.Skladniki[i].Ilosc, ["cena"] = ceny[i] });
+                                }
+                            }
+                            else
+                            {
+                                dynamic pozPw = pw.Pozycje.Dodaj((long)request.ZestawId);
+                                pozPw.IloscJm = (double)request.Ilosc;
+                            }
                             w.Sukces = true;
                             Dziennik.Zapisz("montaz", $"PODGLAD bez zapisu :: {etykieta}");
                             return null;
@@ -1327,15 +1348,29 @@ namespace GtBridge.Services
                         {
                             decimal wartosc = WartoscMagazynowaDokumentu(subiekt, w.RwId.Value);
                             w.WartoscRw = wartosc;
-                            if (wartosc <= 0) throw new OdmowaMontazu($"{w.RwNumer} bez wartosci magazynowej - nie wiem, po ile przyjac zestaw.");
-                            decimal cena = Math.Round(wartosc / request.Ilosc, 2, MidpointRounding.AwayFromZero);
-                            w.CenaPw = cena;
+                            if (wartosc <= 0) throw new OdmowaMontazu($"{w.RwNumer} bez wartosci magazynowej - nie wiem, po ile przyjac {(request.Rozmontowanie ? "skladniki" : "zestaw")}.");
 
                             pw = subiekt.Dokumenty.Dodaj(SubiektDokumentPW);
                             if (request.KategoriaId.HasValue) pw.KategoriaId = request.KategoriaId.Value;
-                            dynamic pozPw = pw.Pozycje.Dodaj((long)request.ZestawId);
-                            pozPw.IloscJm = (double)request.Ilosc;
-                            pozPw.CenaNettoPrzedRabatem = (double)cena;
+                            if (request.Rozmontowanie)
+                            {
+                                var ceny = CenyRozmontowania(wartosc, request.Skladniki);
+                                for (int i = 0; i < request.Skladniki.Count; i++)
+                                {
+                                    dynamic pozPwR = pw.Pozycje.Dodaj((long)request.Skladniki[i].TwId);
+                                    pozPwR.IloscJm = (double)request.Skladniki[i].Ilosc;
+                                    pozPwR.CenaNettoPrzedRabatem = (double)ceny[i];
+                                    w.PwPozycje.Add(new Dictionary<string, object?> { ["tw_id"] = request.Skladniki[i].TwId, ["ilosc"] = request.Skladniki[i].Ilosc, ["cena"] = ceny[i] });
+                                }
+                            }
+                            else
+                            {
+                                decimal cena = Math.Round(wartosc / request.Ilosc, 2, MidpointRounding.AwayFromZero);
+                                w.CenaPw = cena;
+                                dynamic pozPw = pw.Pozycje.Dodaj((long)request.ZestawId);
+                                pozPw.IloscJm = (double)request.Ilosc;
+                                pozPw.CenaNettoPrzedRabatem = (double)cena;
+                            }
                             pw.Uwagi = Utnij($"{klucz}{opis} | do {w.RwNumer}");
                             pw.StatusDokumentu = DokumentStatusWywolany;
                             pw.Zapisz();
@@ -1399,6 +1434,17 @@ namespace GtBridge.Services
                 w.Rodzaj = biznesowy ? "biznesowy" : "techniczny";
                 return Task.FromResult(w);
             }
+        }
+
+        // Rozmontowanie: cena netto 1 szt. kazdego skladnika = wartosc RW x jego udzial (waga x ilosc / suma), do grosza,
+        // najmniej 0,01 (PW z cena 0 zostawiloby skladnik bez kosztu). Wagi to koszt 1 szt. z WMS (srednia dostaw);
+        // gdy ktorejs brakuje - podzial po ilosci. Suma po zaokragleniu moze odejsc od RW o grosze (Subiekt tak samo).
+        internal static List<decimal> CenyRozmontowania(decimal wartosc, IList<MontazSkladnik> skladniki)
+        {
+            bool wagi = skladniki.All(s => (s.Waga ?? 0m) > 0m);
+            decimal Waga(MontazSkladnik s) => wagi ? s.Waga!.Value : 1m;
+            decimal suma = skladniki.Sum(s => Waga(s) * s.Ilosc);
+            return skladniki.Select(s => Math.Max(0.01m, Math.Round(wartosc * Waga(s) / suma, 2, MidpointRounding.AwayFromZero))).ToList();
         }
 
         private static string Utnij(string tekst) => tekst.Length <= UwagiMaks ? tekst : tekst.Substring(0, UwagiMaks);

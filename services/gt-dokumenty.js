@@ -19,6 +19,7 @@ const { MAGAZYNY_ZEWNETRZNE, MAGAZYNY_SKLEPY, MAGAZYN_GT_ID } = require('../conf
 // przydzielZwroty) zostaje bez zmian.
 const rozbicieStanu = require('./rozbicie-stanu');
 const rozlozoneDokumenty = require('./rozlozone-dokumenty');
+const { PREFIKS_ROZMONTOWANIA } = require('./zwroty-allegro-model');
 const { KUBELKI_STREF, PRIORYTET_PRZYDZIALU, przydzielZwroty, przydzielWydaniaSklepu, minimalnyStanOd } = rozbicieStanu;
 
 // Uwagi dokumentu MM (Faza A#3): Node buduje tu cala tresc, ktora most C# wpisuje do
@@ -505,7 +506,7 @@ async function pobierzRozmontowaniaK4(twIds, od) {
   const wynik = new Map();
   if (!twIds || twIds.length === 0) return wynik;
 
-  // 1) ktore PW dotykaja tych towarow i jakich zestawow dotycza
+  // 1) ktore PW (rozmontowania z Subiekta, powiazane z RW) dotykaja tych towarow i jakich zestawow dotycza
   const pary = [];
   const zestawIds = new Set();
   await Promise.all(naCzesci([...new Set(twIds.map(String))], 1000).map(async (paczka) => {
@@ -524,14 +525,45 @@ async function pobierzRozmontowaniaK4(twIds, od) {
       zestawIds.add(r.zestaw_id);
     }
   }));
-  if (!pary.length) return wynik;
 
   // 2) przydzial liczony po CALYM obrazie tych zestawow
-  const przydzial = await przydzielDlaZestawow([...zestawIds], od);
-  for (const p of pary) {
-    const r = przydzial.get(p.pw_nr);
-    if (r) wynik.set(`${p.tw_id}|${p.pw_nr}`, { zestaw_symbol: r.zestaw_symbol, z_zwrotu: r.z_zwrotu });
+  if (pary.length) {
+    const przydzial = await przydzielDlaZestawow([...zestawIds], od);
+    for (const p of pary) {
+      const r = przydzial.get(p.pw_nr);
+      if (r) wynik.set(`${p.tw_id}|${p.pw_nr}`, { zestaw_symbol: r.zestaw_symbol, z_zwrotu: r.z_zwrotu });
+    }
   }
+
+  // 3) rozmontowania zestawow ZE ZWROTU zrobione z karty zwrotu Allegro (most: RW zestawu -> PW skladnikow).
+  // Sfera nie ustawia dok_DoDokId, wiec ROZMONTOWANIE_JOIN ich nie widzi - rozpoznajemy je po kluczu w uwagach.
+  // Zawsze "ze zwrotu": WMS robi je wylacznie dla zestawu, ktory wrocil na KFS i ma isc na wozek.
+  for (const p of await pwRozmontowanZwrotow(twIds, od)) {
+    wynik.set(`${p.tw_id}|${p.pw_nr}`, { zestaw_symbol: null, z_zwrotu: true });
+  }
+  return wynik;
+}
+
+// PW skladnikow z rozmontowania zwrotu przez WMS (klucz PREFIKS_ROZMONTOWANIA w uwagach). twIds = null -> wszystkie.
+async function pwRozmontowanZwrotow(twIds, od) {
+  const ids = twIds ? [...new Set(twIds.map(String))] : [null];
+  const wynik = [];
+  await Promise.all(naCzesci(ids, 1000).map(async (paczka) => {
+    const parametry = { pwTyp: PW_TYP, mag: MAG_K4, od, klucz: `${PREFIKS_ROZMONTOWANIA}%`, rodzaj: TW_RODZAJ_TOWAR };
+    const filtr = twIds
+      ? `AND o.ob_TowId IN (${paczka.map((id, i) => { parametry[`t${i}`] = Number(id); return `@t${i}`; }).join(', ')})`
+      : '';
+    const { recordset } = await query(`
+      SELECT DISTINCT o.ob_TowId AS tw_id, pw.dok_NrPelny AS pw_nr, t.tw_Symbol AS symbol, t.tw_Nazwa AS nazwa,
+             t.tw_PodstKodKresk AS ean, t.tw_Pole1 AS lok_gt
+      FROM dok__Dokument pw
+      JOIN dok_Pozycja o ON o.ob_DokMagId = pw.dok_Id
+      JOIN tw__Towar t ON t.tw_Id = o.ob_TowId AND t.tw_Rodzaj = @rodzaj
+      WHERE pw.dok_Typ = @pwTyp AND o.ob_MagId = @mag AND pw.dok_DataWyst >= @od
+        AND pw.dok_Uwagi LIKE @klucz ${filtr}
+    `, parametry);
+    for (const r of recordset) wynik.push({ ...r, pw_nr: String(r.pw_nr).trim() });
+  }));
   return wynik;
 }
 
@@ -613,9 +645,18 @@ async function pobierzTowaryZeZwrotamiK4() {
     })(),
   ]);
 
+  // skladniki zestawow rozmontowanych z karty zwrotu Allegro (PW z kluczem - patrz pwRozmontowanZwrotow)
+  const zKarty = (await pwRozmontowanZwrotow(null, od)).map((r) => ({
+    artykul_gt_id: String(r.tw_id),
+    symbol: r.symbol ? String(r.symbol).trim() : null,
+    nazwa: r.nazwa ? String(r.nazwa).trim() : null,
+    ean: r.ean ? String(r.ean).trim() : null,
+    lok_gt: r.lok_gt ? String(r.lok_gt).trim() : null,
+  }));
+
   // dedup po artykule - SKU moze miec i zwykly zwrot, i rozmontowanie
   const poId = new Map();
-  for (const k of [...zwykle, ...zRozmontowan]) if (!poId.has(k.artykul_gt_id)) poId.set(k.artykul_gt_id, k);
+  for (const k of [...zwykle, ...zRozmontowan, ...zKarty]) if (!poId.has(k.artykul_gt_id)) poId.set(k.artykul_gt_id, k);
   return [...poId.values()];
 }
 

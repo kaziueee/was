@@ -103,6 +103,7 @@ router.post('/:konto/:id/kfs', tylkoBiuro, async (req, res) => {
 // GET  /:konto/:id/decyzja/:tw  — okno: baza, oba warianty (istnieją? podpowiedź ceny), koszt i VAT do marży.
 // POST /:konto/:id/wariant {tw_id, sufiks: 'U'|'P', cena}  — towar-wariant + RW/PW + zamknięcie strefy zwrotu.
 // POST /:konto/:id/reklamacja {tw_id}                        — MM K4 → K4R.
+// POST /:konto/:id/rozmontuj {tw_id}                         — zestaw: RW zestawu → PW składników (składniki na wózek).
 // Błąd oddaje też `kroki` — co zdążyło się zrobić (zasada: zawsze wyraźny sukces albo błąd z przyczyną).
 const decyzje = require('../services/zwroty-allegro-decyzje');
 const zKrokami = (res, e) => res.status(e.wms ? e.status : 502).json({ blad: e.message, ...(e.dane || {}) });
@@ -119,6 +120,11 @@ router.post('/:konto/:id/wariant', tylkoBiuro, async (req, res) => {
 router.post('/:konto/:id/reklamacja', tylkoBiuro, async (req, res) => {
   try {
     res.json(await decyzje.reklamacja(String(req.params.konto).toUpperCase(), req.params.id, { twId: Number(req.body?.tw_id), kto: req.uzytkownik?.imie || null }));
+  } catch (e) { zKrokami(res, e); }
+});
+router.post('/:konto/:id/rozmontuj', tylkoBiuro, async (req, res) => {
+  try {
+    res.json(await decyzje.rozmontuj(String(req.params.konto).toUpperCase(), req.params.id, { twId: Number(req.body?.tw_id), kto: req.uzytkownik?.imie || null }));
   } catch (e) { zKrokami(res, e); }
 });
 

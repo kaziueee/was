@@ -201,6 +201,7 @@ function dopasujPozycje(itemsZwrotu, lineItems, pozycjeFs) {
       fs: fs ? {
         ob_id: fs.ob_id, tw_id: fs.tw_id, symbol: fs.symbol, nazwa: fs.nazwa, lp: fs.lp,
         ilosc: Number(fs.ilosc) || 0, skorygowano: Number(fs.skorygowano) || 0,
+        rodzaj: fs.tw_rodzaj == null ? null : Number(fs.tw_rodzaj),   // 8 = zestaw: na wózek dopiero po rozmontowaniu
       } : null,
       dopasowanie,
     };
@@ -634,6 +635,12 @@ function podpowiedzCenyWariantu(specjalnaBazy, sufiks) {
 // Klucz montażu (RW bazy → PW wariantu) w uwagach dokumentów — po nim szukamy dokumentów, gdy most nie odpowie.
 const kluczWariantu = (zwrotId, twId) => `WMS-MONTAZ:wariant-${String(zwrotId).slice(0, 12)}-${Number(twId)}`;
 
+// Rozmontowanie zestawu ze zwrotu (RW zestawu → PW składników przez most). Ten przedrostek w uwagach PW mówi
+// WMS-owi, że składniki leżą na wózku zwrotów (gt-dokumenty: kubełek „zwrot”, nie „przyjęcie wewnętrzne”) —
+// powiązania PW → RW (dok_DoDokId), po którym rozpoznajemy rozmontowania z Subiekta, Sfera ustawić nie pozwala.
+const PREFIKS_ROZMONTOWANIA = 'WMS-MONTAZ:rozm-';
+const kluczRozmontowania = (zwrotId, twId) => `${PREFIKS_ROZMONTOWANIA}${String(zwrotId).slice(0, 12)}-${Number(twId)}`;
+
 // Ile sztuk tego towaru z PZ zwrotu jeszcze „leży w strefie zwrotów” (nie rozłożone, nie zamienione, nie na K4R).
 // Decyzja (U/P/K4R) zamyka kubełek zwrotu, więc wolno ją podjąć tylko na nierozłożonej reszcie — towar rozłożony
 // na półkę zmienia się z karty produktu, inaczej WMS zdjąłby go z półki, nie ze strefy.
@@ -673,4 +680,5 @@ module.exports = {
   kandydaciKodu, wygladaNaNumerZwrotu, dopasujPozycje, kwotyZwrotu, zwrotyWplat, oczekiwanaKarta, kartaZwrotu, skrotZwrotu,
   dostawaNaFs, dataDoreczenia, listyDoSledzenia, planObslugi, uwagiKfs, kluczKfs, commandIdZwrotu, PRZYCZYNA_ZWROT_TOWARU,
   WARIANTY, symbolWariantu, nazwaWariantu, podpowiedzCenyWariantu, kluczWariantu, resztaDoDecyzji,
+  PREFIKS_ROZMONTOWANIA, kluczRozmontowania,
 };

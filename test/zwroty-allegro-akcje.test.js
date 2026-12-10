@@ -184,6 +184,34 @@ test('po KFS: PZ i towary zapamiętane, „Odłóż” celuje w aktywny wózek, 
   assert.strictEqual(a.wozek.etykieta, 'Wózek 3');
 });
 
+test('zestaw rozmontowany: na wózek idą składniki z PW rozmontowania, zestaw wypada', () => {
+  db.prepare(`INSERT INTO zwroty_allegro (zwrot_id, konto, kfs_status, pz_numer, towary_json, decyzje_json) VALUES ('r1', 'EKAJTEK', 'ok', 'PZ 90/2026', ?, ?)`)
+    .run(JSON.stringify([{ tw_id: 500, symbol: 'ZEST1Z3', ilosc: 1 }, { tw_id: 501, symbol: 'ZWYKLY', ilosc: 1 }]), JSON.stringify({}));
+  let a = A.opisAkcji(A.wiersz('r1'));
+  assert.deepStrictEqual(a.wozek_pozycje, [{ tw_id: 500, dok: 'PZ 90/2026' }, { tw_id: 501, dok: 'PZ 90/2026' }]);
+  db.prepare('UPDATE zwroty_allegro SET decyzje_json = ? WHERE zwrot_id = ?').run(JSON.stringify({
+    500: { rodzaj: 'ROZM', status: 'ok', rw: 'RW 9/2026', pw: 'PW 9/2026', skladniki: [{ tw_id: 600, symbol: 'A', ilosc: 1 }, { tw_id: 601, symbol: 'B', ilosc: 5 }] },
+  }), 'r1');
+  a = A.opisAkcji(A.wiersz('r1'));
+  assert.deepStrictEqual(a.towary, [501]);
+  assert.deepStrictEqual(a.wozek_pozycje, [{ tw_id: 501, dok: 'PZ 90/2026' }, { tw_id: 600, dok: 'PW 9/2026' }, { tw_id: 601, dok: 'PW 9/2026' }]);
+  assert.strictEqual(a.na_wozku, false);
+  const w = db.prepare("INSERT INTO wozki (numer, status) VALUES (7, 'otwarty')").run().lastInsertRowid;
+  for (const [tw, dok] of [['501', 'PZ 90/2026'], ['600', 'PW 9/2026'], ['601', 'PW 9/2026']]) {
+    db.prepare('INSERT INTO pozycje_wozka (wozek_id, artykul_gt_id, zrodlo_dok) VALUES (?, ?, ?)').run(w, tw, dok);
+  }
+  a = A.opisAkcji(A.wiersz('r1'));
+  assert.strictEqual(a.na_wozku, true);
+  assert.deepStrictEqual(a.wozek_pozycje, []);
+});
+
+test('klucz rozmontowania zaczyna się od przedrostka, po którym gt-dokumenty rozpoznaje PW zwrotu', () => {
+  const k = M.kluczRozmontowania('a3b0c1d2-e5f6-7788-99aa-bbccddeeff00', 77);
+  assert.ok(k.startsWith(M.PREFIKS_ROZMONTOWANIA) && k.startsWith('WMS-MONTAZ:'));
+  assert.strictEqual(k, 'WMS-MONTAZ:rozm-a3b0c1d2-e5f-77');
+  assert.ok(!M.kluczWariantu('x', 1).startsWith(M.PREFIKS_ROZMONTOWANIA));
+});
+
 test('„tylko zwrot”: KFS wystawiona ręcznie → zwrot + prowizja bez KFS, istniejąca KFS i jej PZ zapisane', async () => {
   reset('zt1');
   const gt = { ...GT, pozycje: GT.pozycje.map((x) => ({ ...x, skorygowano: 1 })),

@@ -297,7 +297,7 @@ function zaHtmlAkcji(k) {
       + `<span class="za-szary"> · ${zaEsc(a.kto || '')}</span>`
       + (a.kfs_status === 'blad' ? ` <button type="button" class="btn btn-small" data-za="kfs" ${dane}>Ponów KFS</button>` : '')
       + (pobranieDoZrobienia && a.kfs_status !== 'blad' ? `<div>${btnPobranie()}</div>` : '')
-      + zaHtmlWozek(a, dane)
+      + zaHtmlWozek(k, a, dane)
       + zaHtmlDecyzje(k, a, dane)
       + `</div>`;
   }
@@ -313,22 +313,29 @@ function zaHtmlAkcji(k) {
 // „Odłóż na wózek N” — towar zwrotu (PZ z KFS) na aktywny otwarty wózek albo nowy, bez wchodzenia na
 // zakładkę „Do rozłożenia” (prośba usera 08.12). Ta sama trasa co tam (POST /api/zwroty/wozki), więc numery,
 // rozkładanie na Zebrze i kontrola, czy pozycja jest jeszcze do rozłożenia, zostają w jednym miejscu.
-function zaHtmlWozek(a, dane) {
+// Zestaw (rodzaj 8) nie ma miejsca na półce, więc na wózek idą jego składniki — po „Rozmontuj na składniki” (prośba usera
+// 10.12). Do tego czasu przycisk odkłada resztę towarów, a przy zestawie stoi podpowiedź.
+function zaHtmlWozek(k, a, dane) {
   if (a.kfs_status !== 'ok') return '';
-  if (a.pz_numer && !(a.towary || []).length && Object.keys(a.decyzje || {}).length) return '';   // wszystko poszło na U/P/K4R
   if (a.na_wozku) return `<div class="za-wozek">Towar na wózku: <strong>${zaEsc(a.wozek?.etykieta || '')}</strong></div>`;
-  if (!a.pz_numer || !(a.towary || []).length) return '<div class="za-wozek za-szary">PZ zwrotu jeszcze nie widać — odłóż z zakładki „Do rozłożenia”.</div>';
+  if (!a.pz_numer) return '<div class="za-wozek za-szary">PZ zwrotu jeszcze nie widać — odłóż z zakładki „Do rozłożenia”.</div>';
+  const zestawy = new Set(k.pozycje.filter((p) => p.fs?.rodzaj === 8).map((p) => Number(p.fs.tw_id)));
+  const czeka = (a.towary || []).filter((tw) => zestawy.has(Number(tw)));
+  const pozycje = (a.wozek_pozycje || []).filter((p) => !(zestawy.has(Number(p.tw_id)) && p.dok === a.pz_numer));
+  const uwaga = czeka.length ? `<div class="za-szary">Zestaw nie trafi na wózek w całości — najpierw „Rozmontuj na składniki” niżej, potem odłożysz składniki.</div>` : '';
+  if (!pozycje.length) return uwaga ? `<div class="za-wozek">${uwaga}</div>` : '';
   const cel = a.wozek_cel || {};
+  const dokumenty = [...new Set(pozycje.map((p) => p.dok))].join(', ');
   return `<div class="za-wozek">${a.wozek ? `Część na ${zaEsc(a.wozek.etykieta)}. ` : ''}`
-    + `<button type="button" class="btn btn-primary btn-small" data-za="wozek" ${dane} data-pz="${zaEsc(a.pz_numer)}"`
-    + ` data-towary="${zaEsc((a.towary || []).join(','))}" data-wozek="${cel.nowy ? '' : zaEsc(cel.id)}">`
+    + `<button type="button" class="btn btn-primary btn-small" data-za="wozek" ${dane}`
+    + ` data-pozycje="${zaEsc(JSON.stringify(pozycje))}" data-wozek="${cel.nowy ? '' : zaEsc(cel.id)}">`
     + `Odłóż na ${cel.nowy ? 'nowy ' : ''}wózek ${zaEsc(cel.numer)}</button>`
-    + ` <span class="za-szary">${zaEsc(a.pz_numer)}</span></div>`;
+    + ` <span class="za-szary">${zaEsc(dokumenty)}</span>${uwaga}</div>`;
 }
 
 async function zaOdlozNaWozek(b) {
   b.disabled = true; b.textContent = 'Odkładam…';
-  const body = { pozycje: String(b.dataset.towary).split(',').filter(Boolean).map((tw) => ({ artykul_gt_id: tw, zrodlo_dok: b.dataset.pz })) };
+  const body = { pozycje: JSON.parse(b.dataset.pozycje || '[]').map((p) => ({ artykul_gt_id: String(p.tw_id), zrodlo_dok: p.dok })) };
   if (b.dataset.wozek) body.wozek_id = Number(b.dataset.wozek);
   try {
     const r = await api('/api/zwroty/wozki', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -445,7 +452,7 @@ async function zaWykonaj() {
       + (r.kfs && !r.uwaga ? `<p class="komunikat ok">KFS: ${zaEsc(r.kfs.numer)}${r.kfs.juz_byla ? ' (wystawiona wcześniej)' : ''}</p>`
         : r.uwaga || !r.refund ? (r.uwaga ? `<p class="komunikat blad">${zaEsc(r.uwaga)}</p>` : '')
         : '<p class="komunikat blad">KFS nie powstała.</p>')
-      + (r.akcja ? zaHtmlWozek(r.akcja, `data-konto="${zaEsc(o.konto)}" data-id="${zaEsc(o.id)}"`) : '');
+      + (r.akcja ? zaHtmlWozek(o.karta || { pozycje: [] }, r.akcja, `data-konto="${zaEsc(o.konto)}" data-id="${zaEsc(o.id)}"`) : '');
   } catch (e) {
     el('za-okno-tresc').innerHTML = `<p class="komunikat blad">${zaEsc(e.message)}</p>`;
   }
@@ -493,6 +500,7 @@ const ZA_DEC = {
   U: { przycisk: 'Uszkodzony → U', tytul: 'uszkodzony → wariant U' },
   P: { przycisk: 'Poprezentacyjny → P', tytul: 'poprezentacyjny → wariant P' },
   K4R: { przycisk: 'Reklamacja → K4R', tytul: 'reklamacja → magazyn K4R' },
+  ROZM: { przycisk: 'Rozmontuj na składniki', tytul: 'rozmontowanie zestawu na składniki', zestaw: true },
 };
 let zaDec = null;   // { konto, id, tw, rodzaj, plan, gotowe }
 
@@ -504,15 +512,17 @@ function zaHtmlDecyzje(k, a, dane) {
     const sym = `<span class="za-sym">${zaEsc(p.fs.symbol || '')}</span>`;
     if (d && d.status === 'ok') {
       const co = d.rodzaj === 'K4R' ? `reklamacja → K4R${d.mm ? ` · ${zaEsc(d.mm)}` : ' · MM w kolejce'}`
+        : d.rodzaj === 'ROZM' ? `rozmontowany · ${zaEsc(d.rw || '')} → ${zaEsc(d.pw || '')} · ${(d.skladniki || []).map((x) => `${zaEsc(x.symbol)} ×${x.ilosc}`).join(', ')} · składniki odłóż na wózek`
         : `${zaEsc(d.wariant?.symbol || d.rodzaj)} · ${zaEsc(d.rw || '')} → ${zaEsc(d.pw || '')} · Specjalna ${zaKw(d.cena)} zł · rozłóż Zebrą z „Przyjęć wewnętrznych”`;
       return `<div class="za-dec-wiersz">${sym} <span class="badge badge-ok">zrobione</span> ${co}</div>`;
     }
+    const rodzaje = Object.keys(ZA_DEC).filter((r) => !!ZA_DEC[r].zestaw === (p.fs.rodzaj === 8));
     return `<div class="za-dec-wiersz">${sym} `
-      + Object.keys(ZA_DEC).map((r) => `<button type="button" class="btn btn-small" data-za="decyzja" ${dane} data-tw="${tw}" data-rodzaj="${r}">${ZA_DEC[r].przycisk}</button>`).join(' ')
+      + rodzaje.map((r) => `<button type="button" class="btn btn-small" data-za="decyzja" ${dane} data-tw="${tw}" data-rodzaj="${r}">${ZA_DEC[r].przycisk}</button>`).join(' ')
       + (d && d.status === 'blad' ? `<div class="za-wada">Poprzednia próba (${zaEsc(ZA_DEC[d.rodzaj]?.tytul || d.rodzaj || '')}): ${zaEsc(d.blad || '')}</div>` : '')
       + `</div>`;
   }).join('');
-  return wiersze ? `<div class="za-decyzje"><div class="za-szary">Nie wraca na półkę? Wybierz przy towarze:</div>${wiersze}</div>` : '';
+  return wiersze ? `<div class="za-decyzje"><div class="za-szary">Nie wraca na półkę albo to zestaw? Wybierz przy towarze:</div>${wiersze}</div>` : '';
 }
 
 function zaZamknijDecyzje() { el('za-dec').classList.add('hidden'); zaDec = null; }
@@ -523,7 +533,7 @@ async function zaOtworzDecyzje(konto, id, tw, rodzaj) {
   el('za-dec').classList.remove('hidden');
   el('za-dec-tytul').textContent = ZA_DEC[rodzaj].tytul;
   el('za-dec-ok').disabled = true;
-  el('za-dec-ok').textContent = rodzaj === 'K4R' ? 'Przenieś na K4R' : `Utwórz ${rodzaj} i przenieś (RW/PW)`;
+  el('za-dec-ok').textContent = rodzaj === 'K4R' ? 'Przenieś na K4R' : rodzaj === 'ROZM' ? 'Rozmontuj (RW/PW)' : `Utwórz ${rodzaj} i przenieś (RW/PW)`;
   el('za-dec-tresc').innerHTML = '<p class="hint">Sprawdzam w Subiekcie…</p>';
   try {
     const p = await api(`/api/zwroty-allegro/${encodeURIComponent(konto)}/${encodeURIComponent(id)}/decyzja/${tw}`);
@@ -553,6 +563,13 @@ function zaRenderDecyzje() {
     + `<dt>Ilość</dt><dd>${t.ilosc} szt. <span class="za-szary">(K4: stan ${p.baza.stan}, rezerwacje ${p.baza.rez})</span></dd>`;
   if (o.rodzaj === 'K4R') {
     html += `<dt>Dokument</dt><dd>MM K4 → K4R, ze strefy zwrotów (${zaEsc(p.pz)})</dd></dl>`;
+  } else if (o.rodzaj === 'ROZM') {
+    if (!p.zestaw) blokady.push('To nie jest zestaw.');
+    else if (!p.most_rozmontowanie) blokady.push('Most GT nie umie jeszcze rozmontowywać zestawów — potrzebna nowa wersja mostu.');
+    html += `<dt>Składniki</dt><dd>${(p.skladniki || []).map((x) => `${zaEsc(x.symbol)} — ${zaEsc(x.nazwa)} <strong>×${x.ilosc}</strong>`
+      + (x.koszt ? ` <span class="za-szary">· koszt ${zaKw(x.koszt)} zł</span>` : '')).join('<br>') || '—'}</dd>`
+      + `<dt>Dokumenty</dt><dd>RW ${zaEsc(t.symbol)} −${t.ilosc} → PW składników (K4, wartość z RW rozdzielona wg kosztu składników)</dd>`
+      + `<dt>Potem</dt><dd>składniki w strefie zwrotów — „Odłóż na wózek” w karcie zwrotu</dd></dl>`;
   } else {
     const w = p.warianty[o.rodzaj];
     if (!p.most_wariant) blokady.push('Most GT nie umie jeszcze zakładać wariantów — potrzebna nowa wersja mostu.');
@@ -579,10 +596,10 @@ async function zaWykonajDecyzje() {
   const o = zaDec; if (!o) return;
   if (o.gotowe) { zaZamknijDecyzje(); return; }
   const body = { tw_id: o.tw };
-  if (o.rodzaj !== 'K4R') { body.sufiks = o.rodzaj; body.cena = el('za-dec-cena')?.value; }
+  if (o.rodzaj === 'U' || o.rodzaj === 'P') { body.sufiks = o.rodzaj; body.cena = el('za-dec-cena')?.value; }
   el('za-dec-ok').disabled = true;
   el('za-dec-ok').textContent = 'Robię…';
-  const sciezka = o.rodzaj === 'K4R' ? 'reklamacja' : 'wariant';
+  const sciezka = o.rodzaj === 'K4R' ? 'reklamacja' : o.rodzaj === 'ROZM' ? 'rozmontuj' : 'wariant';
   try {
     const r = await api(`/api/zwroty-allegro/${encodeURIComponent(o.konto)}/${encodeURIComponent(o.id)}/${sciezka}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),

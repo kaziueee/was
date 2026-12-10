@@ -179,7 +179,22 @@ async function wykonajMM(id, ruchy, kto) {
       awarie.blad('przywozka', `MM ruchu #${r.ruchId} (przywozka #${id}): ${e.message}`);
     }
   }
+  await domknijZNumerem(id);
   return stanMM(id);
+}
+
+// Ruch, ktory odpadl wczesniej w petli (przywozka #36, 10.12: timeout GT przy szukaniu duplikatu), a numer MM
+// dostal od pozniejszego wywolania tej samej grupy, zostalby 'pending' ze starym bledem na zawsze - job ponawiania
+// przywozek nie rusza, a "Ponow" bierze tylko ruchy bez numeru. Drugi przebieg nie pyta mostu (numer juz jest),
+// tylko konczy ruch jak kazdy udany (status 'ok', blad_opis = NULL).
+async function domknijZNumerem(id) {
+  for (const r of ruchyPrzywozki(id).filter((x) => x.dok_gt_numer && x.status === 'pending')) {
+    try {
+      await wykonajRuchGT(r.id);
+    } catch (e) {
+      awarie.blad('przywozka', `Domkniecie ruchu #${r.id} z MM ${r.dok_gt_numer} (przywozka #${id}): ${e.message}`);
+    }
+  }
 }
 
 function ruchyPrzywozki(id) {
@@ -215,7 +230,10 @@ async function ponow(id, kto) {
   wTokuPrzywozki.add(n.id);
   try {
     const doWyslania = ruchyPrzywozki(n.id).filter((r) => !r.dok_gt_numer);
-    if (!doWyslania.length) return { id: n.id, ...stanMM(n.id) };
+    if (!doWyslania.length) {
+      await domknijZNumerem(n.id);
+      return { id: n.id, ...stanMM(n.id) };
+    }
     db.prepare(`UPDATE ruchy SET status = 'pending', mm_odmowy = 0 WHERE mm_grupa = ? AND dok_gt_numer IS NULL AND status = 'wstrzymany'`)
       .run(M.grupaPrzywozki(n.id));
     wyczyscPauzeGrupy(M.grupaPrzywozki(n.id));

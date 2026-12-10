@@ -140,7 +140,8 @@ async function zwrotNieodebranej(konto, zamowienie) {
     const t = await allegro.api(konto, `/order/carriers/${encodeURIComponent(p.carrierId)}/tracking`, { ...OPCJE_PUB, query: { waybill: p.waybill } }).catch(() => null);
     const st = (t?.waybills || []).find((w) => w.waybill === p.waybill)?.trackingDetails?.statuses;
     const o = st ? M.ocenSledzenie(st) : null;
-    if (o && (o.stan === 'wrocila' || (o.stan === 'zwrocona' && ocena.stan !== 'wrocila'))) ocena = o;
+    if (o && (o.stan === 'wrocila' || (o.stan === 'zwrocona' && ocena.stan !== 'wrocila')
+      || (o.stan === 'doreczona' && ocena.stan === 'w_drodze'))) ocena = o;   // doręczona = klient mógł odesłać sam (720127)
   }
   const maZwrot = await allegro.api(konto, '/order/customer-returns', { ...OPCJE, query: { orderId: zamowienie.id, limit: 5 } })
     .then((j) => zwrotyZ(j).length > 0).catch(() => false);
@@ -153,7 +154,7 @@ function skrotZWiersza(w) {
   try { pozycje = JSON.parse(w.pozycje_json || '[]'); } catch { /* pusto */ }
   const rynek = Object.entries(M.RYNKI).find(([, kod]) => kod === w.rynek)?.[0] || 'allegro-pl';
   return M.skrotZwrotu(w.konto, {
-    id: M.idNieodebranej(w.zamowienie_id), rodzaj: 'nieodebrana', createdAt: w.zwrocona, dostarczony: w.wrocila || w.u_nas_kiedy || null,
+    id: M.idNieodebranej(w.zamowienie_id), rodzaj: 'nieodebrana', createdAt: w.zwrocona || null, sledzenie: w.stan, dostarczony: w.wrocila || w.u_nas_kiedy || null,
     status: w.stan === 'wrocila' || w.u_nas_kiedy ? 'DELIVERED' : 'NIEODEBRANA_WRACA', marketplaceId: rynek, buyer: { login: w.login },
     items: pozycje.map((x) => ({ name: x.nazwa, quantity: x.ilosc, reason: { type: 'NIEODEBRANA' } })),
     parcels: [{ waybill: w.waybill, carrierId: w.przewoznik }],
@@ -215,16 +216,26 @@ async function zwrotPoId(konto, id) {
 
 // FS po payment.id (dok_Uwagi — tak zapisuje ją integracja), pozycje z ceną w walucie FS i to, ile z każdej
 // pozycji zdjęły już KFS (pozycja KFS → ob_DoId = pozycja FS, ob_Znak -1). Wyjątek = GT nie odpowiada.
-async function daneGt(paymentId) {
+async function daneGt(paymentId, symbole = []) {
   if (!paymentId) return { fs: null, pozycje: [], kfs: [] };
   const fsy = await q(`
-    SELECT TOP 2 d.dok_Id id, d.dok_NrPelny numer, d.dok_DataWyst data, d.dok_Waluta waluta,
+    SELECT TOP 10 d.dok_Id id, d.dok_NrPelny numer, d.dok_DataWyst data, d.dok_Waluta waluta,
            d.dok_KartaId karta_id, fp.fp_Nazwa karta_nazwa, zk.dok_NrPelny zk_numer, zk.dok_NrPelnyOryg zk_oryg
     FROM dok__Dokument d LEFT JOIN sl_FormaPlatnosci fp ON fp.fp_Id = d.dok_KartaId
     LEFT JOIN dok__Dokument zk ON zk.dok_Id = d.dok_DoDokId AND zk.dok_Typ = 16
     WHERE d.dok_Typ = 2 AND d.dok_Uwagi = @p
     ORDER BY d.dok_Id`, { p: String(paymentId) });
-  const fs = fsy[0] || null;
+  // Jedna płatność potrafi opłacić kilka zamówień (N3OY 09.12: 2 ZK, 2 FS). Wtedy FS tego zamówienia = ta, na której są
+  // jego towary; dopiero gdy towary nie rozstrzygają, zostaje najstarsza z ostrzeżeniem.
+  let fs = fsy[0] || null;
+  let fsWiecej = fsy.length > 1;
+  if (fsWiecej && symbole.length) {
+    const ids = fsy.map((f) => Number(f.id)).filter(Number.isInteger);
+    const poz = await q(`SELECT o.ob_DokHanId fs, t.tw_Symbol symbol FROM dok_Pozycja o JOIN tw__Towar t ON t.tw_Id = o.ob_TowId
+      WHERE o.ob_DokHanId IN (${ids.join(',')})`);
+    const wybrana = M.fsDlaTowarow(fsy, poz, symbole);
+    if (wybrana) { fs = wybrana; fsWiecej = false; }
+  }
   if (!fs) return { fs: null, pozycje: [], kfs: [] };
   const [pozycje, kfs] = await Promise.all([
     q(`
@@ -249,7 +260,7 @@ async function daneGt(paymentId) {
   return {
     zk,
     fs: { ...fs, data: fs.data ? new Date(fs.data).toISOString().slice(0, 10) : null },
-    fs_wiecej: fsy.length > 1,
+    fs_wiecej: fsWiecej,
     pozycje,
     kfs: kfs.map((k) => ({ ...k, data: k.data ? new Date(k.data).toISOString().slice(0, 10) : null })),
   };
@@ -300,20 +311,19 @@ async function karta(konto, zwrot) {
   let gt = null;
   const pobranieNieodebrane = zwrot?.rodzaj === 'nieodebrana' && zamowienie?.payment?.type === 'CASH_ON_DELIVERY';
   const [gtWynik, prowizja] = await Promise.all([
-    daneGt(zamowienie?.payment?.id).catch((e) => { console.warn('[zwroty-allegro] GT:', e.message); return null; }),
+    daneGt(zamowienie?.payment?.id, M.symboleZamowienia(zamowienie)).catch((e) => { console.warn('[zwroty-allegro] GT:', e.message); return null; }),
     pobranieNieodebrane ? wnioskiProwizji(konto, zamowienie) : Promise.resolve(null),
   ]);
   gt = gtWynik;
   return M.kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony, prowizja });
 }
 
-// „Paczka jest u nas” (Zebra / desktop): tylko nieodebrana, którą śledzenie pokazuje jako zwróconą do nadawcy.
+// „Paczka jest u nas” (Zebra / desktop): paczka do zamówienia bez zwrotu w Allegro, którą człowiek ma w ręku —
+// nieodebrana albo odesłana przez klienta bez zgłoszenia (śledzenie nie zawsze to pokazuje, 10.12).
 async function oznaczUNas(konto, id, kto) {
   if (!M.czyNieodebrana(id)) throw Object.assign(new Error('To nie jest paczka nieodebrana'), { status: 400, wms: true });
   const zwrot = await zwrotPoId(konto, id);
-  if (zwrot.status === 'NIEODEBRANA_BRAK') {
-    throw Object.assign(new Error('Śledzenie tej paczki nie pokazuje zwrotu do nadawcy — nie oznaczam. Sprawdź numer zamówienia na naklejce.'), { status: 409, wms: true });
-  }
+  if (zwrot.ma_zwrot) throw Object.assign(new Error('Do tego zamówienia jest zwrot klienta w Allegro — obsłuż go zamiast paczki.'), { status: 409, wms: true });
   const juz = paczki.uNas(konto, zwrot.orderId);
   if (zwrot.status !== 'DELIVERED' || !juz) paczki.oznaczUNas(konto, zwrot.orderId, kto);
   return { zwrot: await zwrotPoId(konto, id), juz_bylo: !!juz || zwrot.status === 'DELIVERED' };

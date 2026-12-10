@@ -224,7 +224,7 @@ function zaHtmlKarty(k) {
     : (k.kfs.length ? k.kfs.map((x) => `${zaEsc(x.numer)} (${zaEsc(x.data || '')}, ${zaKw(x.wartosc_pln)} zł)`).join(', ') : 'jeszcze nie ma');
   const paczki = k.paczki.map((p) => `${zaEsc(p.przewoznik || '?')} ${zaEsc(p.list || '')}${p.list_przewoznika ? ` / ${zaEsc(p.list_przewoznika)}` : ''}`).join(', ') || 'Allegro nie zna listu';
   return `<div class="za-karta">`
-    + `<div class="za-karta-nagl"><h3>${k.rodzaj === 'nieodebrana' ? `Paczka nieodebrana — ${k.status === 'DELIVERED' ? 'wróciła do nas' : 'wraca do nas'}` : `Zwrot ${zaEsc(k.numer || '')}`}</h3><span class="badge ${stanKl}">${zaEsc(stanTxt)}</span></div>`
+    + `<div class="za-karta-nagl"><h3>${k.rodzaj === 'nieodebrana' ? zaTytulPaczki(k) : `Zwrot ${zaEsc(k.numer || '')}`}</h3><span class="badge ${stanKl}">${zaEsc(stanTxt)}</span></div>`
     + `<p class="za-szary">${zaEsc(ZA_KONTA[k.konto] || k.konto)} · Allegro ${zaEsc(k.rynek || '')} · ${zaEsc(k.status_opis)}</p>`
     + `<dl class="za-dl za-dl--daty">`
     + `<dt>Zgłoszony</dt><dd>${zaDataGodz(k.utworzony)} <span class="za-szary">(${zaDni(zaDniOd(k.utworzony))})</span></dd>`
@@ -261,11 +261,20 @@ function zaRenderSzczegoly(karty) {
 const zaBiuro = () => ['admin', 'biuro'].includes((window.WMS && WMS.user() && WMS.user().rola) || '');
 let zaOkno = null;   // { konto, id, zDostawa, plan, karta }
 
+// Tytuł karty paczki bez zwrotu w Allegro: doręczona klientowi = odesłał sam (bez zgłoszenia), inaczej nieodebrana.
+function zaTytulPaczki(k) {
+  if (k.sledzenie === 'doreczona') return `Paczka odesłana przez klienta (bez zgłoszenia zwrotu)${k.status === 'DELIVERED' ? ' — u nas' : ''}`;
+  return `Paczka nieodebrana — ${k.status === 'DELIVERED' ? 'wróciła do nas' : k.status === 'NIEODEBRANA_WRACA' ? 'wraca do nas' : 'czy jest u nas?'}`;
+}
+
 function zaHtmlAkcji(k) {
   const dane = `data-konto="${zaEsc(k.konto)}" data-id="${zaEsc(k.id)}"`;
-  // Paczka nieodebrana, której powrotu śledzenie nie pokazuje (InPost, Allegro CZ) — człowiek potwierdza, że jest u nas.
-  if (k.rodzaj === 'nieodebrana' && k.status === 'NIEODEBRANA_WRACA') {
-    return `<div class="za-akcja"><span class="za-szary">Przewoźnik pokazuje zwrot do nadawcy, ale nie doręczenie do nas. Gdy paczka leży u nas:</span> `
+  // Paczka bez zwrotu w Allegro, której powrotu śledzenie nie pokazuje (InPost, Allegro CZ, DPD HU, klient odesłał
+  // doręczoną) — człowiek potwierdza, że jest u nas.
+  if (k.rodzaj === 'nieodebrana' && (k.status === 'NIEODEBRANA_WRACA' || (k.status === 'NIEODEBRANA_BRAK' && !k.ma_zwrot))) {
+    const opis = k.status === 'NIEODEBRANA_WRACA' ? 'Przewoźnik pokazuje zwrot do nadawcy, ale nie doręczenie do nas.'
+      : k.sledzenie === 'doreczona' ? 'Śledzenie pokazuje doręczenie do klienta.' : 'Śledzenie nie pokazuje zwrotu do nas.';
+    return `<div class="za-akcja"><span class="za-szary">${opis} Gdy paczka leży u nas:</span> `
       + `<button type="button" class="btn btn-primary" data-za="u-nas" ${dane}>Paczka jest u nas</button></div>`;
   }
   if (!zaBiuro()) return '';

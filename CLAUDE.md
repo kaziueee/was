@@ -266,6 +266,12 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
   co zrobi („Wystaw KFS…” / „Złóż wniosek…” / oba). „Paczka jest u nas” bez okna potwierdzenia (user 09.12). Złożone wnioski czytamy z `GET /order/refund-claims` po
   `lineItem.offer.id` (filtr `lineItem.id` Allegro ignoruje), anulowane się nie liczą; wszystkie złożone = „obsłużony”.
   Pierwsze 6 pobrań z joba (09.12) biuro miało już obsłużone ręcznie (KFS + wnioski).
+- **„Paczka jest u nas” także bez śladu w śledzeniu (10.12)**: DPD HU pokazuje same nieudane doręczenia i transport
+  (720345), a klient potrafi odesłać doręczoną paczkę bez zgłoszenia zwrotu (720127, DHL HU — karta „Paczka odesłana
+  przez klienta”, `sledzenie = 'doreczona'`). Przycisk jest przy każdej paczce bez zwrotu klienta w Allegro (zwrot w
+  Allegro = 409); potwierdzona wchodzi na listę (`nieodebrane` bierze też wiersze z `allegro_nieodebrane_u_nas`).
+- **Jedna płatność, kilka FS (10.12, N3OY/2026)**: płatność opłaciła 2 zamówienia (2 ZK, 2 FS) — FS zwrotu = ta z
+  towarami zamówienia (`fsDlaTowarow`, symbole z `offer.external.id`); remis / brak trafień = najstarsza z ostrzeżeniem.
 - **Szukanie po kliencie (09.12, prośba usera)**: pole szukania przyjmuje też **login** Allegro (filtr `buyer.login`,
   loginy gości mają dwukropek) i **e-mail** (Allegro nie filtruje po e-mailu; adres jest zamaskowany `…@allegromail.pl`
   i ten sam leży w `kh__Kontrahent.kh_EMail` → FS z 90 dni → `payment.id` → zamówienie). Zamówienia klienta → ich zwroty

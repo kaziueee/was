@@ -180,7 +180,8 @@ function nieodebrane({ dni = 60 } = {}) {
   return db.prepare(`SELECT p.konto, p.zamowienie_id, p.waybill, p.przewoznik, p.wyslana, p.login, p.rynek, p.pozycje_json, p.stan, p.zwrocona, p.wrocila,
       u.kiedy u_nas_kiedy, u.kto u_nas_kto
     FROM allegro_paczki p LEFT JOIN allegro_nieodebrane_u_nas u ON u.konto = p.konto AND u.zamowienie_id = p.zamowienie_id
-    WHERE p.stan IN ('zwrocona', 'wrocila') AND p.zwrocona >= ? ORDER BY p.zwrocona`).all(iso(Date.now() - dni * 864e5))
+    WHERE (p.stan IN ('zwrocona', 'wrocila') AND p.zwrocona >= ?) OR u.kiedy >= ?
+    ORDER BY COALESCE(p.zwrocona, u.kiedy)`).all(iso(Date.now() - dni * 864e5), iso(Date.now() - dni * 864e5))
     .filter((w, i, a) => a.findIndex((x) => x.konto === w.konto && x.zamowienie_id === w.zamowienie_id) === i);
 }
 

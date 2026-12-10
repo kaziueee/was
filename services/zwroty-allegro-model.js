@@ -98,10 +98,11 @@ function numerZamowieniaZKodu(kod) {
 
 // „Zwrot” nieodebranej paczki w kształcie zwrotu klienta z Allegro: wszystkie pozycje zamówienia, powód
 // NIEODEBRANA, status DELIVERED dopiero, gdy paczka wróciła do nas (przycisk i tak wymaga DELIVERED).
-// uNas = { kiedy, kto }: człowiek potwierdził, że paczka jest u nas (skan na magazynie / biuro). Liczy się tylko,
-// gdy śledzenie pokazuje zwrot do nadawcy — bez tego śladu nie wiemy, czy to w ogóle ta paczka.
+// uNas = { kiedy, kto }: człowiek potwierdził, że paczka jest u nas (skan na magazynie / biuro). Od 10.12 liczy się
+// zawsze, nie tylko przy zwrocie do nadawcy w śledzeniu: DPD HU pokazuje same nieudane doręczenia i transport
+// (720345), a klient potrafi odesłać doręczoną paczkę bez zgłoszenia zwrotu (720127, DHL HU). Paczkę ma w ręku człowiek.
 function zwrotNieodebranej(zamowienie, przesylki, ocena, { maZwrot = false, uNas = null } = {}) {
-  const potwierdzona = ocena.stan === 'zwrocona' && !!uNas;
+  const potwierdzona = ocena.stan !== 'wrocila' && !!uNas;
   const status = ocena.stan === 'wrocila' || potwierdzona ? 'DELIVERED' : ocena.stan === 'zwrocona' ? 'NIEODEBRANA_WRACA' : 'NIEODEBRANA_BRAK';
   return {
     id: idNieodebranej(zamowienie.id),
@@ -117,6 +118,7 @@ function zwrotNieodebranej(zamowienie, przesylki, ocena, { maZwrot = false, uNas
     parcels: (przesylki || []).map((x) => ({ waybill: x.waybill, carrierId: x.carrierId, createdAt: x.createdAt })),
     dostarczony: ocena.wrocila || (potwierdzona ? uNas.kiedy : null),
     u_nas: uNas ? { kiedy: uNas.kiedy, kto: uNas.kto || null, potwierdzona } : null,
+    sledzenie: ocena.stan || null,
     ma_zwrot: !!maZwrot,
   };
 }
@@ -303,7 +305,9 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
   else if (platnosc && platnosc.type && platnosc.type !== 'ONLINE') dodaj('platnosc', `Płatność ${platnosc.type} — zwrot wpłaty może iść poza Allegro Finanse.`);
   if (!(zwrot?.parcels || []).length) dodaj('bez_paczki', 'Allegro nie zna listu tej paczki (klient odesłał sam?).');
   if (zwrot?.rodzaj === 'nieodebrana') {
-    if (zwrot.status === 'NIEODEBRANA_BRAK') dodaj('nieodebrana_brak', 'Śledzenie paczki nie pokazuje zwrotu do nadawcy — sprawdź, czy to na pewno ta paczka.');
+    if (zwrot.status === 'NIEODEBRANA_BRAK') dodaj('nieodebrana_brak', zwrot.sledzenie === 'doreczona'
+      ? 'Śledzenie pokazuje doręczenie do klienta. Jeśli klient odesłał paczkę i leży u nas — „Paczka jest u nas”.'
+      : 'Śledzenie paczki nie pokazuje zwrotu do nadawcy. Jeśli paczka leży u nas — „Paczka jest u nas”.');
     if (zwrot.ma_zwrot) dodaj('nieodebrana_zwrot', 'Do tego zamówienia klient zgłosił zwrot w Allegro — obsłuż go jako zwrot.');
   }
 
@@ -342,6 +346,8 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
     rodzaj: zwrot?.rodzaj || 'zwrot',
     numer: zwrot?.referenceNumber || (zwrot?.rodzaj === 'nieodebrana' ? 'nieodebrana' : null),
     u_nas: zwrot?.u_nas || null,
+    sledzenie: zwrot?.sledzenie || null,
+    ma_zwrot: !!zwrot?.ma_zwrot,
     pobranie_nieodebrane: pobranieNieodebrane,
     prowizja: prowizjaStan,
     zlozone_prowizje: zlozone ? [...zlozone] : null,
@@ -635,7 +641,33 @@ function resztaDoDecyzji(iloscZwrotu, rozlozono) {
   return Math.max(0, (Number(iloscZwrotu) || 0) - (Number(rozlozono) || 0));
 }
 
+// Symbole GT z zamówienia (external.id oferty, też bez końcówki -<cyfry>) — do wyboru FS, gdy płatność ma ich kilka.
+function symboleZamowienia(zamowienie) {
+  const out = new Set();
+  for (const l of zamowienie?.lineItems || []) {
+    const e = String(l?.offer?.external?.id || '').trim().toUpperCase();
+    if (!e) continue;
+    out.add(e);
+    out.add(e.replace(/-\d+$/, ''));
+  }
+  return [...out];
+}
+
+// FS, na której są towary zamówienia: jedyna z największą liczbą trafionych symboli (> 0). Remis / zero = null.
+function fsDlaTowarow(fsy, pozycje, symbole) {
+  const szukane = new Set(symbole.map((s) => String(s).trim().toUpperCase()));
+  const trafien = new Map();
+  for (const p of pozycje) if (szukane.has(String(p.symbol || '').trim().toUpperCase())) trafien.set(Number(p.fs), (trafien.get(Number(p.fs)) || 0) + 1);
+  let max = 0, wybrana = null, remis = false;
+  for (const f of fsy) {
+    const n = trafien.get(Number(f.id)) || 0;
+    if (n > max) { max = n; wybrana = f; remis = false; } else if (n === max && n > 0) remis = true;
+  }
+  return max > 0 && !remis ? wybrana : null;
+}
+
 module.exports = {
+  symboleZamowienia, fsDlaTowarow,
   STATUSY, POWODY, POWODY_WADA, RYNKI,
   idNieodebranej, czyNieodebrana, zamowienieZId, ocenSledzenie, numerZamowieniaZKodu, zwrotNieodebranej,
   kandydaciKodu, wygladaNaNumerZwrotu, dopasujPozycje, kwotyZwrotu, zwrotyWplat, oczekiwanaKarta, kartaZwrotu, skrotZwrotu,

@@ -441,9 +441,13 @@ test('nieodebrana: „paczka jest u nas” odblokowuje tylko zwróconą do nadaw
   assert.deepStrictEqual(z.u_nas, { kiedy: uNas.kiedy, kto: 'Ola', potwierdzona: true });
   const k = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: z, zamowienie: zam, refunds: [], gt: GT_PL });
   assert.strictEqual(M.planObslugi(k).mozna, true);
-  // bez śladu zwrotu w śledzeniu potwierdzenie nic nie zmienia
-  const brak = M.zwrotNieodebranej(zam, [], { stan: 'w_drodze', zwrocona: null, wrocila: null }, { uNas });
+  // bez śladu zwrotu w śledzeniu potwierdzenie też się liczy (DPD HU 720345, klient odesłał doręczoną 720127 — 10.12)
+  const brak = M.zwrotNieodebranej(zam, [], { stan: 'w_drodze', zwrocona: null, wrocila: null });
   assert.strictEqual(brak.status, 'NIEODEBRANA_BRAK');
+  const potw = M.zwrotNieodebranej(zam, [], { stan: 'doreczona', zwrocona: null, wrocila: null }, { uNas });
+  assert.strictEqual(potw.status, 'DELIVERED');
+  assert.strictEqual(potw.sledzenie, 'doreczona');
+  assert.strictEqual(potw.dostarczony, uNas.kiedy);
   // wróciła wg śledzenia — data ze śledzenia, nie z potwierdzenia
   const wr = M.zwrotNieodebranej(zam, [], { stan: 'wrocila', zwrocona: '2026-12-01T10:00:00Z', wrocila: '2026-12-03T10:00:00Z' }, { uNas });
   assert.strictEqual(wr.dostarczony, '2026-12-03T10:00:00Z');
@@ -492,4 +496,15 @@ test('pobranie nieodebrane bez KFS: wnioski złożone, a KFS brak = do zrobienia
   assert.strictEqual(p.dostawa, k.kwoty.dostawa > 0 ? k.kwoty.dostawa : 0);
   if (p.dostawa > 0) assert.ok(p.kfs.pozycje.some((x) => x.ilosc_po === 0 && x.tw_id === k.fs_dostawa.tw_id));
   console.log('# pobranie bez KFS:', p.kwota, p.towary, p.dostawa, p.kfs.pozycje.length);
+});
+
+test('jedna płatność, kilka FS: wybór po towarach zamówienia', () => {
+  const zam = { lineItems: [{ offer: { external: { id: 'XSH36656-1' } } }] };
+  const sym = M.symboleZamowienia(zam);
+  assert.ok(sym.includes('XSH36656'));
+  const fsy = [{ id: 1 }, { id: 2 }];
+  const poz = [{ fs: 1, symbol: 'XSH36656' }, { fs: 2, symbol: 'NER0314' }];
+  assert.strictEqual(M.fsDlaTowarow(fsy, poz, sym).id, 1);
+  assert.strictEqual(M.fsDlaTowarow(fsy, [{ fs: 1, symbol: 'A' }, { fs: 2, symbol: 'A' }], ['A']), null);   // remis
+  assert.strictEqual(M.fsDlaTowarow(fsy, poz, ['ZZZ']), null);
 });

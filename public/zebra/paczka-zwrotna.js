@@ -190,7 +190,7 @@
       : (k.kfs.length ? `<span>KFS: ${k.kfs.map((x) => esc(x.numer)).join(', ')}</span>` : '<span>KFS: jeszcze nie ma</span>');
     return `<div class="karta-info paczka-karta ${klasa}">`
       + `<span class="paczka-naglowek">${esc(KONTA[k.konto] || k.konto)} · Allegro ${esc(k.rynek || '')} · ${esc(k.status_opis)}</span>`
-      + `<strong>${k.rodzaj === 'nieodebrana' ? 'Paczka nieodebrana' : `Zwrot ${esc(k.numer || '')}`}</strong>`
+      + `<strong>${k.rodzaj === 'nieodebrana' ? (k.sledzenie === 'doreczona' ? 'Paczka odesłana przez klienta' : 'Paczka nieodebrana') : `Zwrot ${esc(k.numer || '')}`}</strong>`
       + zwrotWplatyHtml(k)
       + (paczki ? `<span>${paczki}</span>` : '')
       + (ostrz ? `<ul class="paczka-ostrzezenia">${ostrz}</ul>` : '')
@@ -202,7 +202,7 @@
       + `<span>FS: ${esc(k.fs?.numer || (k.gt_ok ? 'nie znaleziona' : '—'))}${k.fs?.karta_nazwa ? ` · ${esc(k.fs.karta_nazwa)}` : ''}</span>`
       + kfs
       + `</div>`
-      + (k.rodzaj === 'nieodebrana' && k.status === 'NIEODEBRANA_WRACA'
+      + (k.rodzaj === 'nieodebrana' && (k.status === 'NIEODEBRANA_WRACA' || (k.status === 'NIEODEBRANA_BRAK' && !k.ma_zwrot))
         ? `<button type="button" class="btn-glowny paczka-u-nas" data-konto="${esc(k.konto)}" data-id="${esc(k.id)}">📦 Paczka jest u nas</button>` : '')
       + (k.u_nas?.potwierdzona ? `<span>U nas — potwierdził${k.u_nas.kto ? ` ${esc(k.u_nas.kto)}` : ''}</span>` : '')
       + `<span class="paczka-stopka">Zwrot wpłaty i KFS robi biuro na komputerze.</span>`

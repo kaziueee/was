@@ -70,3 +70,18 @@ test('sprawdzPodglad lapie cene przeliczona na PLN i nadpisany VAT', () => {
   const r = m.sprawdzPodglad(zadanie, zle);
   assert.equal(r.length, 3);
 });
+
+test('cena_netto z pliku (cena specjalna) wygrywa z kartoteka i trafia do ostrzezen', () => {
+  const { bledy, ostrzezenia, zadanie } = m.zbudujZk(spec({
+    pozycje: [{ symbol: 'MATHXJ32', ilosc: 2, cena_netto: 21 }, { symbol: 'HASF5206BB', ilosc: 2 }],
+  }), gt(), {});
+  assert.deepEqual(bledy, []);
+  assert.deepEqual(zadanie.pozycje, [{ tw_id: 1, ilosc: 2, cena_netto: 21 }, { tw_id: 3, ilosc: 2, cena_netto: 5 }]);
+  assert.match(ostrzezenia.join(), /MATHXJ32: cena uzgodniona 21, w kartotece \(poziom 5\) 23/);
+  assert.match(m.zbudujZk(spec({ pozycje: [{ symbol: 'MATHXJ32', ilosc: 1, cena_netto: 1.005 }] }), gt(), {}).bledy.join(), /cena_netto/);
+  assert.match(m.zbudujZk(spec({ pozycje: [{ symbol: 'MATHXJ32', ilosc: 1, cena_netto: 0 }] }), gt(), {}).bledy.join(), /cena_netto/);
+});
+
+test('cena_netto 7.4 przechodzi mimo bledu zmiennoprzecinkowego (7.4 * 100)', () => {
+  assert.deepEqual(m.zbudujZk(spec({ pozycje: [{ symbol: 'MATHXJ32', ilosc: 1, cena_netto: 7.4 }] }), gt(), {}).bledy, []);
+});

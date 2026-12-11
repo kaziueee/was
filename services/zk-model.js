@@ -9,6 +9,9 @@
 //     "pozycje": [{ "ean": "194735188840", "ilosc": 12 }, { "symbol": "HASF5206BB", "ilosc": 2 }] }
 // Pozycja wskazuje towar EAN-em ALBO symbolem (symbol wygrywa - czlowiek rozstrzygnal, ktory to
 // towar). Cena = netto z poziomu `poziom_ceny` kartoteki (5 = Hurt EUR) - z GT, nie z pliku.
+// Wyjatek: pozycja z "cena_netto" (cena specjalna uzgodniona z klientem, np. { "symbol": "NERF8631",
+// "ilosc": 240, "cena_netto": 10 }) - wtedy ta cena idzie do ZK, a roznica wobec kartoteki trafia
+// do ostrzezen. Kartoteki to nie zmienia.
 
 const { wariantyEan } = require('../pricing/konkurencja-allegro');
 
@@ -73,7 +76,16 @@ function zbudujZk(spec, gt, { podglad }) {
     }
     const t = trafienia[0];
     if (t.usuniety) bledy.push(`Pozycja ${i + 1} (${t.symbol}): towar usuniety w GT.`);
-    if (!(Number(t.cena) > 0)) bledy.push(`Pozycja ${i + 1} (${t.symbol}): cena z poziomu ${spec.poziom_ceny} = ${t.cena}.`);
+    let cena = Number(t.cena);
+    if (p.cena_netto != null) {
+      const c = Number(p.cena_netto);
+      if (!(c > 0) || Math.abs(c * 100 - Math.round(c * 100)) > 1e-6) {
+        bledy.push(`Pozycja ${i + 1} (${t.symbol}): cena_netto ${p.cena_netto} - musi byc > 0, najwyzej 2 miejsca po przecinku.`);
+        continue;
+      }
+      if (c !== cena) ostrzezenia.push(`${t.symbol}: cena uzgodniona ${c}, w kartotece (poziom ${spec.poziom_ceny}) ${t.cena}.`);
+      cena = c;
+    } else if (!(cena > 0)) bledy.push(`Pozycja ${i + 1} (${t.symbol}): cena z poziomu ${spec.poziom_ceny} = ${t.cena}.`);
     const ilosc = Number(p.ilosc);
     const stan = Number(t.stan_mag) || 0;
     const rez = Number(t.rez_mag) || 0;
@@ -81,7 +93,7 @@ function zbudujZk(spec, gt, { podglad }) {
       ostrzezenia.push(`${t.symbol}: zamawiane ${ilosc}, na magazynie ${spec.magazyn_id} dostepne ${stan - rez}`
         + ` (stan ${stan}, rez. ${rez}) - rezerwacja przekroczy stan.`);
     }
-    wiersze.push({ ...t, ilosc, wartosc: Math.round(ilosc * Number(t.cena) * 100) / 100 });
+    wiersze.push({ ...t, cena, ilosc, wartosc: Math.round(ilosc * cena * 100) / 100 });
   }
   const powtorzone = wiersze.filter((w, i) => wiersze.findIndex((x) => x.tw_Id === w.tw_Id) !== i);
   for (const w of powtorzone) bledy.push(`Towar ${w.symbol} wystepuje w zamowieniu wiecej niz raz.`);

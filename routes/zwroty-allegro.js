@@ -73,12 +73,14 @@ router.post('/:konto/:id/u-nas', async (req, res) => {
   } catch (e) { blad(res, e); }
 });
 
-// GET /:konto/:id/plan?z_dostawa=1 — co zrobi przycisk: kwota zwrotu, pozycje KFS, karta, podgląd KFS w Sferze.
+// GET /:konto/:id/plan?z_dostawa=1&ilosci={"<line_item_id>":n} (co przyszło w paczce, gdy mniej niż zgłoszono) — co zrobi przycisk: kwota zwrotu, pozycje KFS, karta, podgląd KFS w Sferze.
 // Bez zapisu (podgląd KFS = zamknięty bez zapisu). Okno potwierdzenia na desktopie.
 router.get('/:konto/:id/plan', tylkoBiuro, async (req, res) => {
   try {
     const konto = String(req.params.konto).toUpperCase();
-    const w = await akcje.przygotuj(konto, req.params.id, { zDostawa: req.query.z_dostawa === '1' });
+    let ilosci = null;
+    try { ilosci = req.query.ilosci ? JSON.parse(String(req.query.ilosci)) : null; } catch { return res.status(400).json({ blad: 'Złe ilości w paczce.' }); }
+    const w = await akcje.przygotuj(konto, req.params.id, { zDostawa: req.query.z_dostawa === '1', ilosci });
     res.json({ karta: zAkcja(w.karta), plan: w.plan, podglad: w.podglad, zapis_wlaczony: w.zapis_wlaczony });
   } catch (e) { blad(res, e); }
 });
@@ -88,7 +90,8 @@ router.post('/:konto/:id/obsluz', tylkoBiuro, async (req, res) => {
   try {
     const konto = String(req.params.konto).toUpperCase();
     const wynik = await akcje.obsluz(konto, req.params.id, {
-      zDostawa: req.body?.z_dostawa === true, oczekiwanaKwota: req.body?.oczekiwana_kwota, kto: req.uzytkownik?.imie || null,
+      zDostawa: req.body?.z_dostawa === true, ilosci: req.body?.ilosci && typeof req.body.ilosci === 'object' ? req.body.ilosci : null,
+      oczekiwanaKwota: req.body?.oczekiwana_kwota, kto: req.uzytkownik?.imie || null,
     });
     res.json(wynik);
   } catch (e) { res.status(e.wms ? e.status : 502).json({ blad: e.message, ...(e.dane || {}) }); }

@@ -63,7 +63,8 @@ async function szukaj(kod) {
     const wyniki = await poKilka(zam, 4, (z) => zwrotyZamowienia(z, { tylkoZwrocone: true }).catch(() => []));
     for (const t of wyniki.flat()) widziane.set(t.zwrot.id, t);
   }
-  return [...widziane.values()].sort((a, b) => String(b.zwrot.createdAt).localeCompare(String(a.zwrot.createdAt)));
+  return [...widziane.values()].map((t) => ({ ...t, zwrot: zPaczka(t.konto, t.zwrot) }))
+    .sort((a, b) => String(b.zwrot.createdAt).localeCompare(String(a.zwrot.createdAt)));
 }
 
 // Zwroty klienta do zamówienia, a bez nich — paczka nieodebrana (przy szukaniu po kliencie tylko taka, którą śledzenie
@@ -83,18 +84,16 @@ async function zamowieniaKlienta(kod) {
   const k = String(kod || '').trim();
   if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(k)) {
     const fs = await q(`
-      SELECT TOP 10 d.dok_Uwagi uwagi FROM dok__Dokument d
+      SELECT TOP 10 d.dok_Uwagi uwagi, z.pwd_Tekst01 konto, z.pwd_Tekst04 zamowienie_id FROM dok__Dokument d
       JOIN kh__Kontrahent kh ON kh.kh_Id = d.dok_PlatnikId
+      LEFT JOIN pw_Dane z ON z.pwd_IdObiektu = d.dok_DoDokId AND z.pwd_TypObiektu = ${TYP_PW_ZK}
       WHERE d.dok_Typ = 2 AND kh.kh_EMail = @e AND d.dok_DataWyst >= DATEADD(day, -${DNI_KLIENTA}, GETDATE())
       ORDER BY d.dok_Id DESC`, { e: k });
-    const platnosci = [...new Set(fs.map((r) => String(r.uwagi || '').trim()).filter((p) => /^[0-9a-f-]{30,40}$/i.test(p)))];
     const out = [];
-    for (const p of platnosci) {
-      for (const konto of konta()) {
-        const j = await allegro.api(konto, '/order/checkout-forms', { ...OPCJE_PUB, query: { 'payment.id': p, limit: 5 } }).catch(() => null);
-        const z = (j?.checkoutForms || [])[0];
-        if (z) { out.push({ konto, zamowienie: z }); break; }
-      }
+    const widziane = new Set();
+    for (const r of fs) {
+      const z = await zamowienieZZk(r).catch(() => null);
+      if (z && !widziane.has(z.zamowienie.id)) { widziane.add(z.zamowienie.id); out.push(z); }
     }
     return out;
   }
@@ -116,18 +115,36 @@ async function zamowieniePoKodzie(kod) {
   }
   const nr = M.numerZamowieniaZKodu(kod);   // ['p_…', 'f_…'] — przedrostek integracji nie jest na naklejce
   if (!nr) return null;
-  const fs = await q(`
-    SELECT TOP 1 f.dok_Uwagi uwagi FROM dok__Dokument zk
-    JOIN dok__Dokument f ON f.dok_DoDokId = zk.dok_Id AND f.dok_Typ = 2
+  const zk = await q(`
+    SELECT TOP 1 zk.dok_Id id, z.pwd_Tekst01 konto, z.pwd_Tekst04 zamowienie_id,
+      (SELECT TOP 1 f.dok_Uwagi FROM dok__Dokument f WHERE f.dok_DoDokId = zk.dok_Id AND f.dok_Typ = 2 ORDER BY f.dok_Id) uwagi
+    FROM dok__Dokument zk LEFT JOIN pw_Dane z ON z.pwd_IdObiektu = zk.dok_Id AND z.pwd_TypObiektu = ${TYP_PW_ZK}
     WHERE zk.dok_Typ = 16 AND zk.dok_NrPelnyOryg IN (${nr.map((_, i) => `@n${i}`).join(', ')})
-    ORDER BY CASE zk.dok_NrPelnyOryg ${nr.map((_, i) => `WHEN @n${i} THEN ${i}`).join(' ')} END, f.dok_Id`,
+    ORDER BY CASE zk.dok_NrPelnyOryg ${nr.map((_, i) => `WHEN @n${i} THEN ${i}`).join(' ')} END, zk.dok_Id`,
   Object.fromEntries(nr.map((x, i) => [`n${i}`, x])));
-  const platnosc = String(fs[0]?.uwagi || '').trim();
+  if (!zk.length) return null;
+  return zamowienieZZk(zk[0]);
+}
+
+// ZK integracji Allegro trzyma w polach dodatkowych (pw_Dane, typ -8) konto (Tekst01, „Allegro - ekajtek_pl”) i id
+// zamówienia Allegro (Tekst04) — 99,9% ZK z 60 dni (10.12). To pewniejsze niż payment.id z FS: gdy klient płacił drugi
+// raz, FS ma pierwszą płatność, a zamówienie — drugą, i filtr Allegro po płatności nic nie zwraca (729639).
+const TYP_PW_ZK = -8;
+async function zamowienieZZk({ konto, zamowienie_id: zid, uwagi }) {
+  const id = String(zid || '').trim();
+  if (/^[0-9a-f-]{30,40}$/i.test(id)) {
+    const kolejnosc = [M.kontoZIntegracji(konto), ...konta()].filter((k, i, a) => k && a.indexOf(k) === i && konta().includes(k));
+    for (const k of kolejnosc) {
+      const z = await allegro.api(k, `/order/checkout-forms/${encodeURIComponent(id)}`, OPCJE_PUB).catch(() => null);
+      if (z?.id) return { konto: k, zamowienie: z };
+    }
+  }
+  const platnosc = String(uwagi || '').trim();
   if (!/^[0-9a-f-]{30,40}$/i.test(platnosc)) return null;
-  for (const konto of konta()) {
-    const j = await allegro.api(konto, '/order/checkout-forms', { ...OPCJE_PUB, query: { 'payment.id': platnosc, limit: 5 } }).catch(() => null);
+  for (const k of konta()) {
+    const j = await allegro.api(k, '/order/checkout-forms', { ...OPCJE_PUB, query: { 'payment.id': platnosc, limit: 5 } }).catch(() => null);
     const z = (j?.checkoutForms || [])[0];
-    if (z) return { konto, zamowienie: z };
+    if (z) return { konto: k, zamowienie: z };
   }
   return null;
 }
@@ -167,7 +184,9 @@ function skrotZWiersza(w) {
 // `szczegoly` (desktop, biuro): dostarczone dostają od razu pełną kartę (zamówienie, zwroty wpłat, FS/KFS),
 // żeby tabela mówiła, które czekają na obsługę. Najwyżej 4 karty naraz — ~27 dostarczonych to ~80 zapytań
 // do Allegro i ~80 do GT. Zebra tego nie bierze (lista ma się otwierać od razu).
-async function lista(statusy = ['DELIVERED', 'IN_TRANSIT', 'DISPATCHED'], { teraz = Date.now(), szczegoly = false } = {}) {
+// CREATED (zgłoszony, nienadany) pytamy zawsze: zamówienie z takim zwrotem nie wchodzi jako paczka nieodebrana, a sam
+// zwrot pokazujemy tylko, gdy wróciła do nas paczka z zamówieniem (zPaczka → DELIVERED, 9XOK).
+async function lista(statusy = ['DELIVERED', 'IN_TRANSIT', 'DISPATCHED', 'CREATED'], { teraz = Date.now(), szczegoly = false } = {}) {
   const od = new Date(teraz - OKNO_LISTY_DNI * 864e5).toISOString();
   const pytania = [];
   for (const konto of konta()) for (const status of statusy) pytania.push([konto, status]);
@@ -176,10 +195,12 @@ async function lista(statusy = ['DELIVERED', 'IN_TRANSIT', 'DISPATCHED'], { tera
       .then((j) => zwrotyZ(j).map((z) => ({ konto, z })))));
   const bledy = wyniki.filter((w) => w.status === 'rejected');
   if (bledy.length === wyniki.length) throw bledy[0].reason;
-  const surowe = wyniki.flatMap((w) => (w.status === 'fulfilled' ? w.value : []));
+  const wszystkie = wyniki.flatMap((w) => (w.status === 'fulfilled' ? w.value : []));
+  // Paczki nieodebrane z joba — bez tych, do których klient zgłosił zwrot (ten zwrot jest na liście albo czeka na nadanie).
+  const zamZeZwrotem = new Set(wszystkie.map(({ z }) => z.orderId));
+  const surowe = wszystkie.map(({ konto, z }) => ({ konto, z: z.status === 'CREATED' ? zPaczka(konto, z) : z }))
+    .filter(({ z }) => z.status !== 'CREATED');
   const out = surowe.map(({ konto, z }) => M.skrotZwrotu(konto, z));
-  // Paczki nieodebrane z joba — bez tych, do których klient zgłosił zwrot (ten zwrot już jest na liście).
-  const zamZeZwrotem = new Set(surowe.map(({ z }) => z.orderId));
   const nieodebrane = paczki.nieodebrane({ dni: OKNO_LISTY_DNI }).filter((w) => !zamZeZwrotem.has(w.zamowienie_id));
   out.push(...nieodebrane.map(skrotZWiersza));
   if (szczegoly) {
@@ -205,28 +226,48 @@ async function poKilka(lista, n, fn) {
   return wynik;
 }
 
+// Zwrot klienta nienadany, a nasza paczka z zamówieniem wróciła albo człowiek ją potwierdził → jak dostarczony (9XOK).
+function zPaczka(konto, zwrot) {
+  if (!zwrot || zwrot.rodzaj === 'nieodebrana' || !zwrot.orderId) return zwrot;
+  const w = paczki.wierszZamowienia(konto, zwrot.orderId);
+  return M.zwrotZPaczkaZamowienia(zwrot, { uNas: paczki.uNas(konto, zwrot.orderId), wrocila: w?.stan === 'wrocila' ? w.wrocila : null });
+}
+
 async function zwrotPoId(konto, id) {
   if (!konta().includes(konto)) throw Object.assign(new Error('Nieznane konto Allegro'), { status: 404, wms: true });
   if (M.czyNieodebrana(id)) {
     const zamowienie = await allegro.api(konto, `/order/checkout-forms/${encodeURIComponent(M.zamowienieZId(id))}`, OPCJE_PUB);
     return zwrotNieodebranej(konto, zamowienie);
   }
-  return allegro.api(konto, `/order/customer-returns/${encodeURIComponent(id)}`, OPCJE);
+  return zPaczka(konto, await allegro.api(konto, `/order/customer-returns/${encodeURIComponent(id)}`, OPCJE));
 }
 
 // --- GT (SELECT) ---------------------------------------------------------------------------------------
 
 // FS po payment.id (dok_Uwagi — tak zapisuje ją integracja), pozycje z ceną w walucie FS i to, ile z każdej
 // pozycji zdjęły już KFS (pozycja KFS → ob_DoId = pozycja FS, ob_Znak -1). Wyjątek = GT nie odpowiada.
-async function daneGt(paymentId, symbole = []) {
-  if (!paymentId) return { fs: null, pozycje: [], kfs: [] };
-  const fsy = await q(`
+async function daneGt(paymentId, symbole = [], zamowienieId = null) {
+  if (!paymentId && !zamowienieId) return { fs: null, pozycje: [], kfs: [] };
+  const KOLUMNY_FS = `d.dok_Id id, d.dok_NrPelny numer, d.dok_DataWyst data, d.dok_Waluta waluta,
+           d.dok_KartaId karta_id, fp.fp_Nazwa karta_nazwa, zk.dok_NrPelny zk_numer, zk.dok_NrPelnyOryg zk_oryg`;
+  let fsy = !paymentId ? [] : await q(`
     SELECT TOP 10 d.dok_Id id, d.dok_NrPelny numer, d.dok_DataWyst data, d.dok_Waluta waluta,
            d.dok_KartaId karta_id, fp.fp_Nazwa karta_nazwa, zk.dok_NrPelny zk_numer, zk.dok_NrPelnyOryg zk_oryg
     FROM dok__Dokument d LEFT JOIN sl_FormaPlatnosci fp ON fp.fp_Id = d.dok_KartaId
     LEFT JOIN dok__Dokument zk ON zk.dok_Id = d.dok_DoDokId AND zk.dok_Typ = 16
     WHERE d.dok_Typ = 2 AND d.dok_Uwagi = @p
     ORDER BY d.dok_Id`, { p: String(paymentId) });
+  // FS z inną płatnością niż zamówienie (klient płacił drugi raz, 729639) — po id zamówienia z pól ZK. Tylko gdy płatność
+  // nic nie dała: pw_Dane nie ma indeksu na Tekst04 (~100 ms).
+  if (!fsy.length && zamowienieId) {
+    fsy = await q(`
+      SELECT TOP 10 ${KOLUMNY_FS}
+      FROM pw_Dane z JOIN dok__Dokument zk ON zk.dok_Id = z.pwd_IdObiektu AND zk.dok_Typ = 16
+      JOIN dok__Dokument d ON d.dok_DoDokId = zk.dok_Id AND d.dok_Typ = 2
+      LEFT JOIN sl_FormaPlatnosci fp ON fp.fp_Id = d.dok_KartaId
+      WHERE z.pwd_TypObiektu = ${TYP_PW_ZK} AND z.pwd_Tekst04 = @z
+      ORDER BY d.dok_Id`, { z: String(zamowienieId) });
+  }
   // Jedna płatność potrafi opłacić kilka zamówień (N3OY 09.12: 2 ZK, 2 FS). Wtedy FS tego zamówienia = ta, na której są
   // jego towary; dopiero gdy towary nie rozstrzygają, zostaje najstarsza z ostrzeżeniem.
   let fs = fsy[0] || null;
@@ -308,23 +349,29 @@ async function karta(konto, zwrot) {
     allegro.api(konto, `/order/checkout-forms/${encodeURIComponent(zwrot.orderId)}`, OPCJE_PUB),
     allegro.api(konto, '/payments/refunds', { ...OPCJE_PUB, query: { 'order.id': zwrot.orderId, limit: 50 } })
       .then((j) => j?.refunds || []).catch(() => null),
-    doreczenie(konto, zwrot),
+    zwrot?.paczka_zamowienia ? Promise.resolve(zwrot.dostarczony || null) : doreczenie(konto, zwrot),
   ]);
   let gt = null;
   const pobranieNieodebrane = zwrot?.rodzaj === 'nieodebrana' && zamowienie?.payment?.type === 'CASH_ON_DELIVERY';
   const [gtWynik, prowizja] = await Promise.all([
-    daneGt(zamowienie?.payment?.id, M.symboleZamowienia(zamowienie)).catch((e) => { console.warn('[zwroty-allegro] GT:', e.message); return null; }),
+    daneGt(zamowienie?.payment?.id, M.symboleZamowienia(zamowienie), zamowienie?.id).catch((e) => { console.warn('[zwroty-allegro] GT:', e.message); return null; }),
     pobranieNieodebrane ? wnioskiProwizji(konto, zamowienie) : Promise.resolve(null),
   ]);
   gt = gtWynik;
   return M.kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony, prowizja });
 }
 
-// „Paczka jest u nas” (Zebra / desktop): paczka do zamówienia bez zwrotu w Allegro, którą człowiek ma w ręku —
-// nieodebrana albo odesłana przez klienta bez zgłoszenia (śledzenie nie zawsze to pokazuje, 10.12).
+// „Paczka jest u nas” (Zebra / desktop): paczka do zamówienia, którą człowiek ma w ręku — nieodebrana, odesłana przez
+// klienta bez zgłoszenia (śledzenie nie zawsze to pokazuje, 10.12) albo zwrot zgłoszony, ale nienadany (9XOK, 10.12).
 async function oznaczUNas(konto, id, kto) {
-  if (!M.czyNieodebrana(id)) throw Object.assign(new Error('To nie jest paczka nieodebrana'), { status: 400, wms: true });
   const zwrot = await zwrotPoId(konto, id);
+  // Zwrot klienta nienadany (9XOK): wróciła paczka z zamówieniem — potwierdzenie jak przy nieodebranej, po zamówieniu.
+  if (!M.czyNieodebrana(id)) {
+    if (zwrot.paczka_zamowienia) return { zwrot, juz_bylo: true };
+    if (!M.uNasMozna(zwrot)) throw Object.assign(new Error(`Zwrot jest już ${M.STATUSY?.[zwrot.status] || zwrot.status} — potwierdzenie niepotrzebne.`), { status: 409, wms: true });
+    paczki.oznaczUNas(konto, zwrot.orderId, kto);
+    return { zwrot: await zwrotPoId(konto, id), juz_bylo: false };
+  }
   if (zwrot.ma_zwrot) throw Object.assign(new Error('Do tego zamówienia jest zwrot klienta w Allegro — obsłuż go zamiast paczki.'), { status: 409, wms: true });
   const juz = paczki.uNas(konto, zwrot.orderId);
   if (zwrot.status !== 'DELIVERED' || !juz) paczki.oznaczUNas(konto, zwrot.orderId, kto);

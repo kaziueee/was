@@ -15,7 +15,7 @@ const db = new DatabaseSync(':memory:');
 db.exec(`CREATE TABLE zwroty_allegro (zwrot_id TEXT PRIMARY KEY, konto TEXT NOT NULL, numer TEXT, zamowienie_id TEXT, platnosc_id TEXT,
   fs_id INTEGER, fs_numer TEXT, kwota REAL, waluta TEXT, z_dostawa INTEGER NOT NULL DEFAULT 0, refund_id TEXT, refund_status TEXT,
   refund_blad TEXT, claims_json TEXT, kfs_json TEXT, kfs_status TEXT, kfs_numer TEXT, kfs_blad TEXT, kto TEXT,
-  utworzono DATETIME DEFAULT CURRENT_TIMESTAMP, zmieniono DATETIME DEFAULT CURRENT_TIMESTAMP, pz_numer TEXT, towary_json TEXT, pz_id INTEGER, decyzje_json TEXT)`);
+  utworzono DATETIME DEFAULT CURRENT_TIMESTAMP, zmieniono DATETIME DEFAULT CURRENT_TIMESTAMP, pz_numer TEXT, towary_json TEXT, pz_id INTEGER, decyzje_json TEXT, brakuje_json TEXT)`);
 db.exec(`CREATE TABLE wozki (id INTEGER PRIMARY KEY AUTOINCREMENT, numer INTEGER, status TEXT NOT NULL DEFAULT 'otwarty', utworzyl TEXT)`);
 db.exec(`CREATE TABLE pozycje_wozka (id INTEGER PRIMARY KEY AUTOINCREMENT, wozek_id INTEGER, artykul_gt_id TEXT, zrodlo_dok TEXT)`);
 

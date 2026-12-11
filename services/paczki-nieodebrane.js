@@ -192,6 +192,11 @@ function poLiscie(kod) {
   return db.prepare('SELECT konto, zamowienie_id FROM allegro_paczki WHERE UPPER(waybill) = ? LIMIT 1').get(k) || null;
 }
 
+// Wiersz joba dla jednego zamówienia (zwrot klienta nienadany, a nasza paczka wróciła — 9XOK).
+function wierszZamowienia(konto, zamowienieId) {
+  return db.prepare('SELECT stan, zwrocona, wrocila FROM allegro_paczki WHERE konto = ? AND zamowienie_id = ? ORDER BY wrocila DESC LIMIT 1').get(konto, zamowienieId) || null;
+}
+
 // „Paczka jest u nas” — potwierdzenie człowieka (pierwsze zostaje: kiedy paczka naprawdę była w ręku).
 function uNas(konto, zamowienieId) {
   return db.prepare('SELECT kiedy, kto FROM allegro_nieodebrane_u_nas WHERE konto = ? AND zamowienie_id = ?').get(konto, zamowienieId) || null;
@@ -207,4 +212,4 @@ function start() {
   setTimeout(() => { przebieg(); setInterval(przebieg, ms).unref(); }, 12 * 60 * 1000).unref();
 }
 
-module.exports = { start, przebieg, nieodebrane, poLiscie, uNas, oznaczUNas };
+module.exports = { start, przebieg, nieodebrane, poLiscie, uNas, oznaczUNas, wierszZamowienia };

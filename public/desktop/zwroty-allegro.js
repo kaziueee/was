@@ -230,7 +230,8 @@ function zaHtmlKarty(k) {
     + `<dt>Zgłoszony</dt><dd>${zaDataGodz(k.utworzony)} <span class="za-szary">(${zaDni(zaDniOd(k.utworzony))})</span></dd>`
     + `<dt>Dostarczony</dt><dd>${k.dostarczony ? `<strong>${zaDataGodz(k.dostarczony)}</strong> <span class="za-szary">(${zaDni(zaDniOd(k.dostarczony))})</span>`
       : `<span class="za-szary">${k.status === 'DELIVERED' ? 'śledzenie przesyłki nie podaje daty' : 'jeszcze nie'}</span>`}`
-      + (k.u_nas?.potwierdzona ? ` <span class="za-szary">· potwierdził${k.u_nas.kto ? ` ${zaEsc(k.u_nas.kto)}` : ''} (śledzenie nie pokazuje powrotu)</span>` : '') + `</dd>`
+      + (k.u_nas?.potwierdzona ? ` <span class="za-szary">· potwierdził${k.u_nas.kto ? ` ${zaEsc(k.u_nas.kto)}` : ''}${k.paczka_zamowienia ? '' : ' (śledzenie nie pokazuje powrotu)'}</span>` : '') + `</dd>`
+    + (k.paczka_zamowienia ? `<dt>Paczka</dt><dd class="za-ostrz">Klient nie nadał zwrotu (Allegro: ${zaEsc(k.status_allegro || '')}) — wróciła paczka z zamówieniem${k.paczka_zamowienia === 'wrocila' ? ' (śledzenie przewoźnika)' : ''}.</dd>` : '')
     + `<dt>Kupujący</dt><dd>${k.login ? `<strong>${zaEsc(k.login)}</strong>` : '–'}</dd>`
     + `<dt>Zamówienie</dt><dd>${k.nr_zamowienia ? `<strong>${zaEsc(k.nr_zamowienia)}</strong>` : '–'}${k.zk_numer ? ` <span class="za-szary">(${zaEsc(k.zk_numer)})</span>` : ''}</dd>`
     + `</dl>`
@@ -259,7 +260,7 @@ function zaRenderSzczegoly(karty) {
 // jeszcze raz i odmawia, gdy kwota różni się od tej z okna.
 
 const zaBiuro = () => ['admin', 'biuro'].includes((window.WMS && WMS.user() && WMS.user().rola) || '');
-let zaOkno = null;   // { konto, id, zDostawa, plan, karta }
+let zaOkno = null;   // { konto, id, zDostawa, ilosci, plan, karta } — ilosci: co przyszło w paczce (zwrot częściowy)
 
 // Tytuł karty paczki bez zwrotu w Allegro: doręczona klientowi = odesłał sam (bez zgłoszenia), inaczej nieodebrana.
 function zaTytulPaczki(k) {
@@ -271,8 +272,9 @@ function zaHtmlAkcji(k) {
   const dane = `data-konto="${zaEsc(k.konto)}" data-id="${zaEsc(k.id)}"`;
   // Paczka bez zwrotu w Allegro, której powrotu śledzenie nie pokazuje (InPost, Allegro CZ, DPD HU, klient odesłał
   // doręczoną) — człowiek potwierdza, że jest u nas.
-  if (k.rodzaj === 'nieodebrana' && (k.status === 'NIEODEBRANA_WRACA' || (k.status === 'NIEODEBRANA_BRAK' && !k.ma_zwrot))) {
-    const opis = k.status === 'NIEODEBRANA_WRACA' ? 'Przewoźnik pokazuje zwrot do nadawcy, ale nie doręczenie do nas.'
+  if (k.u_nas_mozna) {
+    const opis = k.rodzaj !== 'nieodebrana' ? 'Zwrot jeszcze nie dostarczony. Jeśli klient go nie nadał, a do nas wróciła paczka z zamówieniem (nieodebrana) — potwierdź.'
+      : k.status === 'NIEODEBRANA_WRACA' ? 'Przewoźnik pokazuje zwrot do nadawcy, ale nie doręczenie do nas.'
       : k.sledzenie === 'doreczona' ? 'Śledzenie pokazuje doręczenie do klienta.' : 'Śledzenie nie pokazuje zwrotu do nas.';
     return `<div class="za-akcja"><span class="za-szary">${opis} Gdy paczka leży u nas:</span> `
       + `<button type="button" class="btn btn-primary" data-za="u-nas" ${dane}>Paczka jest u nas</button></div>`;
@@ -295,6 +297,7 @@ function zaHtmlAkcji(k) {
       + ` · prowizja: ${claimsOk}/${(a.claims || []).length} wniosków · ${kfs}`
       + zaBledyWnioskow(a.claims)
       + `<span class="za-szary"> · ${zaEsc(a.kto || '')}</span>`
+      + ((a.brakuje || []).length ? `<div class="za-ostrz">Zwrot częściowy — w paczce nie było: ${a.brakuje.map((b) => `${zaEsc(b.symbol)} ${b.zgloszono - b.przyszlo} szt.`).join(', ')} (bez zwrotu pieniędzy i KFS).</div>` : '')
       + (a.kfs_status === 'blad' ? ` <button type="button" class="btn btn-small" data-za="kfs" ${dane}>Ponów KFS</button>` : '')
       + (pobranieDoZrobienia && a.kfs_status !== 'blad' ? `<div>${btnPobranie()}</div>` : '')
       + zaHtmlWozek(k, a, dane)
@@ -366,7 +369,7 @@ function zaTekstProwizji(plan) {
 function zaZamknijOkno() { el('za-okno').classList.add('hidden'); zaOkno = null; }
 
 async function zaOtworzOkno(konto, id) {
-  zaOkno = { konto, id, zDostawa: false, plan: null, karta: null, gotowe: false };
+  zaOkno = { konto, id, zDostawa: false, ilosci: {}, plan: null, karta: null, gotowe: false };
   el('za-okno').classList.remove('hidden');
   el('za-okno-ok').textContent = 'Zwróć pieniądze i wystaw KFS';
   await zaWczytajPlan();
@@ -377,7 +380,10 @@ async function zaWczytajPlan() {
   el('za-okno-tresc').innerHTML = '<p class="hint">Liczę i sprawdzam KFS w Subiekcie (podgląd, bez zapisu)…</p>';
   el('za-okno-ok').disabled = true;
   try {
-    const d = await api(`/api/zwroty-allegro/${encodeURIComponent(o.konto)}/${encodeURIComponent(o.id)}/plan${o.zDostawa ? '?z_dostawa=1' : ''}`);
+    const qs = new URLSearchParams();
+    if (o.zDostawa) qs.set('z_dostawa', '1');
+    if (Object.keys(o.ilosci).length) qs.set('ilosci', JSON.stringify(o.ilosci));
+    const d = await api(`/api/zwroty-allegro/${encodeURIComponent(o.konto)}/${encodeURIComponent(o.id)}/plan${qs.toString() ? `?${qs}` : ''}`);
     if (zaOkno !== o) return;
     o.plan = d.plan; o.karta = d.karta;
     zaRenderOkno(d);
@@ -390,11 +396,19 @@ function zaRenderOkno(d) {
   const { plan, karta, podglad } = d;
   const w = plan.waluta || karta.kwoty?.waluta || '';
   el('za-okno-tytul').textContent = `${karta.rodzaj === 'nieodebrana' ? 'Paczka nieodebrana' : `Zwrot ${karta.numer || ''}`} — ${ZA_KONTA[karta.konto] || karta.konto}`;
-  const dostawaMozliwa = karta.kwoty?.caly && karta.kwoty?.dostawa > 0;
+  const dostawaMozliwa = karta.kwoty?.caly && karta.kwoty?.dostawa > 0 && !(plan.brakuje || []).length;
   const chk = dostawaMozliwa
     ? `<label class="za-okno-dostawa"><input type="checkbox" id="za-okno-dostawa"${zaOkno.zDostawa ? ' checked' : ''}> Oddaj też koszt dostawy ${zaKw(karta.kwoty.dostawa)} ${zaEsc(w)} (zwrot całego zamówienia)</label>` : '';
   const tylkoZwrot = plan.tryb === 'tylko_zwrot';
   const prowizja = plan.tryb === 'tylko_prowizja';
+  // Co faktycznie przyszło w paczce (7LYN/2026: klient zgłosił dwie rzeczy, odesłał jedną). Domyślnie wszystko.
+  const wPaczce = prowizja || karta.rodzaj === 'nieodebrana' ? '' : `<div class="za-okno-paczka"><div class="za-szary">Co przyszło w paczce? Zmień, jeśli czegoś brakuje — zwrócę tylko to, co przyszło:</div>`
+    + karta.pozycje.filter((p) => p.line_item_id).map((p) => {
+      const n = zaOkno.ilosci[p.line_item_id] ?? p.ilosc;
+      const opcje = Array.from({ length: p.ilosc + 1 }, (_, i) => p.ilosc - i).map((i) => `<option value="${i}"${i === n ? ' selected' : ''}>${i === 0 ? 'nie ma (0)' : `${i} szt.`}</option>`).join('');
+      return `<label class="za-okno-poz${n < p.ilosc ? ' za-brak' : ''}"><select data-za-paczka="${zaEsc(p.line_item_id)}">${opcje}</select> ${zaEsc(p.fs?.symbol || p.sku || p.nazwa)} <span class="za-szary">z ${p.ilosc} zgłoszonych</span></label>`;
+    }).join('') + '</div>';
+  const brakTxt = (plan.brakuje || []).length ? `<p class="komunikat blad">Zwrot częściowy — nie było w paczce: ${plan.brakuje.map((b) => `${zaEsc(b.symbol)} ${b.zgloszono - b.przyszlo} szt.`).join(', ')}. Tego nie zwracam ani nie koryguję.</p>` : '';
   el('za-okno-ok').textContent = prowizja ? zaTekstProwizji(plan) : tylkoZwrot ? 'Zwróć pieniądze' : 'Zwróć pieniądze i wystaw KFS';
   if (prowizja && plan.mozna) {
     const poz = karta.pozycje.map((p) => `<li>${zaEsc(p.fs?.symbol || p.sku || p.nazwa)} — ${p.ilosc} szt.</li>`).join('');
@@ -412,11 +426,11 @@ function zaRenderOkno(d) {
     return;
   }
   if (!plan.mozna) {
-    el('za-okno-tresc').innerHTML = (prowizja ? '' : chk) + `<p class="komunikat blad">Przycisk nie zrobi tego zwrotu:</p><ul class="za-ostrzezenia">${plan.powody.map((x) => `<li>${zaEsc(x)}</li>`).join('')}</ul>`
+    el('za-okno-tresc').innerHTML = wPaczce + (prowizja ? '' : chk) + `<p class="komunikat blad">Przycisk nie zrobi tego zwrotu:</p><ul class="za-ostrzezenia">${plan.powody.map((x) => `<li>${zaEsc(x)}</li>`).join('')}</ul>`
       + `<p class="hint">${prowizja ? 'Wniosek o zwrot prowizji złóż w Sales Center.' : tylkoZwrot ? 'Zwróć pieniądze w Sales Center.' : 'Zwróć pieniądze w Sales Center i wystaw KFS w Subiekcie jak dotąd.'}</p>`;
   } else {
-    const poz = karta.pozycje.map((p) => `<li>${zaEsc(p.fs?.symbol || p.sku)} — ${p.ilosc} szt. × ${zaKw(p.cena)} ${zaEsc(w)}</li>`).join('');
-    el('za-okno-tresc').innerHTML = chk
+    const poz = (plan.pozycje || karta.pozycje).map((p) => `<li>${zaEsc(p.fs?.symbol || p.sku)} — ${p.ilosc} szt. × ${zaKw(p.cena)} ${zaEsc(w)}</li>`).join('');
+    el('za-okno-tresc').innerHTML = wPaczce + brakTxt + chk
       + `<dl class="za-dl">`
       + `<dt>Zwrot wpłaty</dt><dd><strong>${zaKw(plan.kwota)} ${zaEsc(w)}</strong> <span class="za-szary">(towar ${zaKw(plan.towary)}${plan.dostawa ? ` + dostawa ${zaKw(plan.dostawa)}` : ''}) · Allegro, ${zaEsc(karta.platnosc?.operator || '')}</span></dd>`
       + `<dt>Pozycje</dt><dd><ul class="za-lista-wplat">${poz}</ul></dd>`
@@ -432,6 +446,12 @@ function zaRenderOkno(d) {
   }
   const c = el('za-okno-dostawa');
   if (c) c.addEventListener('change', () => { zaOkno.zDostawa = c.checked; zaWczytajPlan(); });
+  document.querySelectorAll('#za-okno-tresc [data-za-paczka]').forEach((sel) => sel.addEventListener('change', () => {
+    zaOkno.ilosci[sel.dataset.zaPaczka] = Number(sel.value);
+    const pelna = karta.pozycje.every((p) => (zaOkno.ilosci[p.line_item_id] ?? p.ilosc) === p.ilosc);
+    if (!pelna) zaOkno.zDostawa = false;   // częściowa paczka = bez kosztu dostawy (plan i tak by go odrzucił)
+    zaWczytajPlan();
+  }));
 }
 
 async function zaWykonaj() {
@@ -443,7 +463,7 @@ async function zaWykonaj() {
   try {
     const r = await api(`/api/zwroty-allegro/${encodeURIComponent(o.konto)}/${encodeURIComponent(o.id)}/obsluz`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ z_dostawa: o.zDostawa, oczekiwana_kwota: o.plan.kwota }),
+      body: JSON.stringify({ z_dostawa: o.zDostawa, ilosci: Object.keys(o.ilosci).length ? o.ilosci : null, oczekiwana_kwota: o.plan.kwota }),
     });
     const claimsOk = (r.claims || []).filter((c) => c.ok).length;
     el('za-okno-tresc').innerHTML = (r.refund ? `<p class="komunikat ok">Zwrot wpłaty ${zaKw(r.refund?.kwota)} ${zaEsc(o.plan.waluta)} przyjęty przez Allegro (${zaEsc(r.refund?.status || '')}).</p>` : '')
@@ -506,7 +526,8 @@ let zaDec = null;   // { konto, id, tw, rodzaj, plan, gotowe }
 
 function zaHtmlDecyzje(k, a, dane) {
   if (a.kfs_status !== 'ok' || !a.pz_numer) return '';
-  const wiersze = k.pozycje.filter((p) => p.fs?.tw_id).map((p) => {
+  const wPaczce = new Set((a.towary || []).map(Number));   // zwrot częściowy: decyzje tylko o tym, co przyszło
+  const wiersze = k.pozycje.filter((p) => p.fs?.tw_id && (!wPaczce.size || wPaczce.has(Number(p.fs.tw_id)))).map((p) => {
     const tw = Number(p.fs.tw_id);
     const d = (a.decyzje || {})[tw];
     const sym = `<span class="za-sym">${zaEsc(p.fs.symbol || '')}</span>`;

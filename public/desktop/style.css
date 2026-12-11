@@ -1905,6 +1905,10 @@ button.sc-rynek { background: #e8f0fe; border: 1px solid #b6cdf5; border-radius:
 .za-akcja--zrobione { background: #eef7ef; border-color: #b9dcbf; }
 .za-okno-box { max-width: 680px; }
 .za-okno-dostawa { display: block; margin: 0 0 0.6rem; font-weight: bold; }
+.za-okno-paczka { margin: 0 0 0.6rem; }
+.za-okno-poz { display: block; margin: 0.25rem 0; }
+.za-okno-poz select { margin-right: 0.4rem; }
+.za-okno-poz.za-brak { color: #a1251b; font-weight: bold; }
 .za-zw { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 4px; font-weight: bold; color: #fff; }
 .za-zw--ok { background: #2d7a46; }
 .za-zw--brak { background: #b42318; }

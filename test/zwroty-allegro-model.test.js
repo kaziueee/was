@@ -509,3 +509,58 @@ test('jedna płatność, kilka FS: wybór po towarach zamówienia', () => {
   assert.strictEqual(M.fsDlaTowarow(fsy, [{ fs: 1, symbol: 'A' }, { fs: 2, symbol: 'A' }], ['A']), null);   // remis
   assert.strictEqual(M.fsDlaTowarow(fsy, poz, ['ZZZ']), null);
 });
+
+// --- zwrot częściowy (7LYN 10.12), zwrot nienadany z paczką zamówienia (9XOK 10.12), numer z ZK (729639) --------
+
+const ZAM_2 = { ...ZAM_PL, lineItems: [
+  ZAM_PL.lineItems[0],
+  { id: 'li-b', offer: { id: '12', external: { id: 'MOS65352' } }, quantity: 1, price: { amount: '90.81', currency: 'PLN' } },
+] };
+const ZWROT_2 = { ...ZWROT_PL, items: [ZWROT_PL.items[0],
+  { offerId: '12', quantity: 1, name: 'Pingwin', price: { amount: '90.81', currency: 'PLN' }, reason: { type: 'DONT_LIKE_IT' } }] };
+const GT_2 = { ...GT_PL, pozycje: [GT_PL.pozycje[0],
+  { ob_id: 3, tw_id: 90001, symbol: 'MOS65352', nazwa: 'Pingwin', tw_rodzaj: 1, lp: 2, ilosc: 1, cena_waluta: 90.81, skorygowano: 0 },
+  { ...GT_PL.pozycje[1], lp: 3 }] };
+const karta2 = () => M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: ZWROT_2, zamowienie: ZAM_2, refunds: [], gt: GT_2 });
+
+test('zwrot częściowy: pozycja z 0 w paczce wypada ze zwrotu wpłaty, wniosku i KFS; dostawa niemożliwa', () => {
+  const k = karta2();
+  assert.strictEqual(M.planObslugi(k).kwota, 190.8);
+  const p = M.planObslugi(k, { ilosci: { 'li-b': 0 } });
+  assert.strictEqual(p.mozna, true, (p.powody || []).join(';'));
+  assert.strictEqual(p.kwota, 99.99);
+  assert.deepStrictEqual(p.refund.lineItems, [{ id: 'li-a', type: 'QUANTITY', quantity: 1 }]);
+  assert.deepStrictEqual(p.claims, [{ lineItem: { id: 'li-a' }, quantity: 1 }]);
+  assert.deepStrictEqual(p.kfs.pozycje, [{ tw_id: 85813, lp: 1, ilosc_po: 0, przyczyna_id: 8 }]);
+  assert.deepStrictEqual(p.brakuje, [{ line_item_id: 'li-b', symbol: 'MOS65352', zgloszono: 1, przyszlo: 0 }]);
+  assert.deepStrictEqual(p.pozycje.map((x) => x.fs.symbol), ['TEF82458']);
+  assert.strictEqual(M.planObslugi(k, { ilosci: { 'li-b': 0 }, zDostawa: true }).mozna, false);
+  assert.strictEqual(M.planObslugi(k, { ilosci: { 'li-a': 0, 'li-b': 0 } }).mozna, false);
+  assert.strictEqual(M.planObslugi(k, { ilosci: { 'li-a': 5 } }).mozna, false);   // więcej niż zgłoszono
+});
+
+test('zwrot nienadany, a wróciła paczka z zamówieniem: jak dostarczony, bez uwagi „bez paczki”', () => {
+  const created = { ...ZWROT_PL, status: 'CREATED', parcels: [] };
+  assert.strictEqual(M.uNasMozna(created), true);
+  assert.strictEqual(M.zwrotZPaczkaZamowienia(created, {}), created);
+  const u = M.zwrotZPaczkaZamowienia(created, { uNas: { kiedy: '2026-12-10T12:00:00Z', kto: 'Kasia' } });
+  assert.strictEqual(u.status, 'DELIVERED');
+  assert.strictEqual(u.paczka_zamowienia, 'u_nas');
+  assert.strictEqual(M.uNasMozna(u), false);
+  const k = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: u, zamowienie: ZAM_PL, refunds: [], gt: GT_PL, dostarczony: u.dostarczony });
+  assert.strictEqual(k.stan, 'gotowy', JSON.stringify(k.ostrzezenia));
+  assert.strictEqual(k.status_allegro, 'zgłoszony, nienadany');
+  assert.strictEqual(M.planObslugi(k).mozna, true);
+  const w = M.zwrotZPaczkaZamowienia(created, { wrocila: '2026-12-09T08:00:00Z' });
+  assert.strictEqual(w.paczka_zamowienia, 'wrocila');
+  assert.strictEqual(w.dostarczony, '2026-12-09T08:00:00Z');
+  assert.strictEqual(M.zwrotZPaczkaZamowienia(ZWROT_PL, { uNas: { kiedy: 'x' } }), ZWROT_PL);   // dostarczony zostaje
+  assert.strictEqual(M.uNasMozna(ZWROT_PL), false);
+  assert.strictEqual(M.uNasMozna({ ...ZWROT_PL, status: 'FINISHED' }), false);
+});
+
+test('konto z pola ZK integracji', () => {
+  assert.strictEqual(M.kontoZIntegracji('Allegro - ekajtek_pl'), 'EKAJTEK');
+  assert.strictEqual(M.kontoZIntegracji('Allegro - NaTropieZabawek'), 'NATROPIE');
+  assert.strictEqual(M.kontoZIntegracji(''), null);
+});

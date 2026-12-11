@@ -280,6 +280,21 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
   (720345), a klient potrafi odesłać doręczoną paczkę bez zgłoszenia zwrotu (720127, DHL HU — karta „Paczka odesłana
   przez klienta”, `sledzenie = 'doreczona'`). Przycisk jest przy każdej paczce bez zwrotu klienta w Allegro (zwrot w
   Allegro = 409); potwierdzona wchodzi na listę (`nieodebrane` bierze też wiersze z `allegro_nieodebrane_u_nas`).
+- **Zwrot częściowy (10.12, 7LYN/2026)**: klient zgłosił dwie rzeczy, w paczce była jedna. Okno potwierdzenia ma „Co
+  przyszło w paczce?” (wybór 0…zgłoszone na pozycję, `ilosci` w `/plan` i `/obsluz`, `pozycjeWPaczce` w modelu): zwrot
+  wpłaty, wnioski o prowizję i KFS tylko za to, co przyszło; koszt dostawy wtedy nie wchodzi w grę. Brakujące pozycje
+  zapisane w `zwroty_allegro.brakuje_json` i pokazane na karcie; decyzje U/P/K4R tylko dla tego, co przyszło.
+- **Zwrot zgłoszony, nienadany, a wróciła paczka z zamówieniem (10.12, 9XOK/2026)**: klient zgłosił zwrot w Allegro,
+  ale nie nadał go i nie odebrał przesyłki (InPost). Zwrot w statusie przed doręczeniem (`CREATED` / `DISPATCHED` /
+  `IN_TRANSIT`) liczy się jak dostarczony, gdy job paczek widzi powrót NASZEJ przesyłki (`stan = 'wrocila'`) albo ktoś
+  kliknie „Paczka jest u nas” (ta sama tabela potwierdzeń, po zamówieniu) — `zwrotZPaczkaZamowienia` (model), `zPaczka`
+  w `zwroty-allegro.js` (szukanie, karta, lista; lista pyta też o `CREATED`, ale pokazuje je tylko z paczką). Przycisk
+  pokazują oba ekrany wg `karta.u_nas_mozna` (`uNasMozna` — jedna reguła). Uwaga `bez_paczki` wtedy nie wisi.
+- **Numer zamówienia → zamówienie Allegro przez pola ZK (10.12, 729639)**: ZK integracji ma w `pw_Dane` (typ −8)
+  konto (`pwd_Tekst01`, „Allegro - ekajtek_pl”) i id zamówienia Allegro (`pwd_Tekst04`) — 99,9% ZK. Szukanie po numerze
+  i po e-mailu idzie po nim (`zamowienieZZk`), a `payment.id` z FS jest tylko zapasem: gdy klient płacił drugi raz, FS
+  ma pierwszą płatność, zamówienie drugą, i filtr Allegro po płatności nic nie zwracał. `daneGt` szuka FS po id
+  zamówienia, gdy po płatności nic nie ma (~100 ms, bez indeksu na `pwd_Tekst04`).
 - **Jedna płatność, kilka FS (10.12, N3OY/2026)**: płatność opłaciła 2 zamówienia (2 ZK, 2 FS) — FS zwrotu = ta z
   towarami zamówienia (`fsDlaTowarow`, symbole z `offer.external.id`); remis / brak trafień = najstarsza z ostrzeżeniem.
 - **Szukanie po kliencie (09.12, prośba usera)**: pole szukania przyjmuje też **login** Allegro (filtr `buyer.login`,

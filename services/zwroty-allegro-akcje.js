@@ -60,6 +60,7 @@ function opisAkcji(w) {
     // co „Odłóż na wózek” wysyła: [{tw_id, dok}] bez tego, co już leży na wózku (zestaw przed rozmontowaniem front odsiewa)
     wozek_pozycje: wozekPozycje.filter((p, i) => !naWozkach[i]),
     claims: w.claims_json ? JSON.parse(w.claims_json) : [], kto: w.kto, utworzono: w.utworzono,
+    brakuje: w.brakuje_json ? JSON.parse(w.brakuje_json) : [],   // zwrot częściowy: czego nie było w paczce
     wozek: naWozkach.find(Boolean) || null,
     na_wozku: naWozkach.length > 0 && naWozkach.every(Boolean),
     // dokąd pójdzie „Odłóż”: aktywny otwarty wózek albo nowy z najniższym wolnym numerem (POST /api/zwroty/wozki)
@@ -95,10 +96,10 @@ const polaPz = async (zwrotId, kfsId = null) => {
 };
 
 // Plan + podgląd KFS w Sferze. Bez zapisu — woła go i ekran (okno potwierdzenia), i obsluz() przed zwrotem.
-async function przygotuj(konto, zwrotId, { zDostawa = false } = {}) {
+async function przygotuj(konto, zwrotId, { zDostawa = false, ilosci = null } = {}) {
   const zwrot = await Z.zwrotPoId(konto, zwrotId);
   const karta = await Z.karta(konto, zwrot);
-  const plan = M.planObslugi(karta, { zDostawa });
+  const plan = M.planObslugi(karta, { zDostawa, ilosci });
   let podglad = null;
   // Tryb „tylko zwrot”: KFS już jest (ręczna), więc ani mostu, ani podglądu Sfery nie potrzebujemy.
   if (plan.mozna && (plan.tryb === 'tylko_zwrot' || (plan.tryb === 'tylko_prowizja' && !plan.kfs))) {
@@ -178,7 +179,7 @@ async function zlozWnioski(konto, lista) {
 }
 
 // Główny przycisk. oczekiwanaKwota = kwota z okna potwierdzenia (inna niż z planu = 409).
-async function obsluz(konto, zwrotId, { zDostawa = false, oczekiwanaKwota, kto }) {
+async function obsluz(konto, zwrotId, { zDostawa = false, ilosci = null, oczekiwanaKwota, kto }) {
   if (!zapisWlaczony()) throw new BladAkcji('Zapis zwrotów jest wyłączony (ZWROTY_ALLEGRO_ZAPIS).', 503);
   const id = String(zwrotId);
   if (wToku.has(id)) throw new BladAkcji('Ten zwrot jest właśnie obsługiwany — poczekaj chwilę.');
@@ -186,7 +187,7 @@ async function obsluz(konto, zwrotId, { zDostawa = false, oczekiwanaKwota, kto }
   try {
     const istn = wiersz(id);
     if (istn && istn.refund_id) throw new BladAkcji('Ten zwrot WMS już obsłużył — zwrot wpłaty jest w Allegro.');
-    const { karta, plan } = await przygotuj(konto, id, { zDostawa });
+    const { karta, plan } = await przygotuj(konto, id, { zDostawa, ilosci });
     if (!plan.mozna) throw new BladAkcji(plan.powody.join(' '), 409, { powody: plan.powody });
     if (!(Math.abs(Number(oczekiwanaKwota) - plan.kwota) < 0.005)) {
       throw new BladAkcji(`Kwota zmieniła się od podglądu (${Number(oczekiwanaKwota).toFixed(2)} → ${plan.kwota.toFixed(2)}). Otwórz zwrot jeszcze raz.`);
@@ -196,14 +197,16 @@ async function obsluz(konto, zwrotId, { zDostawa = false, oczekiwanaKwota, kto }
       zwrot_id: id, konto, numer: karta.numer, zamowienie_id: karta.zamowienie_id, platnosc_id: karta.platnosc?.id || null,
       fs_id: karta.fs?.id || null, fs_numer: karta.fs?.numer || null, kwota: plan.kwota, waluta: plan.waluta, z_dostawa: plan.dostawa > 0 ? 1 : 0,
       kfs_json: plan.kfs ? JSON.stringify(plan.kfs) : null, kto,
-      towary_json: JSON.stringify(karta.pozycje.filter((p) => p.fs).map((p) => ({ tw_id: p.fs.tw_id, symbol: p.fs.symbol, ilosc: p.ilosc }))),
+      towary_json: JSON.stringify((plan.pozycje || karta.pozycje).filter((p) => p.fs).map((p) => ({ tw_id: p.fs.tw_id, symbol: p.fs.symbol, ilosc: p.ilosc }))),
+      brakuje_json: plan.brakuje?.length ? JSON.stringify(plan.brakuje) : null,
     };
-    db.prepare(`INSERT INTO zwroty_allegro (zwrot_id, konto, numer, zamowienie_id, platnosc_id, fs_id, fs_numer, kwota, waluta, z_dostawa, kfs_json, towary_json, kto, refund_status)
-      VALUES (@zwrot_id, @konto, @numer, @zamowienie_id, @platnosc_id, @fs_id, @fs_numer, @kwota, @waluta, @z_dostawa, @kfs_json, @towary_json, @kto, 'start')
+    db.prepare(`INSERT INTO zwroty_allegro (zwrot_id, konto, numer, zamowienie_id, platnosc_id, fs_id, fs_numer, kwota, waluta, z_dostawa, kfs_json, towary_json, kto, refund_status, brakuje_json)
+      VALUES (@zwrot_id, @konto, @numer, @zamowienie_id, @platnosc_id, @fs_id, @fs_numer, @kwota, @waluta, @z_dostawa, @kfs_json, @towary_json, @kto, 'start', @brakuje_json)
       ON CONFLICT (zwrot_id) DO UPDATE SET kwota = excluded.kwota, z_dostawa = excluded.z_dostawa, kfs_json = excluded.kfs_json,
-        towary_json = excluded.towary_json, kto = excluded.kto, refund_status = 'start', refund_blad = NULL, zmieniono = CURRENT_TIMESTAMP`).run(pola);
+        towary_json = excluded.towary_json, brakuje_json = excluded.brakuje_json, kto = excluded.kto, refund_status = 'start', refund_blad = NULL, zmieniono = CURRENT_TIMESTAMP`).run(pola);
     const wpis = { uzytkownik: kto, akcja: 'zwrot_allegro', szczegoly: { zwrot: karta.numer, zwrot_id: id, konto, kwota: plan.kwota, waluta: plan.waluta, dostawa: plan.dostawa, fs: karta.fs?.numer || null,
-      ...(plan.kfs_istniejaca ? { tryb: 'tylko_zwrot', kfs: plan.kfs_istniejaca.numer } : {}) } };
+      ...(plan.kfs_istniejaca ? { tryb: 'tylko_zwrot', kfs: plan.kfs_istniejaca.numer } : {}),
+      ...(plan.brakuje?.length ? { brakuje: plan.brakuje.map((b) => `${b.symbol} ${b.przyszlo}/${b.zgloszono}`) } : {}) } };
     audyt.zapisz({ ...wpis, wynik: 'start' });
 
     // Pobranie nieodebrane: nic nie zwracamy. Brakujące wnioski o prowizję, potem KFS (całe zamówienie, karta z FS)

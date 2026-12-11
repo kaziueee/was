@@ -90,10 +90,40 @@ function ocenSledzenie(statusy) {
   return { stan: powrot ? 'wrocila' : 'zwrocona', zwrocona: lista[iZwrot].occurredAt, wrocila: powrot ? powrot.occurredAt : null };
 }
 
+// Zwrot zgłoszony w Allegro, którego klient NIE nadał, a do nas wróciła paczka z zamówieniem (9XOK/2026, 10.12: zwrot
+// „zgłoszony, nienadany”, nieodebrana paczka InPost z powrotem u nas). Towar jest u nas, więc zwrot obsługujemy jak
+// dostarczony: dowodem jest śledzenie NASZEJ przesyłki („wróciła”, z joba paczek) albo „Paczka jest u nas”.
+// Statusy po dostarczeniu i po zwrocie wpłaty zostają nietknięte.
+const PRZED_DORECZENIEM = new Set(['CREATED', 'DISPATCHED', 'IN_TRANSIT']);
+function zwrotZPaczkaZamowienia(zwrot, { uNas = null, wrocila = null } = {}) {
+  if (!zwrot || zwrot.rodzaj === 'nieodebrana' || !PRZED_DORECZENIEM.has(zwrot.status)) return zwrot;
+  if (!uNas && !wrocila) return zwrot;
+  return {
+    ...zwrot,
+    status: 'DELIVERED',
+    status_allegro: zwrot.status,
+    paczka_zamowienia: wrocila ? 'wrocila' : 'u_nas',
+    dostarczony: wrocila || uNas.kiedy,
+    u_nas: uNas ? { kiedy: uNas.kiedy, kto: uNas.kto || null, potwierdzona: !wrocila } : null,
+  };
+}
+// Czy przycisk „Paczka jest u nas” ma sens: paczka nieodebrana bez śladu doręczenia do nas albo zwrot klienta jeszcze
+// nie dostarczony (klient mógł nie nadać, a wróciła paczka z zamówieniem). Jedno miejsce dla Zebry i desktopu.
+function uNasMozna(zwrot) {
+  if (!zwrot) return false;
+  if (zwrot.rodzaj === 'nieodebrana') return zwrot.status === 'NIEODEBRANA_WRACA' || (zwrot.status === 'NIEODEBRANA_BRAK' && !zwrot.ma_zwrot);
+  return PRZED_DORECZENIEM.has(zwrot.status);
+}
+
 // Numer zamówienia z naklejki / z ręki: „728370”, „p_728370” albo „f_737592” → możliwe numery oryginału ZK, które wpisuje
 // integracja. Przedrostki są dwa (OKITRADE, ZK z 60 dni 10.12: p_ 42 204, f_ 1 453) przy wspólnej numeracji, a na naklejce
 // jest sam numer — więc pytamy o oba, podany przedrostek pierwszy. 737592 (f_) nie dawał się znaleźć.
 const PRZEDROSTKI_ZAMOWIENIA = ['p_', 'f_'];
+// Konto Allegro z pola ZK integracji („Allegro - ekajtek_pl”, „Allegro - NaTropieZabawek”) → nazwa konta w WMS.
+function kontoZIntegracji(tekst) {
+  const t = String(tekst || '').toLowerCase();
+  return t.includes('ekajtek') ? 'EKAJTEK' : t.includes('natropie') ? 'NATROPIE' : null;
+}
 function numerZamowieniaZKodu(kod) {
   const m = /^([PF])?_?(\d{5,8})$/.exec(String(kod || '').trim().toUpperCase());
   if (!m) return null;
@@ -309,7 +339,7 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
   }
   if (zaPobraniem) { if (!pobranieNieodebrane) dodaj('platnosc', 'Za pobraniem — zwrot przelewem na konto klienta, poza Allegro (WMS go nie widzi).'); }
   else if (platnosc && platnosc.type && platnosc.type !== 'ONLINE') dodaj('platnosc', `Płatność ${platnosc.type} — zwrot wpłaty może iść poza Allegro Finanse.`);
-  if (!(zwrot?.parcels || []).length) dodaj('bez_paczki', 'Allegro nie zna listu tej paczki (klient odesłał sam?).');
+  if (!(zwrot?.parcels || []).length && !zwrot?.paczka_zamowienia) dodaj('bez_paczki', 'Allegro nie zna listu tej paczki (klient odesłał sam?).');
   if (zwrot?.rodzaj === 'nieodebrana') {
     if (zwrot.status === 'NIEODEBRANA_BRAK') dodaj('nieodebrana_brak', zwrot.sledzenie === 'doreczona'
       ? 'Śledzenie pokazuje doręczenie do klienta. Jeśli klient odesłał paczkę i leży u nas — „Paczka jest u nas”.'
@@ -354,6 +384,10 @@ function kartaZwrotu({ konto, zwrot, zamowienie, refunds, gt, dostarczony = null
     u_nas: zwrot?.u_nas || null,
     sledzenie: zwrot?.sledzenie || null,
     ma_zwrot: !!zwrot?.ma_zwrot,
+    // zwrot klienta nienadany, a wróciła paczka z zamówieniem — 'wrocila' (śledzenie) / 'u_nas' (potwierdzenie człowieka)
+    paczka_zamowienia: zwrot?.paczka_zamowienia || null,
+    status_allegro: zwrot?.status_allegro ? (STATUSY[zwrot.status_allegro] || zwrot.status_allegro) : null,
+    u_nas_mozna: uNasMozna(zwrot),
     pobranie_nieodebrane: pobranieNieodebrane,
     prowizja: prowizjaStan,
     zlozone_prowizje: zlozone ? [...zlozone] : null,
@@ -514,10 +548,29 @@ function planProwizji(karta) {
   };
 }
 
-function planObslugi(karta, { zDostawa = false } = {}) {
+// ilosci = { [line_item_id]: szt. } — co FAKTYCZNIE przyszło w paczce, gdy mniej niż zgłoszył klient (7LYN/2026, 10.12:
+// klient zgłosił klocki + pingwina, w paczce same klocki). Pozycja z 0 wypada ze zwrotu wpłaty, wniosku i KFS;
+// koszt dostawy oddajemy tylko przy zwrocie całego zamówienia, więc częściowa paczka go wyklucza.
+function pozycjeWPaczce(pozycje, ilosci) {
+  if (!ilosci || typeof ilosci !== 'object') return { pozycje, brakuje: [], blad: null };
+  const out = []; const brakuje = []; let blad = null;
+  for (const p of pozycje) {
+    const surowe = ilosci[p.line_item_id];
+    const n = surowe == null || surowe === '' ? p.ilosc : Number(surowe);
+    if (!Number.isInteger(n) || n < 0 || n > p.ilosc) { blad = `${p.fs?.symbol || p.sku || p.nazwa}: w paczce może być od 0 do ${p.ilosc} szt.`; continue; }
+    if (n < p.ilosc) brakuje.push({ line_item_id: p.line_item_id, symbol: p.fs?.symbol || p.sku || p.nazwa, zgloszono: p.ilosc, przyszlo: n });
+    if (n > 0) out.push({ ...p, ilosc: n });
+  }
+  return { pozycje: out, brakuje, blad };
+}
+
+function planObslugi(karta, { zDostawa = false, ilosci = null } = {}) {
   const powody = [];
   if (!karta) return { mozna: false, powody: ['Brak danych zwrotu.'] };
   if (karta.pobranie_nieodebrane) return planProwizji(karta);
+  const paczka = pozycjeWPaczce(karta.pozycje || [], karta.rodzaj === 'nieodebrana' ? null : ilosci);
+  if (paczka.blad) powody.push(paczka.blad);
+  const czesciowy = paczka.brakuje.length > 0;
   const tylkoZwrot = karta.stan === 'do_wyjasnienia' && (karta.ostrzezenia || []).some((o) => o.kod === 'kfs_bez_zwrotu');
   if (karta.status !== 'DELIVERED') powody.push('Paczka nie jest jeszcze u nas (Allegro: ' + (karta.status_opis || karta.status) + ').');
   if (tylkoZwrot) {
@@ -534,8 +587,8 @@ function planObslugi(karta, { zDostawa = false } = {}) {
     if (!karta.fs.karta_id) powody.push('FS bez formy płatności „karta” — KFS nie dostałaby karty.');
     if (karta.fs.waluta && karta.fs.waluta !== waluta) powody.push(`Waluta FS (${karta.fs.waluta}) inna niż zamówienia (${waluta}).`);
   }
-  const pozycje = karta.pozycje || [];
-  if (!pozycje.length) powody.push('Zwrot bez pozycji.');
+  const pozycje = paczka.pozycje;
+  if (!pozycje.length) powody.push(czesciowy ? 'W paczce nie ma żadnej pozycji — nie ma czego zwracać.' : 'Zwrot bez pozycji.');
   for (const p of pozycje) {
     if (!p.line_item_id) powody.push(`${p.nazwa}: nie znalazłem pozycji w zamówieniu Allegro.`);
     if (!p.fs) powody.push(`${p.sku || p.nazwa}: nie ma tego towaru na FS.`);
@@ -543,10 +596,12 @@ function planObslugi(karta, { zDostawa = false } = {}) {
     else if (!(p.ilosc > 0) || p.ilosc > p.fs.ilosc - p.fs.skorygowano) powody.push(`${p.fs.symbol}: zwrot ${p.ilosc} szt., a na FS do skorygowania ${p.fs.ilosc - p.fs.skorygowano}.`);
     if (!(p.cena > 0)) powody.push(`${p.sku || p.nazwa}: brak ceny w zamówieniu.`);
   }
-  const dostawa = zDostawa && karta.kwoty?.caly && karta.kwoty?.dostawa > 0 ? zaokr(karta.kwoty.dostawa) : 0;
-  if (zDostawa && !karta.kwoty?.caly) powody.push('Koszt dostawy zwracamy tylko przy zwrocie całego zamówienia.');
+  const caly = karta.kwoty?.caly && !czesciowy;
+  const dostawa = zDostawa && caly && karta.kwoty?.dostawa > 0 ? zaokr(karta.kwoty.dostawa) : 0;
+  if (zDostawa && !caly) powody.push(czesciowy ? 'Koszt dostawy zwracamy tylko przy zwrocie całego zamówienia — w paczce nie ma wszystkiego.'
+    : 'Koszt dostawy zwracamy tylko przy zwrocie całego zamówienia.');
   if (!tylkoZwrot && dostawa > 0 && (!karta.fs_dostawa || karta.fs_dostawa.skorygowano >= karta.fs_dostawa.ilosc)) powody.push('Na FS nie ma pozycji transportu do skorygowania.');
-  if (powody.length) return { mozna: false, powody, tryb: tylkoZwrot ? 'tylko_zwrot' : 'pelny' };
+  if (powody.length) return { mozna: false, powody, tryb: tylkoZwrot ? 'tylko_zwrot' : 'pelny', brakuje: paczka.brakuje };
 
   const towary = zaokr(pozycje.reduce((s, p) => s + p.cena * p.ilosc, 0));
   const kwota = zaokr(towary + dostawa);
@@ -554,7 +609,7 @@ function planObslugi(karta, { zDostawa = false } = {}) {
     const k = karta.kfs[0];
     const wartosc = wartoscKfs(k, waluta);
     if (wartosc == null || !(Math.abs(wartosc - kwota) < 0.005)) {
-      return { mozna: false, tryb: 'tylko_zwrot', powody: [`${String(k.numer).trim()} jest na ${wartosc == null ? '?' : wartosc.toFixed(2)} ${waluta}, a zwrot wpłaty wyszedłby na ${kwota.toFixed(2)} — `
+      return { mozna: false, tryb: 'tylko_zwrot', brakuje: paczka.brakuje, powody: [`${String(k.numer).trim()} jest na ${wartosc == null ? '?' : wartosc.toFixed(2)} ${waluta}, a zwrot wpłaty wyszedłby na ${kwota.toFixed(2)} — `
         + (karta.kwoty?.caly && karta.kwoty?.dostawa > 0 && !zDostawa ? 'zaznacz koszt dostawy albo zwróć ręcznie.' : 'zwróć ręcznie w Sales Center.')] };
     }
   }
@@ -570,7 +625,7 @@ function planObslugi(karta, { zDostawa = false } = {}) {
   const claims = pozycje.map((p) => ({ lineItem: { id: p.line_item_id }, quantity: p.ilosc }));
   if (tylkoZwrot) {
     const k = karta.kfs[0];
-    return { mozna: true, powody: [], tryb: 'tylko_zwrot', kwota, towary, dostawa, waluta, refund, claims, kfs: null,
+    return { mozna: true, powody: [], tryb: 'tylko_zwrot', kwota, towary, dostawa, waluta, refund, claims, kfs: null, pozycje, brakuje: paczka.brakuje,
       kfs_istniejaca: { id: Number(k.id), numer: String(k.numer).trim(), wartosc: wartoscKfs(k, waluta), waluta } };
   }
   return {
@@ -578,6 +633,7 @@ function planObslugi(karta, { zDostawa = false } = {}) {
     powody: [],
     tryb: 'pelny',
     kwota, towary, dostawa, waluta,
+    pozycje, brakuje: paczka.brakuje,
     refund,
     claims,
     kfs: {
@@ -681,7 +737,7 @@ function fsDlaTowarow(fsy, pozycje, symbole) {
 module.exports = {
   symboleZamowienia, fsDlaTowarow,
   STATUSY, POWODY, POWODY_WADA, RYNKI,
-  idNieodebranej, czyNieodebrana, zamowienieZId, ocenSledzenie, numerZamowieniaZKodu, zwrotNieodebranej,
+  idNieodebranej, czyNieodebrana, zamowienieZId, ocenSledzenie, numerZamowieniaZKodu, kontoZIntegracji, pozycjeWPaczce, zwrotZPaczkaZamowienia, uNasMozna, zwrotNieodebranej,
   kandydaciKodu, wygladaNaNumerZwrotu, dopasujPozycje, kwotyZwrotu, zwrotyWplat, oczekiwanaKarta, kartaZwrotu, skrotZwrotu,
   dostawaNaFs, dataDoreczenia, listyDoSledzenia, planObslugi, uwagiKfs, kluczKfs, commandIdZwrotu, PRZYCZYNA_ZWROT_TOWARU,
   WARIANTY, symbolWariantu, nazwaWariantu, podpowiedzCenyWariantu, kluczWariantu, resztaDoDecyzji,

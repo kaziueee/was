@@ -202,7 +202,8 @@
       + `<span>FS: ${esc(k.fs?.numer || (k.gt_ok ? 'nie znaleziona' : '—'))}${k.fs?.karta_nazwa ? ` · ${esc(k.fs.karta_nazwa)}` : ''}</span>`
       + kfs
       + `</div>`
-      + (k.paczka_zamowienia ? `<span>Klient nie nadał zwrotu — wróciła paczka z zamówieniem.</span>` : '')
+      + (k.paczka_zamowienia === 'zwrotna' ? `<span>Paczka zwrotna u nas — Allegro jeszcze jej nie pokazuje jako doręczonej.</span>`
+        : k.paczka_zamowienia ? `<span>Klient nie nadał zwrotu — wróciła paczka z zamówieniem.</span>` : '')
       + (k.u_nas_mozna
         ? `<button type="button" class="btn-glowny paczka-u-nas" data-konto="${esc(k.konto)}" data-id="${esc(k.id)}">📦 Paczka jest u nas</button>` : '')
       + (k.u_nas?.potwierdzona ? `<span>U nas — potwierdził${k.u_nas.kto ? ` ${esc(k.u_nas.kto)}` : ''}</span>` : '')

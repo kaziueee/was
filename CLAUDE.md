@@ -290,6 +290,9 @@ tylko podgląd, bez żadnego zapisu** — zwrot wpłaty, wniosek o prowizję i K
   kliknie „Paczka jest u nas” (ta sama tabela potwierdzeń, po zamówieniu) — `zwrotZPaczkaZamowienia` (model), `zPaczka`
   w `zwroty-allegro.js` (szukanie, karta, lista; lista pyta też o `CREATED`, ale pokazuje je tylko z paczką). Przycisk
   pokazują oba ekrany wg `karta.u_nas_mozna` (`uNasMozna` — jedna reguła). Uwaga `bez_paczki` wtedy nie wisi.
+  Ten sam przycisk łapie zwrot **nadany**, którego śledzenie Allegro się spóźnia (11.12, RXJ7/2026: ORLEN „w drodze”,
+  paczka zwrotna już u nas) — zwrot z listem i statusem po `CREATED` dostaje `paczka_zamowienia = 'zwrotna'` i opis
+  „Paczka zwrotna jest u nas, Allegro pokazuje jeszcze …”.
 - **Numer zamówienia → zamówienie Allegro przez pola ZK (10.12, 729639)**: ZK integracji ma w `pw_Dane` (typ −8)
   konto (`pwd_Tekst01`, „Allegro - ekajtek_pl”) i id zamówienia Allegro (`pwd_Tekst04`) — 99,9% ZK. Szukanie po numerze
   i po e-mailu idzie po nim (`zamowienieZZk`), a `payment.id` z FS jest tylko zapasem: gdy klient płacił drugi raz, FS

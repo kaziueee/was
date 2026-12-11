@@ -559,6 +559,20 @@ test('zwrot nienadany, a wróciła paczka z zamówieniem: jak dostarczony, bez u
   assert.strictEqual(M.uNasMozna({ ...ZWROT_PL, status: 'FINISHED' }), false);
 });
 
+test('zwrot nadany, śledzenie Allegro spóźnione (RXJ7): „Paczka jest u nas” = paczka zwrotna', () => {
+  const wDrodze = { ...ZWROT_PL, status: 'IN_TRANSIT', parcels: [{ waybill: 'AD0WSXJDL9WKK5G2C', transportingWaybill: '2382415136108' }] };
+  assert.strictEqual(M.uNasMozna(wDrodze), true);
+  const u = M.zwrotZPaczkaZamowienia(wDrodze, { uNas: { kiedy: '2026-12-11T09:00:00Z', kto: 'Kasia' } });
+  assert.strictEqual(u.status, 'DELIVERED');
+  assert.strictEqual(u.paczka_zamowienia, 'zwrotna');
+  const k = M.kartaZwrotu({ konto: 'EKAJTEK', zwrot: u, zamowienie: ZAM_PL, refunds: [], gt: GT_PL, dostarczony: u.dostarczony });
+  assert.strictEqual(k.stan, 'gotowy', JSON.stringify(k.ostrzezenia));
+  assert.strictEqual(M.planObslugi(k).mozna, true);
+  // zgłoszony z listem, ale nie nadany — dalej „nienadany”, nie „zwrotna”
+  const zgl = { ...wDrodze, status: 'CREATED' };
+  assert.strictEqual(M.zwrotZPaczkaZamowienia(zgl, { uNas: { kiedy: 'x' } }).paczka_zamowienia, 'u_nas');
+});
+
 test('konto z pola ZK integracji', () => {
   assert.strictEqual(M.kontoZIntegracji('Allegro - ekajtek_pl'), 'EKAJTEK');
   assert.strictEqual(M.kontoZIntegracji('Allegro - NaTropieZabawek'), 'NATROPIE');

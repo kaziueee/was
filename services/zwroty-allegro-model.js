@@ -94,6 +94,8 @@ function ocenSledzenie(statusy) {
 // „zgłoszony, nienadany”, nieodebrana paczka InPost z powrotem u nas). Towar jest u nas, więc zwrot obsługujemy jak
 // dostarczony: dowodem jest śledzenie NASZEJ przesyłki („wróciła”, z joba paczek) albo „Paczka jest u nas”.
 // Statusy po dostarczeniu i po zwrocie wpłaty zostają nietknięte.
+// Ten sam przycisk łapie zwrot NADANY, którego śledzenie Allegro się spóźnia (RXJ7/2026, 11.12: ORLEN „w drodze”,
+// a paczka zwrotna leży u nas) — wtedy `paczka_zamowienia = 'zwrotna'` (zwrot ma list i nie jest już tylko zgłoszony).
 const PRZED_DORECZENIEM = new Set(['CREATED', 'DISPATCHED', 'IN_TRANSIT']);
 function zwrotZPaczkaZamowienia(zwrot, { uNas = null, wrocila = null } = {}) {
   if (!zwrot || zwrot.rodzaj === 'nieodebrana' || !PRZED_DORECZENIEM.has(zwrot.status)) return zwrot;
@@ -102,10 +104,14 @@ function zwrotZPaczkaZamowienia(zwrot, { uNas = null, wrocila = null } = {}) {
     ...zwrot,
     status: 'DELIVERED',
     status_allegro: zwrot.status,
-    paczka_zamowienia: wrocila ? 'wrocila' : 'u_nas',
+    paczka_zamowienia: wrocila ? 'wrocila' : (zwrotNadany(zwrot) ? 'zwrotna' : 'u_nas'),
     dostarczony: wrocila || uNas.kiedy,
     u_nas: uNas ? { kiedy: uNas.kiedy, kto: uNas.kto || null, potwierdzona: !wrocila } : null,
   };
+}
+// Klient nadał paczkę zwrotną: Allegro zna jej list, a status poszedł dalej niż „zgłoszony”.
+function zwrotNadany(zwrot) {
+  return zwrot?.status !== 'CREATED' && (zwrot?.parcels || []).some((p) => p?.waybill || p?.transportingWaybill);
 }
 // Czy przycisk „Paczka jest u nas” ma sens: paczka nieodebrana bez śladu doręczenia do nas albo zwrot klienta jeszcze
 // nie dostarczony (klient mógł nie nadać, a wróciła paczka z zamówieniem). Jedno miejsce dla Zebry i desktopu.

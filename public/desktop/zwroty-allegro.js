@@ -231,7 +231,8 @@ function zaHtmlKarty(k) {
     + `<dt>Dostarczony</dt><dd>${k.dostarczony ? `<strong>${zaDataGodz(k.dostarczony)}</strong> <span class="za-szary">(${zaDni(zaDniOd(k.dostarczony))})</span>`
       : `<span class="za-szary">${k.status === 'DELIVERED' ? 'śledzenie przesyłki nie podaje daty' : 'jeszcze nie'}</span>`}`
       + (k.u_nas?.potwierdzona ? ` <span class="za-szary">· potwierdził${k.u_nas.kto ? ` ${zaEsc(k.u_nas.kto)}` : ''}${k.paczka_zamowienia ? '' : ' (śledzenie nie pokazuje powrotu)'}</span>` : '') + `</dd>`
-    + (k.paczka_zamowienia ? `<dt>Paczka</dt><dd class="za-ostrz">Klient nie nadał zwrotu (Allegro: ${zaEsc(k.status_allegro || '')}) — wróciła paczka z zamówieniem${k.paczka_zamowienia === 'wrocila' ? ' (śledzenie przewoźnika)' : ''}.</dd>` : '')
+    + (k.paczka_zamowienia === 'zwrotna' ? `<dt>Paczka</dt><dd class="za-ostrz">Paczka zwrotna jest u nas, a Allegro pokazuje jeszcze „${zaEsc(k.status_allegro || '')}” (śledzenie się spóźnia).</dd>`
+      : k.paczka_zamowienia ? `<dt>Paczka</dt><dd class="za-ostrz">Klient nie nadał zwrotu (Allegro: ${zaEsc(k.status_allegro || '')}) — wróciła paczka z zamówieniem${k.paczka_zamowienia === 'wrocila' ? ' (śledzenie przewoźnika)' : ''}.</dd>` : '')
     + `<dt>Kupujący</dt><dd>${k.login ? `<strong>${zaEsc(k.login)}</strong>` : '–'}</dd>`
     + `<dt>Zamówienie</dt><dd>${k.nr_zamowienia ? `<strong>${zaEsc(k.nr_zamowienia)}</strong>` : '–'}${k.zk_numer ? ` <span class="za-szary">(${zaEsc(k.zk_numer)})</span>` : ''}</dd>`
     + `</dl>`
@@ -273,7 +274,9 @@ function zaHtmlAkcji(k) {
   // Paczka bez zwrotu w Allegro, której powrotu śledzenie nie pokazuje (InPost, Allegro CZ, DPD HU, klient odesłał
   // doręczoną) — człowiek potwierdza, że jest u nas.
   if (k.u_nas_mozna) {
-    const opis = k.rodzaj !== 'nieodebrana' ? 'Zwrot jeszcze nie dostarczony. Jeśli klient go nie nadał, a do nas wróciła paczka z zamówieniem (nieodebrana) — potwierdź.'
+    const opis = k.rodzaj !== 'nieodebrana' && k.status !== 'CREATED' && k.paczki.some((p) => p.list || p.list_przewoznika)
+        ? 'Allegro pokazuje zwrot jako jeszcze nie dostarczony. Jeśli paczka zwrotna już do nas dotarła — potwierdź.'
+      : k.rodzaj !== 'nieodebrana' ? 'Zwrot jeszcze nie dostarczony. Jeśli klient go nie nadał, a do nas wróciła paczka z zamówieniem (nieodebrana) — potwierdź.'
       : k.status === 'NIEODEBRANA_WRACA' ? 'Przewoźnik pokazuje zwrot do nadawcy, ale nie doręczenie do nas.'
       : k.sledzenie === 'doreczona' ? 'Śledzenie pokazuje doręczenie do klienta.' : 'Śledzenie nie pokazuje zwrotu do nas.';
     return `<div class="za-akcja"><span class="za-szary">${opis} Gdy paczka leży u nas:</span> `
